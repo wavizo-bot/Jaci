@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.0.203 (alfa) — 09/12/2026
+Versão 0.1.1.0 (alfa) — 09/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.0.203)
+2. ESTADO ATUAL (0.1.1.0)
 ======================================================================
 
 Pronto e validado:
@@ -125,7 +125,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.0.203_x64.msix  pacote vigente.
+  - Jaci_0.1.1.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -170,8 +170,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.0.203 (alfa), primeiro envio à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.0.203_x64.msix.
+- Versão atual: 0.1.1.0 (alfa), primeiro envio à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -190,9 +190,10 @@ Histórico resumido:
   capacidade em três fatias e feriados editáveis.
 - 0.1.0.200: relatório limitado ao filtro de profissionais; feriados
   somente manuais; capacidade restrita aos profissionais visíveis.
-- 0.1.0.203: auditoria das Regras Gerais, horas no padrão "h", remoção de
+- 0.1.1.0: auditoria das Regras Gerais, horas no padrão "h", remoção de
   segredo do script de build e das chaves OAuth do código, documentação e
-  assets da Store atualizados.
+  assets da Store atualizados. Primeira versão com revisão 0, como o
+  Partner Center exige no manifesto.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -249,7 +250,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 - 01/12/2026 a 05/12/2026: WhatsApp, grupos, visitas, gestão, impressão.
 - 06/12/2026 a 08/12/2026: consultas, ficha, cuidado, capacidade,
   feriados e relatório por profissional (até 0.1.0.200).
-- 09/12/2026: auditoria das regras, 0.1.0.203, assets da Store e
+- 09/12/2026: auditoria das regras, 0.1.1.0, assets da Store e
   preparação do envio ao Partner Center.
 
 ======================================================================
@@ -287,7 +288,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.0.203 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.0 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -295,8 +296,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 09/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.0.203,
-  commit 901dfb9).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
