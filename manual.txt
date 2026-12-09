@@ -288,10 +288,16 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 ======================================================================
 
 1. Enviar o MSIX 0.1.0.203 ao Partner Center com os assets de loja/.
-2. Publicar o repositório e o Pages (landing, documentos legais e app).
-3. Resolver a sincronização com Google Drive conforme a seção 5 do
+2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
-4. Revisar a falha do PC0005 na conta de apoio.
-5. Continuar a validação com a equipe real e registrar cada correção aqui.
+3. Revisar a falha do PC0005 na conta de apoio.
+4. Continuar a validação com a equipe real e registrar cada correção aqui.
+
+Publicado em 09/12/2026:
+
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.0.203,
+  commit 901dfb9).
+- Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
+  legais testados com HTTP 200).
 
 Contato: equipe Jaci / wavizo.
