@@ -123,7 +123,8 @@ function renderHojeReal() {
   const gestantes = (chosenGestantes || PATIENTS.filter(patient => (patient.conditions || []).includes('gestante'))).length;
   const bebes = (chosenBebes || PATIENTS.filter(patient => (patient.conditions || []).includes('infantil'))).length;
   const domiciliados = (chosenDomiciliados || PATIENTS.filter(patient => (patient.conditions || []).includes('domiciliado'))).length;
-  const sissEvents = sissAgendaEvents().filter(event => event.date === TODAY);
+  const sissEvents = sissAgendaEvents().filter(event =>
+    event.date === TODAY && agendaProfessionalMatches(event.professional));
   const area = typeof currentProfessional === 'function' && currentProfessional()
     ? String(currentProfessional().team || '').trim()
     : '';
@@ -339,7 +340,7 @@ function renderHojeSemBase() {
 function renderHoje() {
   if (state.largeBase && typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.total > 0) return renderHojeReal();
   if (state.largeBase && typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.packaged && !(LARGE_BASE_META.total > 0)) return renderHojeSemBase();
-  const todayEvents = sortEvents(EVENTS.filter(e => e.date === TODAY));
+  const todayEvents = sortEvents(EVENTS.filter(e => e.date === TODAY && agendaProfessionalMatches(e.professional)));
   const visitsToday = VISITS.filter(v => v.date === TODAY && v.status === 'pendente');
   const lateVisits = VISITS.filter(v => v.status === 'atrasada');
   const pending = 5;
@@ -612,6 +613,21 @@ function agendaEventMatchesScope(event) {
     const team = String(scope.team || '').trim();
     if (!team) return true;
     return normalize(patient.territoryArea || patient.team) === normalize(team);
+  }
+  return true;
+}
+
+/* Mesmo recorte de profissionais usado na Agenda e na capacidade: quando há
+   alguém escolhido em "Agenda do SISS" ou "Minha agenda", o resumo do Hoje
+   não pode voltar a mostrar a unidade inteira. */
+function agendaProfessionalMatches(name) {
+  const alvo = normalize(name);
+  if (!alvo) return false;
+  if (state.agendaProfessional && state.agendaProfessional !== 'todos') {
+    return alvo === normalize(state.agendaProfessional);
+  }
+  if (state.agendaProfessionals.length) {
+    return state.agendaProfessionals.some(item => normalize(item) === alvo);
   }
   return true;
 }
@@ -1224,13 +1240,7 @@ function renderAgendaSiss() {
                 /* As vagas livres vêm do relatório de agendas de TODA a
                    unidade. A barra é da equipe selecionada na agenda: só contam
                    as vagas dos mesmos profissionais dos compromissos acima. */
-                const profissionalVisivel = nome => {
-                  const alvo = normalize(nome);
-                  if (!alvo) return false;
-                  if (state.agendaProfessional !== 'todos') return alvo === normalize(state.agendaProfessional);
-                  if (state.agendaProfessionals.length) return state.agendaProfessionals.some(item => normalize(item) === alvo);
-                  return true;
-                };
+                const profissionalVisivel = nome => agendaProfessionalMatches(nome);
                 const impedimento = /CANCELAD|FALTOU|FALTA\b|TRANSFERID|N.O REALIZAD|IMPEDIMENT|BLOQUE|MANUTEN/i;
                 const used = ownLimit > 0
                   ? ownUsed

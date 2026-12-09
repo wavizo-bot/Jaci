@@ -256,7 +256,7 @@ function renderGestao() {
       })}
       ${managementCard({
         iconName: 'link', tone: 'amber', title: 'Integrações',
-        description: 'SissOnline, WhatsApp, Google Drive e Telefone Chamador.',
+        description: 'SissOnline, WhatsApp, Arboviroses e Telefone Chamador.',
         metric: state.largeBase ? String(connectedIntegrations) : '4', metricLabel: 'sessões salvas • nenhuma credencial inventada', progress: state.largeBase ? Math.round((connectedIntegrations / 4) * 100) : 80,
         action: 'integrations', actionLabel: 'Gerenciar integrações'
       })}
@@ -925,43 +925,7 @@ function settingsIntegracoes() {
       </div>
     </section>
 
-    <section class="settings-card">
-      <div class="settings-card-body">
-        <div class="integration-settings-head">
-          <span class="integration-settings-logo green">${icon('cloud')}</span>
-          <div class="integration-settings-copy">
-            <h2>Google Drive — backup e documentos</h2>
-            <p>A mesma chave do Horizonte de Cuidado passa a valer no Jaci. A pasta privada do aplicativo (<code>appDataFolder</code>) guarda o backup; nada é publicado e nenhum dado clínico sai sem você pedir.</p>
-          </div>
-          <span class="shared-badge">${state.integrations.google.configured ? `${icon('check-circle')}Chave salva` : `${icon('lock')}Chave própria`}</span>
-        </div>
-        <div class="integration-settings-form">
-          <label class="field span-2">
-            <span>Client ID do Google</span>
-            <input class="input input-block" type="text" id="google-client-id" value="${esc(state.integrations.google.clientId || '')}" spellcheck="false" autocomplete="off" placeholder="cole aqui o Client ID do Google">
-            <span class="field-hint">Chave do projeto <strong>${esc(state.integrations.google.projectId || 'não definido')}</strong>. É a identidade do aplicativo; o acesso continua sendo da sua conta e pode ser revogado no Google. O segredo do cliente fica só no computador, nunca no código.</span>
-          </label>
-          <label class="field">
-            <span>Projeto</span>
-            <input class="input input-block" type="text" id="google-project-id" value="${esc(state.integrations.google.projectId || '')}" spellcheck="false" autocomplete="off">
-          </label>
-          <label class="field">
-            <span>Conta de referência (opcional)</span>
-            <input class="input input-block" type="email" id="google-email" value="${esc(state.integrations.google.email || '')}" placeholder="nome@gmail.com" spellcheck="false" autocomplete="off">
-          </label>
-        </div>
-        <div class="integration-settings-actions">
-          <button class="btn btn-primary btn-sm" data-action="google-client-save" type="button">${icon('save')}Salvar chave</button>
-          <button class="btn btn-secondary btn-sm" data-action="google-open" type="button">${icon('external')}Abrir Google Drive</button>
-          <span class="spacer"></span>
-          <span class="credential-status ${state.integrations.google.configured ? '' : 'is-pending'}">${state.integrations.google.configured ? `${icon('check-circle')}Configurada neste computador` : `${icon('info')}Pronta para conectar`}</span>
-        </div>
-        ${typeof gacctAccountsHtml === 'function' ? gacctAccountsHtml() : ''}
-        <div class="integration-settings-note">${icon('shield')}<span><strong>Mais de uma conta Google.</strong> Cada conta tem o seu próprio acesso. Só a conta marcada como ativa é usada no backup; troque de conta sem perder as outras. A chave identifica o aplicativo, não a pessoa.</span></div>
-      </div>
-    </section>
-
-    <div class="note"><span class="strong">Privacidade das credenciais:</span> as senhas ficam salvas neste computador e não entram no backup do Google Drive. Elas podem ser apagadas a qualquer momento em Integrações.</div>
+    <div class="note"><span class="strong">Privacidade das credenciais:</span> as senhas ficam salvas neste computador e não entram na cópia local do trabalho. Elas podem ser apagadas a qualquer momento em Integrações.</div>
   </div>`;
 }
 function renderConfig() {

@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.0 (alfa) — 09/12/2026
+Versão 0.1.1.1 (alfa) — 09/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.0)
+2. ESTADO ATUAL (0.1.1.1)
 ======================================================================
 
 Pronto e validado:
@@ -76,7 +76,9 @@ Limitações conhecidas nesta versão:
 
 - OAuth/Google Drive e sincronização em nuvem estão fora desta entrega
   (decisão do usuário: resolver depois). Não há promessa de backup em
-  nuvem na interface pública.
+  nuvem na interface pública. O bloco técnico de Client ID/Projeto não
+  aparece em Configurações; a chave é configurada pelo host, sem expor
+  detalhes de OAuth à equipe.
 - A sessão do SISS depende do host C# e da instalação local do SissOnline.
 - PC0005 na conta de apoio pode falhar com "relatório PC0005 não apareceu
   na lista"; a carga principal segue funcionando.
@@ -125,7 +127,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.0_x64.msix  pacote vigente.
+  - Jaci_0.1.1.1_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -170,8 +172,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.0 (alfa), primeiro envio à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.0_x64.msix.
+- Versão atual: 0.1.1.1 (alfa), primeiro envio à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.1_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -194,6 +196,9 @@ Histórico resumido:
   segredo do script de build e das chaves OAuth do código, documentação e
   assets da Store atualizados. Primeira versão com revisão 0, como o
   Partner Center exige no manifesto.
+- 0.1.1.1: o resumo "Consultas reais de hoje" no Hoje passou a respeitar
+  os profissionais escolhidos na Agenda do SISS e na Minha agenda; o bloco
+  técnico de OAuth/Google Drive saiu da tela de Configurações.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -208,10 +213,10 @@ Histórico resumido:
   ignorado pelo Git e não acompanha a entrega.
 - Credencial do GitHub: gerenciador de credenciais do Windows (Git
   Credential Manager). Nunca no repositório.
-- OAuth Google/Drive: não configurado nesta versão. O ID do cliente pode
-  ser salvo em Configurações > Integrações; o segredo do cliente nunca
-  está no código, no pacote ou no Git. Quando a integração entrar, o host
-  injeta o segredo em memória e o refresh token fica em DPAPI.
+- OAuth Google/Drive: não configurado nesta versão e sem campos visíveis
+  em Configurações. O host injeta o ID e o segredo do cliente em memória
+  quando a integração for habilitada; nada disso está no código, no pacote
+  ou no Git, e o refresh token fica em DPAPI.
 - WhatsApp: sessões do gateway ficam no perfil local do usuário, fora do
   pacote e fora do Git.
 - Não há senha, número de conta, CPF, CNS ou telefone de paciente neste
@@ -252,6 +257,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   feriados e relatório por profissional (até 0.1.0.200).
 - 09/12/2026: auditoria das regras, 0.1.1.0, assets da Store e
   preparação do envio ao Partner Center.
+- 09/12/2026: 0.1.1.1, resumo do Hoje restrito aos profissionais da
+  agenda e remoção do bloco técnico de OAuth da tela de Configurações.
 
 ======================================================================
 9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
@@ -288,7 +295,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.1 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -296,7 +303,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 09/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.1).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
