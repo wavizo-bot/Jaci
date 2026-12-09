@@ -1,0 +1,297 @@
+JACI — MANUAL DO PROJETO
+Versão 0.1.0.203 (alfa) — 09/12/2026
+Programa local de cuidado no território para Windows.
+
+======================================================================
+1. O QUE É
+======================================================================
+
+O Jaci reúne, em um único programa Windows, funções que hoje estão
+espalhadas em programas locais da equipe:
+
+- Cadastro Clínico: base de pessoas, endereço, condições e indicadores.
+- Acompanha Digital: território, Varjão, Dario Bocchino e equipes.
+- Acompanhamento de Consultas: agenda e produção do SISS por profissional.
+- Caderno de Cuidado: gestantes, bebês e pessoas domiciliadas.
+- Visita em Dia: visitas domiciliares e complexidade.
+- SissAuto: preenchimento do SissOnline.
+- Arboviroses: preenchimento e envio de visitas.
+- Avisador CF2A: WhatsApp para pessoas e grupos (absorvido pelo Jaci).
+
+Princípios:
+
+- Local-first: sem servidor próprio e sem internet obrigatória. Nada sai
+  do computador sem ação da equipe.
+- Uma pessoa, uma linha do tempo, uma agenda, um livro de visitas, um
+  motor de grupos e uma central de comunicação.
+- Identidade visual: creme quente, verde profundo e terracota; títulos em
+  serifa editorial e corpo em sans limpa.
+- Windows como alvo principal. A interface web é a mesma no MSIX e no
+  navegador; o host nativo (C#/WinForms + WebView2) responde pelo SISS,
+  impressão, WhatsApp e integração com o sistema.
+
+======================================================================
+2. ESTADO ATUAL (0.1.0.203)
+======================================================================
+
+Pronto e validado:
+
+- Nove áreas: Hoje, Agenda, Cadastros, Visitas, Grupos e listas, Avisos,
+  Relatórios, Gestão e Configurações.
+- Busca global por nome, cadastro, CPF, CNS ou data de nascimento.
+- Cadastros com ficha em abas, histórico de atendimentos e marcações.
+- Agenda semanal e diária, compromissos, visitas por endereço, conferência,
+  paginação de 60 endereços e envio ao SISS/Arboviroses com progresso.
+- Consultas: leitura de agenda, atendimentos e produção do SISS; filtros
+  por período e profissional; relatórios por profissional, mês, situação e
+  território; exportação e impressão.
+- Grupos e listas: lista individual e encontros coletivos, recorrência,
+  presença, histórico e acompanhamento de quem está abaixo da média.
+- Gestantes, Bebês e Domiciliados com abas Pessoas, Expectativas, Agenda
+  confirmada e Regras e equipe; impressão de expectativas (30 dias) e da
+  agenda confirmada.
+- Ficha de gestante: data teórica = primeira consulta após a DUM; últimos
+  5 atendimentos de médica/enfermeira com caixas de cálculo; fases M, M/E
+  e E; ordenação A-Z.
+- Agenda confirmada: somente consultas futuras de médicas e enfermeiras,
+  com a coluna ÚLTIMA antes das demais.
+- Visitas com endereços da base local, agrupamento por casa e busca por
+  rua, número ou morador.
+- Comunicação: contas de WhatsApp, sessões persistentes, leitura periódica,
+  respostas automáticas (desligadas por padrão), campanhas, cotas e histórico.
+- Relatórios automáticos: a lista de downloads entra na carga inicial, sem
+  itens opcionais; a ordem é cadastros, agenda (-2 a +1 mês), atendimentos
+  (3 meses anteriores) e dimensionamento, evitando múltiplos logins.
+- Dimensionamento WISN/WPSN: produção do SISS, PEC, Power BI, tempos,
+  ausências, feriados manuais e capacidade; o quadro "Por profissional x
+  situação" usa o mesmo filtro de profissionais da tela.
+- Gestão: carga da equipe na semana atual, com nomes unificados por caixa
+  e acento.
+- Configurações na ordem Perfil, Equipe, Comunicação, Integrações,
+  Aparência, Períodos, Segurança, Dados e Registro.
+- Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
+  pacote enviado.
+
+Limitações conhecidas nesta versão:
+
+- OAuth/Google Drive e sincronização em nuvem estão fora desta entrega
+  (decisão do usuário: resolver depois). Não há promessa de backup em
+  nuvem na interface pública.
+- A sessão do SISS depende do host C# e da instalação local do SissOnline.
+- PC0005 na conta de apoio pode falhar com "relatório PC0005 não apareceu
+  na lista"; a carga principal segue funcionando.
+- A versão pública em docs/app não inclui base real, agenda real do SISS
+  nem território real; a versão instalada lê a base local pelo host.
+- Campos nativos de formulário do tipo "time" e "datetime-local" mostram
+  dois-pontos por decisão do próprio Windows; todo texto gerado pelo Jaci
+  usa "h" (ex.: 08h30) e datas dd/mm/aaaa.
+- O programa é apoio à decisão e organização do cuidado. Não é prontuário,
+  sistema oficial, dispositivo médico nem substitui a análise profissional.
+
+======================================================================
+3. ESTRUTURA DE PASTAS E ARQUIVOS
+======================================================================
+
+Raiz do projeto:
+
+- prototipo/            interface web única (fonte de verdade do app).
+  - index.html          shell da aplicação.
+  - styles.css          estilos e temas.
+  - js/core.js          utilidades, datas, horas e formatação.
+  - js/app.js           estado, navegação e ações globais.
+  - js/views-*.js       telas (Hoje, Agenda, Cadastros, Grupos, Relatórios).
+  - js/modals-*.js      modais (pessoas, grupos, cuidado, configurações).
+  - js/consultas.js     leitura e relatórios de consultas do SISS.
+  - js/dimensionamento.js e js/pec-dimensionamento.js  WISN/WPSN e PEC.
+  - js/siss-*.js        ponte, download, agenda, atendimentos, lançamento.
+  - js/whatsapp*.js     comunicação e regras de resposta.
+  - js/data-people-1.js e data-people-2.js  base de demonstração fictícia.
+  - js/data-people-large.js  base real local (NUNCA versionar/empacotar).
+  - js/data-agenda-siss.js   agenda real local (NUNCA versionar/empacotar).
+  - js/data-territory-default.js  território público da unidade.
+  - assets/, fonts/     marca, brasões e fontes.
+- docs/                 GitHub Pages.
+  - index.html          landing pública.
+  - app/                build web gerado de prototipo/ (sem dados reais).
+  - politica-de-privacidade.html, termos-de-servico.html, aviso-legal.html.
+  - assets/             imagens da landing (WebP/PNG) e Open Graph.
+  - robots.txt, sitemap.xml, favicon.svg.
+- MSIX/
+  - src/Launcher.cs     host WinForms + WebView2 (janela, SISS, impressão,
+                        WhatsApp direto, versão dinâmica).
+  - src/app.manifest    manifesto de compatibilidade e DPI.
+  - siss/*.cs           ponte C# com o SissOnline (captura e lançamento).
+  - staging/            pasta de empacotamento (gerada; não versionar).
+  - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
+                        carimba versão, compila, empacota e assina.
+- entregas/windows/
+  - Jaci_0.1.0.203_x64.msix  pacote vigente.
+  - arquivo/            pacotes anteriores.
+  - loja/               assets e textos da Microsoft Store.
+- tools/               scripts de importação, geração e verificação.
+- territorio-publico/  planilha pública de equipes e ruas.
+- log.txt              diário de trabalho (não versionar).
+- manual.txt           este manual.
+- README.md            apresentação e instruções públicas.
+- .gitignore           protege base real, agendas, pacotes, segredos e log.
+
+Arquivos que NUNCA entram no Git, no MSIX nem na versão pública:
+
+- prototipo/js/data-people-large.js (base real de pacientes).
+- prototipo/js/data-agenda-siss.js (agenda real local).
+- prototipo/js/data-agenda-profissionais.js (nomes com agenda descobertos).
+- log.txt, MSIX/staging/, MSIX/devcert.pfx, *.pfx, *.cer, entregas/ e *.msix.
+- Qualquer exportação com CPF, CNS, telefone ou endereço de paciente.
+
+======================================================================
+4. IDENTIDADE NAS LOJAS
+======================================================================
+
+Microsoft Store / Partner Center (nome já reservado):
+
+- Nome do pacote: wavizo.Jaci
+- Publisher: CN=57BB464E-553F-45B6-A4ED-B253157408EB
+- Publisher display name: wavizo
+- Package Family Name: wavizo.Jaci_c5p81jb0en0bm
+- Package SID: S-1-15-2-1512093924-1526520359-521513982-2680232451-4146836277-2893071312-3327952619
+- Store ID: 9NK5G8V67PHV
+- Plataforma: Windows.Desktop x64, MSIX.
+- Categoria sugerida: Saúde e bem-estar / Produtividade (confirmar no Partner Center).
+- Privacidade: https://wavizo-bot.github.io/Jaci/politica-de-privacidade.html
+- Termos: https://wavizo-bot.github.io/Jaci/termos-de-servico.html
+- Aviso legal: https://wavizo-bot.github.io/Jaci/aviso-legal.html
+
+A identidade do AppxManifest deve ser idêntica à reserva. O certificado de
+teste local serve apenas para sideload; a Store reassina o pacote.
+
+Google Play/Android: não faz parte desta entrega.
+
+======================================================================
+5. VERSÕES E ENTREGAS
+======================================================================
+
+- Versão atual: 0.1.0.203 (alfa), primeiro envio à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.0.203_x64.msix.
+- Versões anteriores: entregas/windows/arquivo/.
+- A versão do rodapé do app é dinâmica: o build carimba o valor e o host
+  confirma a versão do pacote instalado em tempo de execução.
+- Regra: a próxima versão enviada deve ser sempre maior que a última
+  enviada, inclusive se um upload for rejeitado. Nunca reutilizar número.
+- O mesmo número aparece em: AppxManifest.xml, Build-MSIX.ps1,
+  prototipo/index.html, docs/app/index.html, landing, README, manual e
+  documentos legais.
+
+Histórico resumido:
+
+- 0.1.0.0 a 0.1.0.100: base do protótipo, MSIX, agenda, grupos e cuidado.
+- 0.1.0.101 a 0.1.0.150: território, relatórios, SISS, WhatsApp, gestão.
+- 0.1.0.151 a 0.1.0.185: ficha, impressão, fila do SISS, acessibilidade.
+- 0.1.0.186 a 0.1.0.199: consultas, especialidade única, agenda confirmada,
+  capacidade em três fatias e feriados editáveis.
+- 0.1.0.200: relatório limitado ao filtro de profissionais; feriados
+  somente manuais; capacidade restrita aos profissionais visíveis.
+- 0.1.0.203: auditoria das Regras Gerais, horas no padrão "h", remoção de
+  segredo do script de build e das chaves OAuth do código, documentação e
+  assets da Store atualizados.
+
+======================================================================
+6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
+======================================================================
+
+- Acesso ao SissOnline: cofre local cifrado do Jaci, preenchido pela
+  equipe na primeira carga. Nunca em arquivo, log, commit ou captura.
+- Conta principal e conta de apoio do SISS: somente em memória durante o
+  uso; a interface mostra apenas "Principal" e "Apoio".
+- Certificado de assinatura de teste: MSIX/devcert.pfx e certificado
+  instalado em CurrentUser\My / LocalMachine\TrustedPeople. O .pfx é
+  ignorado pelo Git e não acompanha a entrega.
+- Credencial do GitHub: gerenciador de credenciais do Windows (Git
+  Credential Manager). Nunca no repositório.
+- OAuth Google/Drive: não configurado nesta versão. O ID do cliente pode
+  ser salvo em Configurações > Integrações; o segredo do cliente nunca
+  está no código, no pacote ou no Git. Quando a integração entrar, o host
+  injeta o segredo em memória e o refresh token fica em DPAPI.
+- WhatsApp: sessões do gateway ficam no perfil local do usuário, fora do
+  pacote e fora do Git.
+- Não há senha, número de conta, CPF, CNS ou telefone de paciente neste
+  manual, no README, no log ou no repositório.
+
+======================================================================
+7. COMO GERAR O PACOTE
+======================================================================
+
+Pré-requisitos: Windows 10/11 x64, .NET Framework 4.8, Windows SDK
+(makeappx/signtool), WebView2 Runtime, Node.js para gerar docs/app.
+
+1. Atualizar a versão em MSIX/Build-MSIX.ps1 e MSIX/staging/AppxManifest.xml.
+2. Gerar a versão web pública: node tools/gerar-docs-app.js
+3. Gerar o MSIX: powershell -ExecutionPolicy Bypass -File MSIX/Build-MSIX.ps1
+4. Conferir o pacote por unpack: identidade, versão, arquivos e ausência de
+   dados reais/perfil WebView2.
+5. Instalar o artefato final e testar abertura, versão, agenda, ficha,
+   impressão e WhatsApp.
+6. Mover o pacote anterior para entregas/windows/arquivo/ e manter apenas
+   o vigente na raiz de entregas/windows/.
+7. Atualizar README, manual, landing, docs/app e documentos legais.
+8. Commitar, publicar o Pages e testar as URLs públicas com HTTP 200.
+
+O build remove data-people-large.js, data-agenda-siss.js e
+data-agenda-profissionais.js do pacote, substituindo por stubs vazios.
+Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
+
+======================================================================
+8. TIMELINE
+======================================================================
+
+- 25/11/2026: base real, grupos, cuidado, MSIX 0.1.0.0 e 0.1.0.1.
+- 27/11/2026: território público, landing e documentos legais.
+- 28/11/2026 a 30/11/2026: SISS, agenda, atendimentos, relatórios.
+- 01/12/2026 a 05/12/2026: WhatsApp, grupos, visitas, gestão, impressão.
+- 06/12/2026 a 08/12/2026: consultas, ficha, cuidado, capacidade,
+  feriados e relatório por profissional (até 0.1.0.200).
+- 09/12/2026: auditoria das regras, 0.1.0.203, assets da Store e
+  preparação do envio ao Partner Center.
+
+======================================================================
+9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
+======================================================================
+
+- Não empacotar dados de execução do WebView2: limpar staging antes do pack.
+- Não usar host object chamado "sync" (reservado pelo WebView2).
+- Manter referência enraizada do host object; GC causa 0x80070490.
+- Fechar janela dentro de FormClosed exige trava de reentrância.
+- A janela do app precisa estar em primeiro plano para o CDP responder.
+- O CDP do app instalado exige JACI_CDP_PORT=9222 iniciado diretamente
+  pelo Jaci.exe em InstallLocation; shell:AppsFolder não herda a variável.
+- Não usar ":" como separador de hora em texto gerado; usar "08h30".
+- Datas sempre dd/mm/aaaa; números e unidades no SI.
+- A Store exige justificativa para a capability runFullTrust.
+- A política de privacidade precisa estar pública em HTTPS antes do envio.
+- Reaproveitamento real de sessão do SISS depende do host C#.
+- Testes de Google Drive/OAuth estão fora desta entrega.
+
+======================================================================
+10. PRIVACIDADE E DADOS
+======================================================================
+
+- A base real fica no computador da equipe e é lida pelo host.
+- O programa não mantém servidor próprio e não envia dados sozinho.
+- Envios ao SissOnline, Arboviroses e WhatsApp só acontecem por ação da
+  equipe, com as credenciais e regras de cada serviço.
+- Capturas de tela públicas usam somente a base fictícia de demonstração.
+- A política de privacidade descreve dados, finalidade, armazenamento,
+  retenção, compartilhamento, direitos LGPD/GDPR e contato.
+- Contato padrão: mmr05@hotmail.com / 11978831938.
+
+======================================================================
+11. PRÓXIMOS PASSOS
+======================================================================
+
+1. Enviar o MSIX 0.1.0.203 ao Partner Center com os assets de loja/.
+2. Publicar o repositório e o Pages (landing, documentos legais e app).
+3. Resolver a sincronização com Google Drive conforme a seção 5 do
+   Regras.txt (decisão adiada pelo usuário).
+4. Revisar a falha do PC0005 na conta de apoio.
+5. Continuar a validação com a equipe real e registrar cada correção aqui.
+
+Contato: equipe Jaci / wavizo.

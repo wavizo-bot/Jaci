@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Jaci">
+  <rect width="64" height="64" rx="16" fill="#174A3A"/>
+  <circle cx="32" cy="32" r="21" fill="#F6F1E7"/>
+  <text x="32" y="43" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="#174A3A">J</text>
+</svg>

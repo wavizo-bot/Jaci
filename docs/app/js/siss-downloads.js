@@ -1,0 +1,414 @@
+'use strict';
+
+/* ============================================================
+   Relatórios baixados do SISS
+   ============================================================
+   Um lugar só para responder "o que já veio e quando". Cada captura
+   registra aqui o relatório, o período pedido, quantas linhas vieram e
+   se deu erro. Os dados continuam nos seus lugares de sempre (agenda,
+   atendimentos e base de cadastros); esta lista é só o histórico.
+
+   Nada sai deste computador.
+   ============================================================ */
+
+const SISS_REPORT_CATALOG = [
+  /* futuro: true  = o relatório tem programação no futuro e o período
+     precisa incluir os próximos dias;
+     futuro: false = só passado, não há o que vir depois;
+     futuro: null  = arquivo de cadastro, não usa período. */
+  { code: 'AT0019', nome: 'Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true },
+  { code: 'PC0004', nome: 'Pacientes Atendidos por Procedimentos', grupo: 'Atendimentos', futuro: false },
+  { code: 'PC0005', nome: 'Estatística de Procedimento Ambulatorial', grupo: 'Dimensionamento', futuro: false },
+  { code: 'PROCEDIMENTOS', nome: 'Monitoramento de Procedimentos Lançados (Power BI)', grupo: 'Dimensionamento', futuro: false },
+  { code: 'TEMPO-AMB', nome: 'Monitoramento do Tempo de Admissão e Atendimento — AMB', grupo: 'Dimensionamento', futuro: false },
+  { code: 'ADMISSOES', nome: 'Monitoramento de Atendimentos (Admissões) — Atenção Básica e Especializada', grupo: 'Atendimentos', futuro: false },
+  { code: 'AT0056', nome: 'Pacientes Admitidos', grupo: 'Atendimentos', futuro: false },
+  { code: 'AT0008', nome: 'Ficha de Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true },
+  { code: 'AT0005', nome: 'Pacientes Atendidos', grupo: 'Atendimentos', futuro: false },
+  { code: 'AT0024', nome: 'Atendimento por Ocupação e Profissional', grupo: 'Atendimentos', futuro: false },
+  { code: 'AT0016', nome: 'Atendimento por Diagnóstico', grupo: 'Atendimentos', futuro: false },
+  { code: 'AG0005', nome: 'Agendamentos', grupo: 'Agenda', futuro: true },
+  { code: 'AT0000', nome: 'Listagem de Agendamentos', grupo: 'Agenda', futuro: true },
+  { code: 'AG0042', nome: 'Listagem de Agendamentos com Campo de Observação', grupo: 'Agenda', futuro: true },
+  { code: 'AG0030', nome: 'Relatório Simplificado de Agendamento', grupo: 'Agenda', futuro: true },
+  { code: 'AG0012', nome: 'Agendamentos da Fila de Espera', grupo: 'Agenda', futuro: false },
+  { code: 'CADASTRO', nome: 'Cadastro Individual — Análise Detalhada', grupo: 'Cadastros', futuro: null },
+  { code: 'CONDICOES', nome: 'Cadastro Individual — Questionário Auto Referido', grupo: 'Cadastros', futuro: null },
+  { code: 'USUARIO', nome: 'Cadastro Individual — Usuário Saúde Análise Detalhada', grupo: 'Cadastros', futuro: null },
+  { code: 'DUPLICIDADES', nome: 'Cadastros Detalhados', grupo: 'Cadastros', futuro: null }
+];
+
+/* Nomes dos arquivos de cadastro que o capturador devolve. */
+const SISS_CADASTRO_CODES = { cadastro: 'CADASTRO', condicoes: 'CONDICOES', usuario: 'USUARIO', duplicidades: 'DUPLICIDADES' };
+
+function sissReportRegistry() {
+  if (!state.settings) state.settings = {};
+  if (!state.settings.sissReports || typeof state.settings.sissReports !== 'object') {
+    state.settings.sissReports = {};
+  }
+  return state.settings.sissReports;
+}
+
+/* Guarda (ou atualiza) o que se sabe de um relatório. */
+function sissReportRemember(code, info = {}) {
+  const key = String(code || '').toUpperCase();
+  if (!key) return;
+  const reg = sissReportRegistry();
+  const anterior = reg[key] || {};
+  reg[key] = {
+    at: new Date().toISOString(),
+    from: info.from || anterior.from || '',
+    to: info.to || anterior.to || '',
+    registros: Number.isFinite(Number(info.registros)) ? Number(info.registros) : (anterior.registros || 0),
+    erro: info.erro || '',
+    origem: info.origem || anterior.origem || 'SissOnline'
+  };
+  if (typeof savePrefs === 'function') savePrefs();
+}
+
+/* Arquivos de cadastro vêm com chave (cadastro, condicoes, usuario,
+   duplicidades) e a contagem de linhas do capturador. */
+function sissReportRememberCadastros(arquivos) {
+  (arquivos || []).forEach(item => {
+    const code = SISS_CADASTRO_CODES[String(item && item.chave || '').toLowerCase()];
+    if (!code) return;
+    sissReportRemember(code, { registros: item.linhas, origem: 'Power BI' });
+  });
+}
+
+function sissReportWhen(value) {  const texto = String(value || '').trim();
+  if (!texto) return '';
+  if (/^\d{2}\/\d{2}(\/\d{4})?(\s+\d{2}h\d{2})?$/.test(texto)) return texto;
+  const soData = texto.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (soData) return `${soData[3]}/${soData[2]}/${soData[1]}`;
+  const data = new Date(texto);
+  if (Number.isNaN(data.getTime())) return texto;
+  const dia = String(data.getDate()).padStart(2, '0');
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const hora = String(data.getHours()).padStart(2, '0');
+  const minuto = String(data.getMinutes()).padStart(2, '0');
+  return `${dia}/${mes} ${hora}:${minuto}`;
+}
+
+function sissReportPeriodo(from, to) {
+  const de = sissReportWhen(from);
+  const ate = sissReportWhen(to);
+  if (!de && !ate) return '';
+  if (de && ate) return `${de} a ${ate}`;
+  return de || ate;
+}
+
+/* Junta o registro explícito com o que dá para deduzir dos dados já
+   guardados — assim instalações antigas também aparecem preenchidas. */
+function sissReportsSnapshot() {
+  const reg = sissReportRegistry();
+  const porFonte = {};
+  const periodoFonte = {};
+  if (typeof SISS_ATENDIMENTOS_STORED !== 'undefined' && SISS_ATENDIMENTOS_STORED.length) {
+    SISS_ATENDIMENTOS_STORED.forEach(item => {
+      const fonte = String(item && item.fonte || '').toUpperCase();
+      if (!fonte) return;
+      porFonte[fonte] = (porFonte[fonte] || 0) + 1;
+      const data = String(item && item.date || '');
+      if (!data) return;
+      const atual = periodoFonte[fonte] || (periodoFonte[fonte] = { from: data, to: data });
+      if (data < atual.from) atual.from = data;
+      if (data > atual.to) atual.to = data;
+    });
+  }
+  const atdAt = (state.settings && state.settings.sissAtendimentosDate) || '';
+  const atdDe = (state.settings && state.settings.sissAtendimentosFrom) || '';
+  const atdAte = (state.settings && state.settings.sissAtendimentosTo) || '';
+  const meta = typeof LARGE_BASE_META !== 'undefined' ? LARGE_BASE_META : null;
+
+  return SISS_REPORT_CATALOG.map(item => {
+    let info = { ...(reg[item.code] || {}) };
+    if (porFonte[item.code]) {
+      /* O período mostrado é o que aquele relatório realmente tem gravado.
+         Sem isso, um relatório baixado só para os últimos dias herdava a
+         janela inteira dos atendimentos e parecia cobrir meses que faltam. */
+      const periodo = periodoFonte[item.code] || {};
+      info = {
+        ...info,
+        at: info.at || atdAt,
+        from: periodo.from || info.from || atdDe,
+        to: periodo.to || info.to || atdAte,
+        registros: porFonte[item.code],
+        origem: info.origem || 'SissOnline'
+      };
+    }
+    if (!info.at && item.code === 'AG0005') {
+      /* Só o que veio da agenda do SISS. Os atendimentos também aparecem na
+         agenda, mas são de outra fonte (AT0019, AT0008, AT0056). */
+      const preview = typeof SISS_AGENDA_EVENTS !== 'undefined' && Array.isArray(SISS_AGENDA_EVENTS) ? SISS_AGENDA_EVENTS : [];
+      const stored = typeof SISS_AGENDA_STORED !== 'undefined' && Array.isArray(SISS_AGENDA_STORED) ? SISS_AGENDA_STORED : [];
+      const agenda = [...preview, ...stored];
+      const siss = (state.integrations && state.integrations.siss) || {};
+      if (agenda.length) {
+        const datas = agenda.map(event => event.date).filter(Boolean).sort();
+        info = { at: siss.lastSync || '', from: datas[0] || '', to: datas[datas.length - 1] || '', registros: agenda.length, origem: 'SissOnline' };
+      }
+    }
+    const arquivoCadastro = Object.keys(SISS_CADASTRO_CODES).find(chave => SISS_CADASTRO_CODES[chave] === item.code);
+    if (!info.at && arquivoCadastro && meta && meta.real && meta.total) {
+      info = { at: meta.generatedAt || '', registros: meta.total, origem: 'Power BI' };
+    }
+    return {
+      ...item,
+      at: info.at || '',
+      from: info.from || '',
+      to: info.to || '',
+      registros: Number(info.registros) || 0,
+      erro: info.erro || '',
+      origem: info.origem || ''
+    };
+  });
+}
+
+function sissReportsResumo() {
+  const lista = sissReportsSnapshot();
+  const baixados = lista.filter(item => item.at);
+  return {
+    lista,
+    baixados: baixados.length,
+    total: lista.length,
+    ultimo: baixados.map(item => item.at).sort().pop() || ''
+  };
+}
+
+function sissReportDuring(item) {
+  if (item && item.futuro === true) {
+    return { iconName: 'calendar', label: 'Tem programação no futuro', hint: 'O período precisa incluir os próximos dias.' };
+  }
+  if (item && item.futuro === false) {
+    return { iconName: 'clock', label: 'Só passado', hint: 'Não tem programação no futuro.' };
+  }
+  return { iconName: 'layers', label: 'Não usa período', hint: 'Arquivo de cadastro: basta baixar uma vez e atualizar quando mudar.' };
+}
+
+function sissReportRow(item) {
+  const quando = sissReportWhen(item.at);
+  const periodo = sissReportPeriodo(item.from, item.to);
+  const durante = sissReportDuring(item);
+  const registros = item.registros ? `${Number(item.registros).toLocaleString('pt-BR')} ${Number(item.registros) === 1 ? 'linha' : 'linhas'}` : '';
+  const estado = item.erro
+    ? `<span class="tag amber">${esc(item.erro)}</span>`
+    : item.at
+      ? `<span class="tag green">baixado</span>`
+      : `<span class="tag gray">ainda não baixado</span>`;
+  return `<div class="siss-download-row">
+    <span class="siss-download-kind" title="${esc(durante.label)} — ${esc(durante.hint)}" aria-label="${esc(durante.label)}">${icon(durante.iconName)}</span>
+    <div class="siss-download-name">
+      <strong>${esc(item.nome)}</strong>
+      <span class="tiny muted">${esc(item.code)}${item.origem ? ` • ${esc(item.origem)}` : ''}${periodo ? ` • ${esc(periodo)}` : ''}</span>
+    </div>
+    <div class="siss-download-meta">${registros ? `<span class="small">${registros}</span>` : '<span class="small muted">—</span>'}</div>
+    <div class="siss-download-when"><span class="small">${quando ? esc(quando) : '—'}</span></div>
+    <div class="siss-download-state">${estado}</div>
+  </div>`;
+}
+
+function sissDownloadsListHtml() {
+  const resumo = sissReportsResumo();
+  const stats = state && state.settings ? state.settings.sissDownloadStats : null;
+  const tempo = stats && stats.ms
+    ? (stats.ms < 60000 ? `${Math.round(stats.ms / 1000)}s` : `${Math.floor(stats.ms / 60000)} min ${Math.round((stats.ms % 60000) / 1000)}s`)
+    : '';
+  const statsLine = stats && stats.at
+    ? `<div class="siss-download-run ${stats.relatoriosFalhos ? 'is-warn' : 'is-ok'}">
+        ${icon(stats.relatoriosFalhos ? 'alert-triangle' : 'check-circle')}
+        <span>Última leitura em ${esc(sissReportWhen(stats.at))}: ${esc(tempo)} • ${stats.etapasOk || 0} de ${stats.etapas || 0} etapas • ${stats.relatoriosLidos || 0} relatório${stats.relatoriosLidos === 1 ? '' : 's'} lido${stats.relatoriosLidos === 1 ? '' : 's'}${stats.relatoriosFalhos ? ` • ${stats.relatoriosFalhos} falha${stats.relatoriosFalhos === 1 ? '' : 's'}` : ''}.</span>
+      </div>`
+    : '';
+  const grupos = ['Atendimentos', 'Agenda', 'Cadastros', 'Dimensionamento'];
+  const partes = grupos.map(grupo => {
+    const itens = resumo.lista.filter(item => item.grupo === grupo);
+    if (!itens.length) return '';
+    return `<div class="siss-download-group">
+      <div class="siss-download-group-head"><strong>${esc(grupo)}</strong><span class="tiny muted">${itens.filter(i => i.at).length} de ${itens.length}</span></div>
+      ${itens.map(sissReportRow).join('')}
+    </div>`;
+  }).join('');
+  return `<div class="siss-downloads">
+    <p class="small muted">${resumo.baixados} de ${resumo.total} relatórios já baixados neste computador${resumo.ultimo ? ` • último em ${esc(sissReportWhen(resumo.ultimo))}` : ''}. Todos são automáticos: o Jaci cuida da ordem e do período.</p>
+    ${statsLine}
+    ${partes}
+    <p class="tiny muted">A lista é só um histórico: os dados ficam na agenda, nos atendimentos e na base de cadastros. Nada é enviado para a internet.</p>
+  </div>`;
+}
+
+function sissDownloadsCardHtml() {
+  const resumo = sissReportsResumo();
+  return `<details class="card siss-downloads-card">
+    <summary>${icon('download')}<span>Relatórios baixados</span><span class="siss-downloads-count">${resumo.baixados}/${resumo.total}</span><span class="spacer"></span><span class="tiny muted">${resumo.ultimo ? `último em ${esc(sissReportWhen(resumo.ultimo))}` : 'nenhum ainda'}</span></summary>
+    <div class="card-pad">${sissDownloadsListHtml()}</div>
+  </details>`;
+}
+
+function openSissDownloads() {
+  showModal({
+    title: 'Relatórios automáticos do SISS',
+    subtitle: 'O Jaci baixa sozinho, nesta ordem: cadastros, agenda, atendimentos e dimensionamento. Aqui você vê o período e o que já chegou.',
+    size: 'modal-md',
+    body: sissDownloadsListHtml(),
+    foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Fechar</button>
+      <button class="btn btn-primary" data-action="siss-refresh-all" type="button">${icon('refresh')}Atualizar todos agora</button>`
+  });
+}
+
+/* Atualização completa: relê os atendimentos, a agenda e os cadastros do
+   SissOnline com as regras de período já salvas. Cada parte avisa o que
+   conseguiu; se uma falhar, a outra continua. */
+async function sissAtualizarTodosAgora() {
+  if (state.sissRefreshAllBusy || state.sissPlanoBusy) {
+    toast('Já existe uma atualização do SissOnline em andamento.', 'error');
+    return;
+  }
+  state.sissRefreshAllBusy = true;
+  try {
+    const resultado = await sissPlanoInicial({ force: true });
+    if (resultado && resultado.ok) {
+      toast('Relatórios do SISS atualizados: cadastros, agenda, atendimentos e dimensionamento.');
+    } else if (resultado && resultado.reason === 'sem-acesso') {
+      toast('O acesso do SissOnline ainda não está salvo. Abra Configurações → Integrações.', 'error');
+    } else if (resultado && resultado.error) {
+      toast(String(resultado.error), 'error');
+    }
+    if (typeof render === 'function') render(true);
+  } catch (error) {
+    toast(String(error && error.message || error), 'error');
+  } finally {
+    state.sissRefreshAllBusy = false;
+  }
+}
+
+/* ============================================================
+   Plano automático de primeira abertura
+   ============================================================
+   A ordem importa: sem cadastros, agenda e atendimentos não têm em quem
+   se encaixar. Depois vêm os relatórios do dimensionamento.
+     1. cadastros (arquivos únicos, sem período);
+     2. agenda dos 2 meses anteriores até 1 mês à frente;
+     3. atendimentos dos 3 meses anteriores;
+     4. dimensionamento, se já existe um projeto, em blocos de até 3 meses.
+   Tudo é automático; não há relatório opcional para alguém esquecer. */
+const SISS_PLANO_VERSAO = 1;
+
+function sissPlanoData(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+async function sissPlanoBaixarAgenda(acesso, from, to, aviso) {
+  const toBr = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  const captura = await sissCapturarAgenda({
+    user: acesso.user,
+    password: acesso.password,
+    challenge: acesso.challenge,
+    from: toBr(from),
+    to: toBr(to),
+    onStep: aviso
+  });
+  const aplicado = await applySissCapture(captura.capture.text, { referenceDate: TODAY });
+  if (!aplicado.ok) throw new Error(aplicado.error || 'A agenda do SISS veio vazia.');
+  state.agendaSissPreview = true;
+  state.integrations.siss.lastSync = stampNow();
+  state.integrations.siss.status = 'connected';
+  state.integrations.siss.lastSource = 'SissOnline';
+  if (typeof sissReportRemember === 'function') {
+    sissReportRemember('AG0005', { from, to, registros: aplicado.events, origem: 'SissOnline' });
+  }
+  return aplicado;
+}
+
+async function sissPlanoInicial({ force = false } = {}) {
+  if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
+    return { ok: false, reason: 'sem-ponte' };
+  }
+  const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
+  if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) {
+    return { ok: false, reason: 'sem-acesso' };
+  }
+  if (!force && Number(state.settings && state.settings.sissPlanoVersao) >= SISS_PLANO_VERSAO) {
+    /* Já concluiu a primeira carga: segue com a rotina diária da agenda. */
+    return typeof sissAutoRefresh === 'function' ? sissAutoRefresh() : { ok: false, reason: 'feito' };
+  }
+  if (state.sissPlanoBusy) return { ok: false, reason: 'ocupado' };
+  state.sissPlanoBusy = true;
+  const aviso = mensagem => {
+    state.sissPlanoNota = mensagem;
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('plano-siss', undefined, mensagem);
+  };
+  if (typeof jaciJobStart === 'function') jaciJobStart('plano-siss', 'Primeira carga do SISS');
+  try {
+    const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+
+    /* 1. Cadastros: arquivos únicos, a base de tudo. Na primeira carga só
+       baixa quando ainda não há base real; numa atualização pedida por uma
+       pessoa, baixa de novo. */
+    const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
+    if ((!basePronta || force) && typeof sissBaixarCadastrosSilencioso === 'function') {
+      aviso('Baixando os cadastros do SissOnline…');
+      await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
+    }
+
+    /* 2. Agenda: 2 meses atrás, 1 mês à frente. */
+    aviso('Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…');
+    const agendaDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -62) : hoje;
+    const agendaAte = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, 31) : hoje;
+    let agendaOk = false;
+    try {
+      await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
+      agendaOk = true;
+    } catch (error) {
+      aviso(`A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`);
+    }
+
+    /* 3. Atendimentos: 3 meses anteriores. A agenda é baixada mesmo se este
+       passo falhar; a próxima abertura tenta de novo. */
+    let atendimentosOk = false;
+    if (typeof sissBaixarAtendimentos === 'function') {
+      aviso('Baixando os atendimentos do SISS dos últimos 3 meses…');
+      const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
+      try {
+        await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
+        atendimentosOk = true;
+      } catch (error) {
+        aviso(`Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`);
+      }
+    }
+
+    /* 4. Dimensionamento: só quando já existe um projeto; os relatórios do
+       PEC usam o período do projeto e agora entram sozinhos. */
+    let dimensionamentoOk = false;
+    if (typeof dimActive === 'function' && dimActive()) {
+      if (typeof dimPecAutoFromButtonsNow === 'function') {
+        aviso('Baixando os relatórios do dimensionamento…');
+        try {
+          await dimPecAutoFromButtonsNow('production');
+          dimensionamentoOk = true;
+        } catch (error) {
+          aviso(`O dimensionamento não terminou agora: ${String(error && error.message || error).slice(0, 120)}`);
+        }
+      }
+    }
+
+    /* Só considera a primeira carga concluída quando a agenda veio. Se o
+       login ou a agenda falharem, a próxima abertura tenta de novo. Os
+       atendimentos e o dimensionamento não bloqueiam: a agenda diária e o
+       botão "Atualizar todos agora" continuam disponíveis. */
+    const baseOk = basePronta || (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0);
+    state.settings.sissPlanoVersao = agendaOk && baseOk ? SISS_PLANO_VERSAO : 0;
+    state.settings.sissPlanoData = stampNow();
+    if (typeof savePrefs === 'function') savePrefs();
+    if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', 'Primeira carga concluída', true);
+    if (typeof render === 'function') render(true);
+    return { ok: true, agenda: agendaOk, atendimentos: atendimentosOk, dimensionamento: dimensionamentoOk };
+  } catch (error) {
+    if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', error && error.message, false);
+    return { ok: false, reason: 'erro', error: String(error && error.message || error) };
+  } finally {
+    state.sissPlanoBusy = false;
+  }
+}

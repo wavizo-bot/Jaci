@@ -1,0 +1,52 @@
+# Base real de teste — dados pessoais do SISS. Nunca versionar.
+prototipo/js/data-people-large.js
+
+# Prévia local das agendas reais lidas do Acompanhamento de Consultas.
+prototipo/js/data-agenda-siss.js
+
+# Profissionais reais com agenda descobertos no SissOnline.
+prototipo/js/data-agenda-profissionais.js
+
+# Diário de trabalho (contém dados operacionais da equipe).
+log.txt
+*.log
+
+# Segredos e credenciais
+.env*
+*.pfx
+*.key
+*.p12
+*.cer
+*.snk
+client_secret*.json
+google-client.json
+*client_secret*.json
+
+# Saídas de build, pacotes e cache
+entregas/
+MSIX/staging/
+MSIX/AppPackages/
+node_modules/
+dist/
+build/
+tmp/
+*.tmp
+*.msix
+*.msixupload
+*.WebView2/
+
+# Sondas e testes locais da ponte (não entram no pacote nem no Git).
+MSIX/siss/probe/bin/
+MSIX/siss/probe/obj/
+MSIX/siss/harness/bin/
+MSIX/siss/harness/obj/
+MSIX/siss/*/bin/
+MSIX/siss/*/obj/
+
+# Configuração local da sessão do agente
+opencode.jsonc
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store

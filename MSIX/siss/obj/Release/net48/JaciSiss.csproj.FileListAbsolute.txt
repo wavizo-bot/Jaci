@@ -1,0 +1,15 @@
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.csproj.AssemblyReference.cache
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.GeneratedMSBuildEditorConfig.editorconfig
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.csproj.CoreCompileInputs.cache
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\runtimes\win-x86\native\WebView2Loader.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\runtimes\win-x64\native\WebView2Loader.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\runtimes\win-arm64\native\WebView2Loader.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\JaciSiss.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\JaciSiss.pdb
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\Microsoft.Web.WebView2.Core.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\Microsoft.Web.WebView2.WinForms.dll
+C:\APPS\Jaci\MSIX\siss\bin\Release\net48\Microsoft.Web.WebView2.Wpf.dll
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.csproj.Up2Date
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.dll
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.pdb
+C:\APPS\Jaci\MSIX\siss\obj\Release\net48\JaciSiss.sourcelink.json

@@ -1,0 +1,270 @@
+'use strict';
+
+/* ============================================================
+   Unidades e equipes do SissOnline
+   ============================================================
+   Nomes oficiais como o SISS mostra. O Jaci só usa nome de equipe do
+   SISS quando a unidade não tem arquivo próprio de território (hoje só a
+   Clínica da Família Almerinda Chaves tem).
+   ============================================================ */
+
+const SISS_UNITS = [
+  { siss: 'CLINICA DA FAMILIA HORTOLANDIA', label: 'CLINICA DA FAMILIA HORTOLANDIA' },
+  { siss: 'CLINICA DA FAMILIA II ALMERINDA CHAVES VARJAO', label: 'CLINICA DA FAMILIA ALMERINDA CHAVES', own: true },
+  { siss: 'CLINICA DA FAMILIA NOVO HORIZONTE', label: 'CLINICA DA FAMILIA NOVO HORIZONTE' },
+  { siss: 'CLINICA DA FAMILIA PONTE SAO JOAO', label: 'CLINICA DA FAMILIA PONTE SAO JOAO' },
+  { siss: 'UNIDADE BASICA DE SAUDE AGAPEAMA', label: 'UNIDADE BASICA DE SAUDE AGAPEAMA' },
+  { siss: 'UNIDADE BASICA DE SAUDE ANHANGABAU', label: 'UNIDADE BASICA DE SAUDE ANHANGABAU' },
+  { siss: 'UNIDADE BASICA DE SAUDE CAXAMBU', label: 'UNIDADE BASICA DE SAUDE CAXAMBU' },
+  { siss: 'UNIDADE BASICA DE SAUDE CENTRAL', label: 'UNIDADE BASICA DE SAUDE CENTRAL' },
+  { siss: 'UNIDADE BASICA DE SAUDE COLONIA', label: 'UNIDADE BASICA DE SAUDE COLONIA' },
+  { siss: 'UNIDADE BASICA DE SAUDE COMERCIAL', label: 'UNIDADE BASICA DE SAUDE COMERCIAL' },
+  { siss: 'UNIDADE BASICA DE SAUDE CORRUPIRA', label: 'UNIDADE BASICA DE SAUDE CORRUPIRA' },
+  { siss: 'UNIDADE BASICA DE SAUDE ELOY CHAVES - PACS', label: 'UNIDADE BASICA DE SAUDE ELOY CHAVES - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE ESPLANADA', label: 'UNIDADE BASICA DE SAUDE ESPLANADA' },
+  { siss: 'UNIDADE BASICA DE SAUDE FAZENDA GRANDE', label: 'UNIDADE BASICA DE SAUDE FAZENDA GRANDE' },
+  { siss: 'UNIDADE BASICA DE SAUDE GUANABARA', label: 'UNIDADE BASICA DE SAUDE GUANABARA' },
+  { siss: 'UNIDADE BASICA DE SAUDE IVOTURUCAIA - PACS', label: 'UNIDADE BASICA DE SAUDE IVOTURUCAIA - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE JARDIM DO LAGO', label: 'UNIDADE BASICA DE SAUDE JARDIM DO LAGO' },
+  { siss: 'UNIDADE BASICA DE SAUDE JUNDIAI MIRIM', label: 'UNIDADE BASICA DE SAUDE JUNDIAI MIRIM' },
+  { siss: 'UNIDADE BASICA DE SAUDE MARINGA - PACS', label: 'UNIDADE BASICA DE SAUDE MARINGA - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE MORADA DAS VINHAS - PACS', label: 'UNIDADE BASICA DE SAUDE MORADA DAS VINHAS - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE PITANGUEIRAS', label: 'UNIDADE BASICA DE SAUDE PITANGUEIRAS' },
+  { siss: 'UNIDADE BASICA DE SAUDE RAMI', label: 'UNIDADE BASICA DE SAUDE RAMI' },
+  { siss: 'UNIDADE BASICA DE SAUDE RETIRO', label: 'UNIDADE BASICA DE SAUDE RETIRO' },
+  { siss: 'UNIDADE BASICA DE SAUDE RIO ACIMA', label: 'UNIDADE BASICA DE SAUDE RIO ACIMA' },
+  { siss: 'UNIDADE BASICA DE SAUDE RUI BARBOSA', label: 'UNIDADE BASICA DE SAUDE RUI BARBOSA' },
+  { siss: 'UNIDADE BASICA DE SAUDE SANTA GERTRUDES', label: 'UNIDADE BASICA DE SAUDE SANTA GERTRUDES' },
+  { siss: 'UNIDADE BASICA DE SAUDE SAO CAMILO', label: 'UNIDADE BASICA DE SAUDE SAO CAMILO' },
+  { siss: 'UNIDADE BASICA DE SAUDE SARAPIRANGA - PACS', label: 'UNIDADE BASICA DE SAUDE SARAPIRANGA - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE TAMOIO - PACS', label: 'UNIDADE BASICA DE SAUDE TAMOIO - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE TARUMA', label: 'UNIDADE BASICA DE SAUDE TARUMA' },
+  { siss: 'UNIDADE BASICA DE SAUDE TRAVIU', label: 'UNIDADE BASICA DE SAUDE TRAVIU' },
+  { siss: 'UNIDADE BASICA DE SAUDE TULIPAS - PACS', label: 'UNIDADE BASICA DE SAUDE TULIPAS - PACS' },
+  { siss: 'UNIDADE BASICA DE SAUDE VILA RIO BRANCO', label: 'UNIDADE BASICA DE SAUDE VILA RIO BRANCO' },
+  { siss: 'UNIDADE DE SAUDE DA FAMILIA PARQUE CENTENARIO', label: 'UNIDADE DE SAUDE DA FAMILIA PARQUE CENTENARIO' },
+  { siss: 'UNIDADE DE SAUDE DA FAMILIA VILA ANA', label: 'UNIDADE DE SAUDE DA FAMILIA VILA ANA' }
+];
+
+const SISS_TEAMS = [
+  'EQUIPE QUALIDADE',
+  'ESF AGAPEAMA I',
+  'ESF AGAPEAMA II (INATIVADA)',
+  'ESF ALMERINDA',
+  'ESF ALMERINDA II',
+  'ESF ALMERINDA III',
+  'ESF ALMERINDA IV',
+  'ESF APARECIDA I',
+  'ESF APARECIDA II',
+  'ESF APARECIDA III',
+  'ESF APARECIDA IV',
+  'ESF CDHU',
+  'ESF CORRUPIRA I',
+  'ESF CORRUPIRA III',
+  'ESF FAZENDA GRANDE',
+  'ESF HORTOLANDIA',
+  'ESF HORTOLANDIA II',
+  'ESF HORTOLANDIA III',
+  'ESF HORTOLANDIA IV',
+  'ESF HORTOLANDIA V',
+  'ESF II',
+  'ESF III',
+  'ESF IVOTURUCAIA II',
+  'ESF JARDIM DO LAGO',
+  'ESF JARDIM DO LAGO I',
+  'ESF JARDIM DO LAGO II',
+  'ESF JARDIM DO LAGO III',
+  'ESF MARINGA I',
+  'ESF MARLENE',
+  'ESF MORADA DAS VINHAS III',
+  'ESF MORADA DAS VINHAS IV',
+  'ESF MORADA DAS VINHAS V',
+  'ESF MORADA DAS VINHAS VII',
+  'ESF MORADA VI',
+  'ESF NOVO HORIZONTE',
+  'ESF NOVO HORIZONTE II',
+  'ESF NOVO HORIZONTE V',
+  'ESF PARQUE CENTENARIO',
+  'ESF PARQUE CENTENARIO II',
+  'ESF RESIDENCIAL',
+  'ESF RESIDENCIAL II',
+  'ESF RESIDENCIAL JUNDIAI I',
+  'ESF RIO BRANCO I',
+  'ESF SANTA GERTRUDES I',
+  'ESF SANTA GERTRUDES III',
+  'ESF SANTA GERTRUDES IV',
+  'ESF SANTA GERTRUDES V',
+  'ESF SANTA GERTRUDES VI',
+  'ESF SANTA GERTRUDES VII',
+  'ESF SAO CAMILO I',
+  'ESF SAO CAMILO II',
+  'ESF SAO CAMILO III',
+  'ESF TAMOIO I',
+  'ESF TARUMA I',
+  'ESF TARUMA III',
+  'ESF VILA ANA',
+  'EAP AGAPEAMA I',
+  'EAP AGAPEAMA IX',
+  'EAP AGAPEAMA V',
+  'EAP AGAPEAMA VII',
+  'EAP AGAPEAMA VIII',
+  'EAP ANHANGABAU I',
+  'EAP ANHANGABAU II',
+  'EAP ANHANGABAU III',
+  'EAP CAXAMBU I',
+  'EAP CAXAMBU II',
+  'EAP CAXAMBU III',
+  'EAP CENTRAL I',
+  'EAP CENTRAL III',
+  'EAP CENTRAL IV',
+  'EAP COLONIA I',
+  'EAP COLONIA II',
+  'EAP COLONIA III',
+  'EAP COLONIA IV',
+  'EAP COLONIA VI',
+  'EAP COLONIA VII',
+  'EAP COMERCIAL I',
+  'EAP COMERCIAL II',
+  'EAP COMERCIAL III',
+  'EAP ELOY CHAVES I',
+  'EAP ELOY CHAVES II',
+  'EAP ELOY CHAVES III',
+  'EAP ELOY CHAVES IV',
+  'EAP ESPLANADA',
+  'EAP ESPLANADA II',
+  'EAP ESPLANADA III',
+  'EAP ESPLANADA IV',
+  'EAP FAZ. GRANDE ll',
+  'EAP FAZENDA GRANDE I',
+  'EAP FAZENDA GRANDE III',
+  'EAP GUANABARA I',
+  'EAP GUANABARA II',
+  'EAP GUANABARA III',
+  'EAP GUANABARA IV',
+  'EAP IVOTURUCAIA I',
+  'EAP IVOTURUCAIA II',
+  'EAP JUND MIRIM III',
+  'EAP JUNDIAI MIRIM I',
+  'EAP JUNDIAI MIRIM II',
+  'EAP MARINGA II',
+  'EAP MARINGA III',
+  'EAP MARINGA IV',
+  'EAP PITANGUEIRAS',
+  'EAP PITANGUEIRAS II',
+  'EAP PITANGUEIRAS III',
+  'EAP PITANGUEIRAS IV',
+  'EAP RAMI I',
+  'EAP RAMI III',
+  'EAP RAMI IV',
+  'EAP RAMI V',
+  'EAP RETIRO I',
+  'EAP RETIRO II',
+  'EAP RETIRO III',
+  'EAP RETIRO IV',
+  'EAP RIO ACIMA I',
+  'EAP RIO ACIMA II',
+  'EAP RIO BRANCO II',
+  'EAP RIO BRANCO III',
+  'EAP RIO BRANCO IV',
+  'EAP RIO BRANCO IV 2',
+  'EAP RUI BARBOSA I',
+  'EAP RUI BARBOSA II',
+  'EAP RUI BARBOSA III',
+  'EAP RUI BARBOSA IV',
+  'EAP SARAPIRANGA',
+  'EAP SARAPIRANGA II',
+  'EAP SARAPIRANGA III',
+  'EAP SARAPIRANGA IV',
+  'EAP TAMOIO I',
+  'EAP TAMOIO III',
+  'EAP TAMOIO IV',
+  'EAP TAMOIO V',
+  'EAP TRAVIU I',
+  'EAP TRAVIU III',
+  'EAP TULIPAS I',
+  'EAP TULIPAS II',
+  'EAP TULIPAS III',
+  'EAP TULIPAS IV',
+  'EAP TULIPAS V',
+  'ECR-M2 UBS SAO CAMILO',
+  'EMULTI A NOVO HORIZO',
+  'EMULTI C COLONIA B6',
+  'EMULTI C ELOY CHAVES B1',
+  'EMULTI C HORTOLANDIA',
+  'EMULTI C RAMI B6',
+  'EMULTI C SAO CAMILO',
+  'EMULTI C TAMOIO B4',
+  'EMULTI C TULIPAS B1',
+  'EMULTI GERTUDES B4',
+  'EMULTI GUANABARA B5',
+  'EQUIPE INATIVADA',
+  'SAUDE BUCAL AGAPEAMA I',
+  'SAUDE BUCAL ANHANGABAU',
+  'SAUDE BUCAL CAXAMBU',
+  'SAUDE BUCAL CAXAMBU I',
+  'SAUDE BUCAL COLONIA',
+  'SAUDE BUCAL COLONIA II',
+  'SAUDE BUCAL CORRUPIRA',
+  'SAUDE BUCAL ELOY CHAVES',
+  'SAUDE BUCAL ESPLANADA',
+  'SAUDE BUCAL ESPLANADA II',
+  'SAUDE BUCAL ESPLANADA III',
+  'SAUDE BUCAL GUANABARA II',
+  'SAUDE BUCAL HORTOLANDIA II',
+  'SAUDE BUCAL HORTOLANDIA III',
+  'SAUDE BUCAL JARDIM DO LAGO II',
+  'SAUDE BUCAL MARINGA I',
+  'SAUDE BUCAL MARLENE (EXCLUIDA)',
+  'SAUDE BUCAL MORADA DAS VINHAS I',
+  'SAUDE BUCAL MORADA DAS VINHAS II',
+  'SAUDE BUCAL PONTE SAO JOAO I',
+  'SAUDE BUCAL PONTE SAO JOAO II',
+  'SAUDE BUCAL RIO ACIMA I',
+  'SAUDE BUCAL SANTA GERTRUDES III',
+  'SAUDE BUCAL SARAPIRANGA',
+  'SAUDE BUCAL TARUMA II',
+  'SAUDE BUCAL TRAVIU',
+  'SAUDE BUCAL VILA ANA'
+];
+
+/* Nome da unidade no Jaci (o SISS chama a Almerinda de "...II ... VARJAO"). */
+function sissUnitLabel(sissName) {
+  const found = SISS_UNITS.find(unit => unit.siss === sissName);
+  return found ? found.label : sissName;
+}
+function sissUnitHasOwnFile(sissName) {
+  const found = SISS_UNITS.find(unit => unit.siss === sissName);
+  return Boolean(found && found.own);
+}
+/* Palavras da unidade que ajudam a filtrar as equipes do SISS quando ela
+   ainda não tem arquivo próprio (HORTOLANDIA, SAO CAMILO, COLONIA...). */
+function sissUnitTokens(sissName) {
+  const stop = ['CLINICA', 'DA', 'DE', 'DO', 'DAS', 'DOS', 'FAMILIA', 'UNIDADE', 'BASICA', 'SAUDE', 'PACS', 'II', 'III', 'IV', 'V', 'I'];
+  return String(sissName || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(word => word.length > 2 && !stop.includes(word));
+}
+
+/* Equipes mostradas na primeira abertura (e em Configurações):
+   - unidade com arquivo próprio → áreas do território;
+   - sem arquivo → nomes de equipe do SISS que citam a unidade;
+   - se nenhuma citar a unidade → todas as equipes do SISS. */
+function onboardingTeamsForUnit(sissName) {
+  if (sissUnitHasOwnFile(sissName)) {
+    const areas = typeof territoryAreas === 'function' ? territoryAreas() : [];
+    if (areas.length) return areas;
+  }
+  const tokens = sissUnitTokens(sissName);
+  if (!tokens.length) return SISS_TEAMS.slice();
+  const normalizar = team => team.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  /* O último nome da unidade costuma ser o bairro (TARUMA, CAMILO, LAGO).
+     Ele separa melhor do que palavras comuns como JARDIM. */
+  const principal = tokens[tokens.length - 1];
+  const porBairro = SISS_TEAMS.filter(team => normalizar(team).includes(principal));
+  if (porBairro.length) return porBairro;
+  const porToken = SISS_TEAMS.filter(team => tokens.some(token => normalizar(team).includes(token)));
+  return porToken.length ? porToken : SISS_TEAMS.slice();
+}
+

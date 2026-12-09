@@ -1,0 +1,184 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+namespace AcompanhamentoConsultas
+{
+    /* O capturador foi escrito para .NET 8, onde string.StartsWith(char) existe.
+       No .NET Framework 4.8 só existe a versão com string; estes dois atalhos
+       mantêm a MESMA fonte compilando sem alterar o código original. */
+    internal static class StringCompatExtensions
+    {
+        public static bool StartsWith(this string value, char ch)
+        {
+            return value != null && value.Length > 0 && value[0] == ch;
+        }
+
+        public static bool EndsWith(this string value, char ch)
+        {
+            return value != null && value.Length > 0 && value[value.Length - 1] == ch;
+        }
+    }
+
+    /* O capturador do Acompanhamento de Consultas grava diagnóstico em
+       Program.DiagDir / Program.Step. Esta é a única parte que o Jaci
+       precisa fornecer: uma pasta gravável e um log curto. */
+    internal static class Program
+    {
+        public static string DiagDir
+        {
+            get
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "wavizo", "Jaci", "siss");
+                Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string StepLog => Path.Combine(DiagDir, "captura.log");
+
+        public static void Step(string message)
+        {
+            try
+            {
+                File.AppendAllText(StepLog,
+                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + Environment.NewLine);
+            }
+            catch { /* log nunca pode travar a captura */ }
+        }
+    }
+
+    /// <summary>
+    /// Fachada usada pelo Jaci.exe (host WebView2). Chama o capturador real de
+    /// AcompanhamentoConsultas.SissCapture — mesma tela oculta, mesmo login por
+    /// cartão/senha/desafio, mesmos filtros e mesma exportação do PEC.
+    /// Devolve JSON com o texto convertido (blocos PROFISSIONAL:) e contagens.
+    /// </summary>
+    public static class JaciSissBridge
+    {
+        public static string Capture(string cartao, string senha, string desafio,
+            string dataInicial, string dataFinal)
+        {
+            string texto;
+            string info = CaptureParts(cartao, senha, desafio, dataInicial, dataFinal, out texto, null);
+            if (!info.StartsWith("{\"ok\":true", StringComparison.Ordinal))
+            {
+                return info;
+            }
+            return info.Substring(0, info.Length - 1)
+                + ",\"texto\":\"" + Json(texto) + "\"}";
+        }
+
+        /// <summary>
+        /// Igual a Capture, mas devolve o texto separado (o host entrega em
+        /// partes para a interface, sem estourar o tamanho de uma mensagem).
+        /// </summary>
+        public static string CaptureParts(string cartao, string senha, string desafio,
+            string dataInicial, string dataFinal, out string texto,
+            Action<string> progresso = null)
+        {
+            texto = "";
+            if (string.IsNullOrWhiteSpace(cartao) || string.IsNullOrWhiteSpace(senha))
+            {
+                return Erro("Informe usuário e senha do SissOnline.");
+            }
+            if (string.IsNullOrWhiteSpace(desafio))
+            {
+                return Erro("Informe o desafio do cartão (16 caracteres).");
+            }
+
+            var pedido = new SissPedido
+            {
+                Id = 1,
+                Cartao = cartao,
+                Senha = senha,
+                DesafioTexto = desafio,
+                DataInicial = dataInicial,
+                DataFinal = dataFinal
+            };
+            pedido.Progresso = progresso;
+
+            SissResultado resultado = null;
+            using (var concluido = new ManualResetEventSlim(false))
+            {
+                pedido.Responder = r =>
+                {
+                    resultado = r;
+                    try { concluido.Set(); } catch { }
+                };
+
+                try
+                {
+                    SissCapture.Disparar(pedido);
+                }
+                catch (Exception ex)
+                {
+                    return Erro("Falha ao iniciar a captura: " + ex.Message);
+                }
+
+                if (!concluido.Wait(TimeSpan.FromMinutes(6)))
+                {
+                    return Erro("A captura do SissOnline não terminou em 6 minutos.");
+                }
+            }
+
+            if (resultado == null)
+            {
+                return Erro("A captura terminou sem resposta.");
+            }
+            if (!resultado.Ok)
+            {
+                return Erro(string.IsNullOrWhiteSpace(resultado.Erro)
+                    ? "O SissOnline recusou a captura."
+                    : resultado.Erro);
+            }
+
+            texto = resultado.Texto ?? "";
+            var sb = new StringBuilder();
+            sb.Append("{\"ok\":true");
+            sb.Append(",\"agendamentos\":").Append(resultado.Agendamentos);
+            sb.Append(",\"profissionais\":").Append(resultado.Profissionais);
+            sb.Append(",\"pacientes\":").Append(resultado.Pacientes);
+            sb.Append(",\"chars\":").Append(texto.Length);
+            sb.Append(",\"aviso\":\"").Append(Json(resultado.Aviso)).Append('"');
+            sb.Append('}');
+            return sb.ToString();
+        }
+
+        private static string Erro(string mensagem)
+        {
+            return "{\"ok\":false,\"erro\":\"" + Json(mensagem) + "\"}";
+        }
+
+        private static string Json(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            var sb = new StringBuilder(value.Length + 16);
+            foreach (char ch in value)
+            {
+                switch (ch)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (ch < 32)
+                        {
+                            sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                        }
+                        else
+                        {
+                            sb.Append(ch);
+                        }
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+    }
+}

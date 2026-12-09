@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ponte do Jaci com o SissOnline.
+       O capturador (login por cartão + desafio, filtros do relatório e leitura
+       da agenda) nasceu no Acompanhamento de Consultas e agora vive aqui, dentro
+       do Jaci. Nada é compilado de fora: estes arquivos são a fonte e o Jaci é
+       dono deles. O Jaci.exe é .NET Framework, então tudo é compilado para
+       net48 como JaciSiss.dll. -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>JaciSiss</AssemblyName>
+    <RootNamespace>AcompanhamentoConsultas</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="SissCapture.cs" />
+    <Compile Include="SissCsv.cs" />
+    <Compile Include="Host.cs" />
+    <Compile Include="CadastroCapture.cs" />
+    <Compile Include="SissAtendimentos.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
+</Project>

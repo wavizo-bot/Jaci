@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#174A3A">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://wavizo-bot.github.io/Jaci/">
+<title>Jaci — cuidado no território para equipes de saúde</title>
+<meta name="description" content="Programa local para Windows que reúne cadastros, agenda, visitas, grupos e acompanhamento de gestantes, bebês e pessoas domiciliadas.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="Jaci">
+<meta property="og:url" content="https://wavizo-bot.github.io/Jaci/">
+<meta property="og:title" content="Jaci — cuidado no território para equipes de saúde">
+<meta property="og:description" content="Programa local para Windows que reúne cadastros, agenda, visitas, grupos e acompanhamento de gestantes, bebês e pessoas domiciliadas.">
+<meta property="og:image" content="https://wavizo-bot.github.io/Jaci/assets/og-jaci.png">
+<meta property="og:image:secure_url" content="https://wavizo-bot.github.io/Jaci/assets/og-jaci.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Marca do Jaci: cuidado no território, cadastros, agenda, visitas e grupos em um só lugar.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Jaci — cuidado no território para equipes de saúde">
+<meta name="twitter:description" content="Programa local para Windows que reúne cadastros, agenda, visitas, grupos e acompanhamento de gestantes, bebês e pessoas domiciliadas.">
+<meta name="twitter:image" content="https://wavizo-bot.github.io/Jaci/assets/og-jaci.png">
+<meta name="twitter:image:alt" content="Marca do Jaci: cuidado no território, cadastros, agenda, visitas e grupos em um só lugar.">
+<style>
+  :root { --cream:#F6F1E7; --paper:#FFFDF8; --green:#174A3A; --green-2:#1F5C49; --ink:#25302B; --muted:#67736C; --line:#DDD6C7; --clay:#B5623F; --amber:#C58A3A; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--cream); color:var(--ink); font:16px/1.65 "Segoe UI",system-ui,sans-serif; }
+  a { color:var(--green); }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 1.2rem; }
+  header { position:sticky; top:0; z-index:10; background:rgba(246,241,231,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; align-items:center; justify-content:space-between; min-height:64px; gap:1rem; }
+  .mark { display:inline-flex; align-items:center; gap:.55rem; font-family:Georgia,serif; font-size:1.35rem; color:var(--green); text-decoration:none; }
+  .mark span { display:grid; place-items:center; width:2rem; height:2rem; border-radius:50%; background:var(--green); color:var(--cream); font-weight:700; }
+  nav { display:flex; gap:1.1rem; font-size:.82rem; }
+  nav a { color:var(--muted); text-decoration:none; }
+  nav a:hover { color:var(--green); }
+  .hero { padding:4.4rem 0 3.2rem; }
+  .hero-grid { display:grid; grid-template-columns:1.1fr .9fr; gap:2.5rem; align-items:center; }
+  .eyebrow { display:inline-block; border:1px solid var(--line); background:var(--paper); border-radius:999px; padding:.2rem .7rem; font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  h1 { font-family:Georgia,serif; font-size:3.1rem; line-height:1.08; margin:1rem 0 .8rem; color:var(--green); letter-spacing:-.01em; }
+  .lead { font-size:1.08rem; color:var(--muted); max-width:52ch; }
+  .actions { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:1.5rem; }
+  .btn { display:inline-flex; align-items:center; gap:.45rem; border-radius:9px; padding:.7rem 1.05rem; font-size:.86rem; font-weight:600; text-decoration:none; border:1px solid transparent; }
+  .btn-primary { background:var(--green); color:var(--cream); }
+  .btn-primary:hover { background:var(--green-2); }
+  .btn-secondary { background:var(--paper); color:var(--green); border-color:var(--line); }
+  .panel { background:var(--paper); border:1px solid var(--line); border-radius:16px; padding:1rem; box-shadow:0 18px 50px rgba(23,74,58,.10); }
+  .panel-top { display:flex; align-items:center; gap:.5rem; border-bottom:1px solid var(--line); padding:0 .2rem .7rem; margin-bottom:.8rem; }
+  .dot { width:.55rem; height:.55rem; border-radius:50%; background:var(--line); }
+  .dot.g { background:var(--green); }
+  .panel h3 { font-family:Georgia,serif; color:var(--green); font-size:1.02rem; margin:0 0 .2rem; }
+  .panel p { color:var(--muted); font-size:.76rem; margin:0 0 .8rem; }
+  .mini { display:grid; gap:.45rem; }
+  .mini div { display:flex; align-items:center; justify-content:space-between; gap:.7rem; border:1px solid var(--line); border-radius:9px; background:var(--cream); padding:.5rem .6rem; font-size:.76rem; }
+  .mini strong { color:var(--green); }
+  .pill { font-size:.64rem; border-radius:999px; padding:.12rem .45rem; background:#E7EFE9; color:var(--green); }
+  .pill.clay { background:#F6E7DF; color:var(--clay); }
+  .pill.amber { background:#F8EEDC; color:#8A5A17; }
+  section { padding:3rem 0; }
+  .section-head { max-width:60ch; margin-bottom:1.6rem; }
+  h2 { font-family:Georgia,serif; font-size:2rem; line-height:1.15; margin:0 0 .4rem; color:var(--green); }
+  .section-head p { color:var(--muted); margin:0; }
+  .grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.8rem; }
+  .card { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:1rem 1.05rem; }
+  .card h3 { font-family:Georgia,serif; font-size:1.06rem; color:var(--green); margin:0 0 .35rem; }
+  .card p { font-size:.8rem; color:var(--muted); margin:0; }
+  .card .num { display:grid; place-items:center; width:1.7rem; height:1.7rem; border-radius:50%; background:var(--green); color:var(--cream); font-size:.72rem; font-weight:700; margin-bottom:.6rem; }
+  .band { background:var(--green); color:var(--cream); }
+  .band h2 { color:var(--cream); }
+  .band .section-head p { color:#D9C9A8; }
+  .band .card { background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.18); }
+  .band .card h3 { color:#F6F1E7; }
+  .band .card p { color:#D9C9A8; }
+  .band .num { background:var(--cream); color:var(--green); }
+  .status { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+  .status-box { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; }
+  .status-box h3 { font-family:Georgia,serif; color:var(--green); font-size:1.05rem; margin:0 0 .5rem; }
+  .status-box ul { margin:0; padding-left:1.1rem; font-size:.8rem; color:var(--muted); }
+  .status-box li { margin-bottom:.25rem; }
+  .shot-hero { margin:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; box-shadow:0 18px 50px rgba(23,74,58,.14); background:var(--paper); }
+  .shot-hero img { display:block; width:100%; height:auto; }
+  .shot-hero figcaption { padding:.55rem .8rem; font-size:.72rem; color:var(--muted); border-top:1px solid var(--line); }
+  .gallery { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:.9rem; margin-bottom:1.2rem; }
+  .gallery figure { margin:0; background:var(--paper); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .gallery img { display:block; width:100%; height:auto; border-bottom:1px solid var(--line); }
+  .gallery figcaption { padding:.55rem .75rem; font-size:.74rem; color:var(--muted); }
+  .gallery .phone { grid-row:span 2; }
+  .gallery .phone img { object-fit:contain; background:var(--cream); }
+  .gallery .phone img { max-height:520px; object-position:top; }
+  footer { border-top:1px solid var(--line); padding:1.6rem 0 2.4rem; color:var(--muted); font-size:.76rem; }
+  footer .wrap { display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+  @media (max-width:860px) {
+    .hero-grid { grid-template-columns:1fr; }
+    h1 { font-size:2.4rem; }
+    .grid { grid-template-columns:1fr 1fr; }
+    nav { display:none; }
+  }
+  @media (max-width:560px) {
+    .grid, .status { grid-template-columns:1fr; }
+    h1 { font-size:2.05rem; }
+    .hero { padding:2.8rem 0 2rem; }
+  }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="mark" href="#inicio"><span>J</span>Jaci</a>
+  <nav>
+    <a href="#funciones">O que faz</a>
+    <a href="#por-dentro">Por dentro</a>
+    <a href="#calculo">Cálculo</a>
+    <a href="#perguntas">Perguntas</a>
+    <a href="app/index.html">Abrir demonstração</a>
+  </nav>
+</div></header>
+
+<main id="inicio">
+  <div class="hero"><div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">Windows • local-first • alfa 0.1.0.203</span>
+      <h1>Cuidado no território, sem espalhar informação.</h1>
+      <p class="lead">Um único programa para cadastros, agenda, visitas, grupos e listas. Gestantes, bebês e pessoas domiciliadas com acompanhamento de verdade — e os dados no computador da equipe.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="app/index.html">Abrir demonstração</a>
+        <a class="btn btn-secondary" href="#principios">Como funciona</a>
+      </div>
+    </div>
+    <figure class="shot-hero">
+      <img src="assets/screenshots/01-hoje.webp" alt="Tela Hoje do Jaci com pendências do território, visitas do dia e qualidade dos cadastros" width="1366" height="768" loading="eager">
+      <figcaption>Tela Hoje: pendências, visitas, avisos e qualidade dos cadastros na mesma abertura. Dados fictícios de demonstração.</figcaption>
+    </figure>
+  </div></div>
+
+  <section id="o-que-e"><div class="wrap">
+    <div class="section-head">
+      <h2>O que é e para quem serve</h2>
+      <p>O Jaci é uma ferramenta independente de apoio à decisão para equipes de atenção básica. Ele organiza cadastros, agenda, visitas, grupos e listas de cuidado no computador da equipe, sem servidor próprio e sem enviar dados sozinho. Serve para médicas, enfermeiras, agentes comunitários e coordenação que precisam enxergar o território e o cuidado em um só lugar.</p>
+    </div>
+  </div></section>
+
+  <section id="funciones"><div class="wrap">
+    <div class="section-head">
+      <h2>Tudo o que a equipe já faz, em um lugar só</h2>
+      <p>O Jaci reúne as soluções que já existiam nos programas locais e elimina a digitação repetida.</p>
+    </div>
+    <div class="grid">
+      <article class="card"><div class="num">1</div><h3>Uma pessoa, uma história</h3><p>Cadastro, CNS, CPF, endereço, equipe, microárea, condições e toda a linha do tempo em uma ficha.</p></article>
+      <article class="card"><div class="num">2</div><h3>Agenda e visitas</h3><p>Agenda do SISS por profissional, visitas por endereço e por dia, inclusive dias passados.</p></article>
+      <article class="card"><div class="num">3</div><h3>Grupos e listas</h3><p>Lista de acompanhamento individual ou encontro coletivo, com edição, ícone, locais e recorrência coerente.</p></article>
+      <article class="card"><div class="num">4</div><h3>Gestantes e bebês</h3><p>Expectativas automáticas, agenda confirmada, regras por profissional e impressão de expectativas e agenda.</p></article>
+      <article class="card"><div class="num">5</div><h3>Domiciliados</h3><p>Complexidade em atenção domiciliar, visitas por semana e até quatro horários fixos.</p></article>
+      <article class="card"><div class="num">6</div><h3>Comunicação</h3><p>WhatsApp para pessoas e grupos, com modelos e histórico. Sem chat interno.</p></article>
+    </div>
+  </div></section>
+
+  <section class="band" id="principios"><div class="wrap">
+    <div class="section-head">
+      <h2>Princípios que não mudam</h2>
+      <p>O desenho vem das regras reais do serviço, não de uma vitrine.</p>
+    </div>
+    <div class="grid">
+      <article class="card"><div class="num">✓</div><h3>Local-first</h3><p>Sem servidor e sem internet obrigatória. Nada sai do computador sem uma ação da equipe.</p></article>
+      <article class="card"><div class="num">✓</div><h3>Dados reais, com cuidado</h3><p>A base do SISS é importada localmente, unida por CNS, CPF e nome + nascimento. Nunca vai para o repositório ou para o pacote.</p></article>
+      <article class="card"><div class="num">✓</div><h3>Conferência humana</h3><p>O programa preenche e organiza; a equipe revisa e conclui. O julgamento clínico continua humano.</p></article>
+    </div>
+  </div></section>
+
+  <section id="por-dentro"><div class="wrap">
+    <div class="section-head">
+      <h2>Por dentro do programa</h2>
+      <p>As telas seguem o trabalho real: chegar, buscar, marcar, salvar e enviar.</p>
+    </div>
+    <div class="gallery">
+      <figure><img src="assets/screenshots/02-agenda.webp" alt="Agenda semanal do Jaci com compromissos por profissional" width="1366" height="768" loading="lazy"><figcaption>Agenda semanal por profissional, com cores, horários e vagas.</figcaption></figure>
+      <figure><img src="assets/screenshots/03-cadastros-ficha.webp" alt="Ficha de cadastro do Jaci com identificação, condições e contato" width="1366" height="768" loading="lazy"><figcaption>Ficha 360: identificação, vínculo, cuidado, mensagens e anotações.</figcaption></figure>
+      <figure><img src="assets/screenshots/04-gestantes-expectativas.webp" alt="Caderno de Cuidado da Gestante com expectativas automáticas" width="1366" height="768" loading="lazy"><figcaption>Gestantes: expectativa, profissional indicado e situação de cada pessoa.</figcaption></figure>
+      <figure><img src="assets/screenshots/05-gestantes-regras.webp" alt="Regras e equipe do Caderno de Cuidado da Gestante" width="1366" height="768" loading="lazy"><figcaption>Regras e equipe: fases, intervalos, profissionais e prioridades.</figcaption></figure>
+      <figure><img src="assets/screenshots/06-relatorios.webp" alt="Relatórios do Jaci com indicadores do território" width="1366" height="768" loading="lazy"><figcaption>Relatórios do território, cadastros e cuidado.</figcaption></figure>
+      <figure class="phone"><img src="assets/screenshots/10-hoje-mobile.webp" alt="Tela Hoje do Jaci em celular" width="390" height="844" loading="lazy"><figcaption>Mesmo programa no celular: menu ancorado e conteúdo em 100% da largura.</figcaption></figure>
+    </div>
+    <div class="grid">
+      <article class="card"><h3>Visitas por endereço</h3><p>O dia abre com os endereços da micro área, da área da equipe ou da unidade. Pesquise por rua, número ou morador, marque realizada ou não realizada e salve. Tocar de novo no mesmo botão desmarca.</p></article>
+      <article class="card"><h3>Dias salvos</h3><p>Cada dia fica no computador. A lista mostra o que já foi para o SISS e para as Arboviroses, permite reabrir e excluir um dia salvo por engano.</p></article>
+      <article class="card"><h3>Envio com retorno</h3><p>Durante o envio, o Jaci mostra a etapa, o tempo decorrido e a barra de progresso. A pessoa sabe que o programa está trabalhando, mesmo quando o site oficial demora.</p></article>
+      <article class="card"><h3>Grupos e listas</h3><p>Lista de acompanhamento individual ou encontro coletivo, com ícone, locais, participantes buscáveis e recorrência semanal, quinzenal ou mensal.</p></article>
+      <article class="card"><h3>Agenda com exceções</h3><p>Feriados, férias e reuniões podem ser cadastrados no painel da agenda. Compromissos curtos, de 20 minutos, mostram início, fim e duração sem sobrepor cartões.</p></article>
+      <article class="card"><h3>Equipe editável</h3><p>Adicionar, editar e excluir profissionais, com bloqueio do último integrante e preservação do histórico que já cita o nome.</p></article>
+    </div>
+  </div></section>
+
+  <section id="calculo"><div class="wrap">
+    <div class="section-head">
+      <h2>Como o cálculo funciona</h2>
+      <p>O programa não decide conduta: ele calcula prazos e mostra o que está fora do esperado.</p>
+    </div>
+    <div class="status">
+      <div class="status-box">
+        <h3>Gestantes e bebês</h3>
+        <ul>
+          <li>A expectativa parte da última consulta ou visita registrada.</li>
+          <li>O intervalo muda conforme a fase: mais curto no início e no fim da gestação, e conforme a idade do bebê.</li>
+          <li>A consulta confirmada na agenda do SISS prevalece sobre a expectativa calculada.</li>
+          <li>Quem passa do prazo entra em busca ativa, sem inventar uma consulta.</li>
+        </ul>
+      </div>
+      <div class="status-box">
+        <h3>Domiciliados</h3>
+        <ul>
+          <li>A complexidade em atenção domiciliar (AD1, AD2 ou AD3) define de 1 a 4 visitas por semana.</li>
+          <li>Cada horário fixo tem dia, hora e profissional responsável.</li>
+          <li>Visita realizada renova o ciclo; ausência não consome a visita prevista.</li>
+          <li>O resultado é apoio à decisão. A equipe confere e decide.</li>
+        </ul>
+      </div>
+    </div>
+  </div></section>
+
+  <section id="limites"><div class="wrap">
+    <div class="section-head">
+      <h2>O que o Jaci não é</h2>
+      <p>Limites claros para evitar expectativa errada.</p>
+    </div>
+    <div class="grid">
+      <article class="card"><h3>Não é sistema oficial</h3><p>Não substitui o SissOnline, as Arboviroses nem qualquer sistema da gestão. Ele organiza e prepara o envio.</p></article>
+      <article class="card"><h3>Não é prontuário</h3><p>Não guarda o documento clínico completo nem substitui o registro oficial da unidade.</p></article>
+      <article class="card"><h3>Não é dispositivo médico</h3><p>Não diagnostica, não prescreve e não define conduta. Toda decisão continua com profissional habilitado.</p></article>
+    </div>
+  </div></section>
+
+  <section id="requisitos"><div class="wrap">
+    <div class="section-head">
+      <h2>Requisitos, privacidade e limites</h2>
+    </div>
+    <div class="status">
+      <div class="status-box">
+        <h3>Para rodar</h3>
+        <ul>
+          <li>Windows 10 (1809 ou mais novo) ou Windows 11, 64 bits.</li>
+          <li>Microsoft Edge WebView2 Runtime instalado.</li>
+          <li>Funciona sem internet para consultar e organizar os dados locais.</li>
+          <li>A importação da base e os envios aos sistemas oficiais dependem dos arquivos e da rede da equipe.</li>
+        </ul>
+      </div>
+      <div class="status-box">
+        <h3>Privacidade</h3>
+        <ul>
+          <li>Sem servidor próprio e sem conta na nuvem.</li>
+          <li>Dados e credenciais ficam no computador, no cofre local.</li>
+          <li>Nada é enviado sem uma ação da equipe.</li>
+          <li>A versão web pública não inclui a base real do SISS.</li>
+        </ul>
+      </div>
+    </div>
+  </div></section>
+
+  <section id="perguntas"><div class="wrap">
+    <div class="section-head">
+      <h2>Perguntas frequentes</h2>
+    </div>
+    <div class="grid">
+      <article class="card"><h3>Preciso de internet?</h3><p>Para consultar e organizar, não. Para importar relatórios novos e enviar ao SISS ou às Arboviroses, sim.</p></article>
+      <article class="card"><h3>A base real vai para o site?</h3><p>Não. A base real do SISS fica no computador da equipe, fora do repositório e fora do pacote instalado.</p></article>
+      <article class="card"><h3>Posso usar em outra unidade?</h3><p>O desenho serve a qualquer unidade, mas cada instalação mantém a própria base, os próprios logins e o próprio backup.</p></article>
+    </div>
+  </div></section>
+
+  <section id="english"><div class="wrap">
+    <div class="section-head">
+      <h2>In English</h2>
+      <p>Jaci is a local-first Windows app for community health teams. It organizes patient records, schedules, home visits, groups and follow-up lists, and prepares data for Brazil's official health systems. Patient data stays on the team's computer; nothing is sent without an explicit action. It is not a medical device and does not replace official records or clinical judgement.</p>
+    </div>
+  </div></section>
+
+  <section id="estado"><div class="wrap">
+    <div class="section-head">
+      <h2>Estado do alfa</h2>
+      <p>O que já está pronto e o que vem depois.</p>
+    </div>
+    <div class="status">
+      <div class="status-box">
+        <h3>Pronto nesta versão</h3>
+        <ul>
+          <li>Nove áreas e ficha completa da pessoa.</li>
+          <li>Grupos editáveis e páginas de cuidado.</li>
+          <li>Importação da base real do SISS, que fica no computador da equipe.</li>
+          <li>Pacote MSIX assinado e instalável.</li>
+          <li>Termos, privacidade e aviso legal.</li>
+        </ul>
+      </div>
+      <div class="status-box">
+        <h3>Próximos passos</h3>
+        <ul>
+          <li>Publicação no GitHub Pages e repositório público.</li>
+          <li>Identidade wavizo.Jaci reservada no Partner Center.</li>
+          <li>WhatsApp do próprio Jaci, com sessões persistentes.</li>
+          <li>Agenda e produção do SISS por profissional.</li>
+          <li>Backup e sincronização opcional (Google Drive) para depois.</li>
+        </ul>
+      </div>
+    </div>
+  </div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>Jaci • cuidado no território • versão 0.1.0.203 (alfa) • contato: mmr05@hotmail.com</span>
+  <span>
+    <a href="politica-de-privacidade.html">Política de Privacidade</a> •
+    <a href="termos-de-servico.html">Termos de Uso</a> •
+    <a href="aviso-legal.html">Aviso Legal</a> •
+    <a href="https://github.com/wavizo-bot/Jaci" target="_blank" rel="noopener">Repositório no GitHub</a>
+  </span>
+  <span>Não é dispositivo médico nem sistema oficial. O programa apoia a organização do cuidado; a decisão é da equipe.</span>
+</div></footer>
+</body>
+</html>

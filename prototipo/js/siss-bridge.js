@@ -1,0 +1,1097 @@
+'use strict';
+
+/* ============================================================
+   Ponte com o SissOnline (versão instalada)
+   ============================================================
+   O host WebView2 expõe `window.chrome.webview.hostObjects.jaciSiss`.
+   Ele chama o capturador do Acompanhamento de Consultas (JaciSiss.dll),
+   que faz o login por cartão + senha + desafio e exporta a agenda do PEC.
+   Aqui o texto capturado é convertido em profissionais e compromissos,
+   reaproveitando a mesma descoberta de ±30 dias / 730 dias.
+   ============================================================ */
+
+function sissNativeHost() {
+  try {
+    return window.chrome && window.chrome.webview && window.chrome.webview.hostObjects
+      ? window.chrome.webview.hostObjects.jaciSiss
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function sissNativeAvailable() {
+  return Boolean(sissNativeHost());
+}
+
+/* ---------------- acesso salvo ----------------
+   Mesmo comportamento do Acompanhamento de Consultas: o cartão, a senha e
+   o desafio ficam neste computador (localStorage) para a busca automática
+   do dia. Não saem do computador e podem ser apagados em "Apagar acesso
+   salvo". O desafio é o mapa fixo de 16 células do cartão, não um código
+   de uso único. */
+const SISS_ACCESS_KEY = 'jaci-siss-acesso';
+
+function sissAccessLoad() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SISS_ACCESS_KEY) || 'null');
+    if (!saved || typeof saved !== 'object') return null;
+    return {
+      user: String(saved.user || ''),
+      password: String(saved.password || ''),
+      challenge: String(saved.challenge || ''),
+      caps: saved.caps && typeof saved.caps === 'object' ? saved.caps : {},
+      updatedAt: String(saved.updatedAt || '')
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sissAccessSave(values = {}) {
+  const current = sissAccessLoad() || { user: '', password: '', challenge: '' };
+  const next = {
+    user: values.user !== undefined ? String(values.user || '').trim() : current.user,
+    password: values.password !== undefined ? String(values.password || '') : current.password,
+    challenge: values.challenge !== undefined ? sissChallengeSaveValue(values.challenge) : current.challenge,
+    caps: values.caps !== undefined ? values.caps : (current.caps || {}),
+    updatedAt: new Date().toISOString()
+  };
+  try { localStorage.setItem(SISS_ACCESS_KEY, JSON.stringify(next)); } catch { /* sem espaço? segue sem salvar */ }
+  return next;
+}
+
+function sissAccessClear() {
+  try { localStorage.removeItem(SISS_ACCESS_KEY); } catch { /* nada a fazer */ }
+}
+
+/* ---------------- duas contas do SissOnline ----------------
+   O Jaci aceita no máximo duas contas: a principal (usada no login do dia) e
+   uma de apoio, para quando a principal não vê todos os relatórios. O que cada
+   conta já conseguiu acessar fica guardado em `caps` para o Jaci não repetir
+   uma busca que aquela conta não vai encontrar. */
+const SISS_ACCOUNT_SLOTS = { principal: SISS_ACCESS_KEY, apoio: 'jaci-siss-cadastros-acesso' };
+const SISS_CAPABILITY_LABELS = {
+  agenda: 'Agenda',
+  atendimentos: 'Atendimentos',
+  cadastros: 'Cadastros',
+  duplicidades: 'Duplicidades',
+  procedimentos: 'Procedimentos',
+  relatorios: 'Relatórios'
+};
+
+function sissAccountRead(slot) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SISS_ACCOUNT_SLOTS[slot] || '') || 'null');
+    if (!saved || typeof saved !== 'object') return null;
+    return {
+      user: String(saved.user || ''),
+      password: String(saved.password || ''),
+      challenge: String(saved.challenge || ''),
+      caps: saved.caps && typeof saved.caps === 'object' ? saved.caps : {},
+      updatedAt: String(saved.updatedAt || '')
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sissAccountWrite(slot, values = {}) {
+  const key = SISS_ACCOUNT_SLOTS[slot] || SISS_ACCOUNT_SLOTS.principal;
+  const current = sissAccountRead(slot) || {};
+  const next = {
+    user: values.user !== undefined ? String(values.user || '').trim() : String(current.user || ''),
+    password: values.password !== undefined ? String(values.password || '') : String(current.password || ''),
+    challenge: values.challenge !== undefined ? sissChallengeSaveValue(values.challenge) : String(current.challenge || ''),
+    caps: values.caps !== undefined ? values.caps : (current.caps || {}),
+    updatedAt: new Date().toISOString()
+  };
+  try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* segue sem salvar */ }
+  return next;
+}
+
+function sissAccountRemove(slot) {
+  try { localStorage.removeItem(SISS_ACCOUNT_SLOTS[slot] || ''); } catch { /* nada a fazer */ }
+  /* Sem principal, a conta de apoio assume o lugar dela. */
+  if (slot === 'principal') {
+    const apoio = sissAccountRead('apoio');
+    if (apoio && apoio.user) {
+      sissAccountWrite('principal', apoio);
+      sissAccountRemove('apoio');
+    }
+  }
+}
+
+function sissAccounts() {
+  const list = [];
+  const vistos = new Set();
+  ['principal', 'apoio'].forEach(slot => {
+    const account = sissAccountRead(slot);
+    if (!account || !account.user || vistos.has(account.user)) return;
+    vistos.add(account.user);
+    list.push(Object.assign({ slot, role: slot === 'principal' ? 'Principal' : 'Apoio' }, account));
+  });
+  return list;
+}
+
+function sissMarkCapability(user, capability, ok, extra = null) {
+  if (!user || !capability) return;
+  ['principal', 'apoio'].forEach(slot => {
+    const account = sissAccountRead(slot);
+    if (!account || account.user !== String(user)) return;
+    const caps = Object.assign({}, account.caps || {});
+    /* Mapas por código/arquivo são cumulativos: uma etapa histórica lê só
+       cinco códigos e não pode apagar o que as etapas da agenda provaram. */
+    if (extra && typeof extra === 'object') {
+      Object.keys(extra).forEach(chave => {
+        const valor = extra[chave];
+        if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+          caps[chave] = Object.assign({}, caps[chave] || {}, valor);
+        } else {
+          caps[chave] = valor;
+        }
+      });
+    }
+    caps[capability] = Boolean(ok);
+    sissAccountWrite(slot, { caps });
+  });
+}
+
+function sissCapsAtendimentoCodigos(caps) {
+  const map = caps && caps.atendimentosCodigos;
+  return map && typeof map === 'object' ? map : {};
+}
+
+function sissMaskUser(user) {
+  const text = String(user || '');
+  if (!text) return 'conta sem número';
+  return text.length <= 4 ? '••••' : `••••${text.slice(-3)}`;
+}
+
+function sissCapabilitiesLabel(caps) {
+  const known = [];
+  const denied = [];
+  if (caps && caps.agenda === true) known.push('Agenda');
+  else if (caps && caps.agenda === false) denied.push('Agenda');
+  if (caps && caps.atendimentos === true) {
+    const codigos = sissCapsAtendimentoCodigos(caps);
+    const total = Object.keys(codigos).length;
+    const ok = Object.keys(codigos).filter(code => codigos[code] === true).length;
+    known.push(total ? `Atendimentos ${ok}/${total}` : 'Atendimentos');
+  } else if (caps && caps.atendimentos === false) {
+    denied.push('Atendimentos');
+  }
+  if (caps && caps.cadastros === true) known.push('Cadastros');
+  else if (caps && caps.cadastros === false) denied.push('Cadastros');
+  if (caps && caps.duplicidades === true) known.push('Duplicidades');
+  else if (caps && caps.duplicidades === false) denied.push('Duplicidades');
+  if (caps && caps.procedimentos === true) known.push('Procedimentos');
+  else if (caps && caps.procedimentos === false) denied.push('Procedimentos');
+  const codigos = sissCapsAtendimentoCodigos(caps);
+  const faltando = Object.keys(codigos).filter(code => codigos[code] === false);
+  if (faltando.length) denied.push(faltando.join(', '));
+  if (!known.length && !denied.length) return 'Ainda não usada';
+  const parts = [];
+  if (known.length) parts.push(known.join(' · '));
+  if (denied.length) parts.push(`sem ${denied.join(', ')}`);
+  return parts.join(' • ');
+}
+
+function sissAccountChipsHtml() {
+  const accounts = sissAccounts();
+  if (!accounts.length) return '';
+  const temApoio = accounts.some(account => account.slot === 'apoio');
+  return `<div class="siss-account-row">
+    ${accounts.map(account => `<span class="siss-account-chip ${account.slot === 'principal' ? 'is-main' : 'is-support'}" data-action="siss-account-edit" data-slot="${account.slot}" role="button" tabindex="0" title="${esc(sissCapabilitiesLabel(account.caps))}">
+      <span class="siss-account-role">${esc(account.role)}</span>
+      <span class="siss-account-user">••••••</span>
+      <span class="siss-account-caps">${esc(sissCapabilitiesLabel(account.caps))}</span>
+      <span class="siss-account-x" data-action="siss-account-remove" data-slot="${account.slot}" title="Apagar a conta ${esc(account.role)}">×</span>
+    </span>`).join('')}
+    ${accounts.length < 2 ? `<button class="btn btn-ghost btn-sm" data-action="siss-add-account" type="button">${icon('plus')}Adicionar conta de apoio</button>` : ''}
+    <span class="siss-account-test">
+      <button class="btn btn-ghost btn-sm" data-action="siss-test-access" data-slot="principal" type="button" title="Entra de verdade no SissOnline e confere o que esta conta alcança">${icon('refresh')}Testar principal</button>
+      ${temApoio ? `<button class="btn btn-ghost btn-sm" data-action="siss-test-access" data-slot="apoio" type="button" title="Entra de verdade no SissOnline e confere o que a conta de apoio alcança">${icon('refresh')}Testar apoio</button>` : ''}
+    </span>
+  </div>`;
+}
+
+/* O desafio do cartão é sensível a maiúsculas/minúsculas e pode ter
+   símbolos. Só o formato compacto perde os espaços usados para separar os
+   grupos; o formato por célula (1:A=X, 1:B=…) é guardado como digitado. */
+function sissChallengeSaveValue(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (text.indexOf('=') >= 0) return text;
+  return text.replace(/\s+/g, '').slice(0, 16);
+}
+function sissChallengeValid(value) {
+  const text = String(value || '').trim();
+  if (!text) return false;
+  if (text.indexOf('=') >= 0) {
+    return (text.match(/[1-4]\s*:\s*[A-Da-d]\s*=/g) || []).length >= 16;
+  }
+  return text.replace(/\s+/g, '').length === 16;
+}
+
+function sissAccessComplete(access = sissAccessLoad()) {
+  if (!access || !access.user || !access.password || !access.challenge) return false;
+  return sissChallengeValid(access.challenge);
+}
+
+/* Primeira abertura do dia: se "Manter atualizado" está ligado e o acesso
+   está salvo, busca a agenda de novo antes da verificação diária. */
+async function sissAutoRefresh({ force = false } = {}) {
+  if (!sissNativeAvailable()) return { ok: false, reason: 'sem-ponte' };
+  if (!force && !(state.settings && state.settings.sissAutoRefresh)) return { ok: false, reason: 'desligado' };
+  const access = sissAccessLoad();
+  if (!sissAccessComplete(access)) return { ok: false, reason: 'sem-acesso' };
+  const today = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  if (!force && state.settings.sissAutoRefreshDate === today) return { ok: false, reason: 'hoje' };
+  if (state.sissAutoRefreshing) return { ok: false, reason: 'ocupado' };
+
+  state.sissAutoRefreshing = true;
+  try {
+    const from = sissDiscoveryAddDays(today, -SISS_ACTIVE_DAYS_BEFORE);
+    const to = sissDiscoveryAddDays(today, SISS_ACTIVE_DAYS_AFTER);
+    const toBr = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+    const capture = await sissNativeCapture({
+      user: access.user,
+      password: access.password,
+      challenge: access.challenge,
+      from: toBr(from),
+      to: toBr(to)
+    });
+    const applied = await applySissCapture(capture.text, { referenceDate: today });
+    if (!applied.ok) return { ok: false, reason: 'vazio', error: applied.error };
+    state.agendaSissPreview = true;
+    state.integrations.siss.lastSync = stampNow();
+    state.integrations.siss.status = 'connected';
+    state.integrations.siss.lastSource = 'SissOnline';
+    state.settings.sissAutoRefreshDate = today;
+    if (typeof sissReportRemember === 'function') {
+      sissReportRemember('AG0005', { from, to, registros: applied.events });
+    }
+    state.sissDailyCheck = sissDailyCheck(true);
+    savePrefs();
+    if (typeof render === 'function' && state.page === 'agenda') render(true);
+    return { ok: true, events: applied.events, stored: applied.stored, active: applied.active };
+  } catch (error) {
+    return { ok: false, reason: 'erro', error: String(error && error.message || error) };
+  } finally {
+    state.sissAutoRefreshing = false;
+  }
+}
+
+/* Uma busca por vez, em fila. Se a equipe clicar de novo enquanto o SISS
+   ainda está respondendo, a próxima espera a atual terminar em vez de
+   mostrar "já existe uma captura em andamento". */
+let sissCaptureChain = Promise.resolve();
+function sissCaptureQueued(task) {
+  const run = sissCaptureChain.then(task, task);
+  sissCaptureChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+async function sissNativeCapture(options = {}) {
+  return sissCaptureQueued(() => sissNativeCaptureNow(options));
+}
+/* Executa a captura com as mesmas credenciais que o usuário já usa no
+   Acompanhamento de Consultas. As credenciais ficam salvas só neste
+   computador (acima) e são usadas apenas na busca. */
+async function sissNativeCaptureNow({ user, password, challenge, from, to, onStep } = {}) {
+  const host = sissNativeHost();
+  if (!host) throw new Error('Esta versão não tem a ponte nativa do SissOnline.');
+  if (!from || !to) throw new Error('Informe o período da captura.');
+
+  if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
+  const dataBr = valor => /^\d{4}-\d{2}-\d{2}$/.test(String(valor || '')) ? sissDataBr(valor) : valor;
+  let started = String(await host.Start(user, password, challenge, dataBr(from), dataBr(to)));
+  /* O host também pode estar ocupado com cadastros ou atendimentos. Espera
+     a captura anterior terminar e assume o lugar dela na fila. */
+  const startDeadline = Date.now() + 10 * 60 * 1000;
+  while (started === 'ocupado' && Date.now() < startDeadline) {
+    if (typeof onStep === 'function') onStep('Outra leitura do SISS está em andamento. Esta busca entrou na fila…');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    started = String(await host.Start(user, password, challenge, dataBr(from), dataBr(to)));
+  }
+  if (started === 'ocupado') throw new Error('A fila do SISS não liberou. Tente de novo em instantes.');
+
+  const deadline = Date.now() + 6 * 60 * 1000;
+  let state = 'running';
+  while (Date.now() < deadline) {
+    state = String(await host.CaptureState());
+    if (state === 'done' || state === 'erro') break;
+    if (typeof onStep === 'function') onStep('Lendo a agenda do SISS…');
+    await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+  if (state !== 'done') {
+    let detail = '';
+    try {
+      const info = JSON.parse(String(await host.CaptureInfo()));
+      detail = info && info.erro ? String(info.erro) : '';
+    } catch { /* sem detalhe */ }
+    throw new Error(detail || 'A captura do SissOnline não terminou. Tente de novo.');
+  }
+
+  const info = JSON.parse(String(await host.CaptureInfo()));
+  const total = Number(info.chars) || 0;
+  let text = '';
+  const step = 200000;
+  for (let offset = 0; offset < total; offset += step) {
+    text += String(await host.CaptureText(offset, step));
+  }
+  return { info, text };
+}
+
+/* Captura a agenda com o acesso informado. Se o SissOnline aceitar a senha
+   mas não abrir a Emissão de Relatórios (conta de cadastros, por exemplo),
+   tenta o outro acesso já salvo — a agenda precisa de um usuário com
+   relatórios, que pode ser diferente do login da unidade. Devolve também
+   qual acesso funcionou. */
+async function sissCapturarAgenda({ user, password, challenge, from, to, onStep } = {}) {
+  const falhaDeAgenda = detail => /AG0005|Relatorios|reportviewer|tela vazia|página inicial/i.test(String(detail || ''));
+  const aviso = mensagem => {
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('agenda', undefined, mensagem);
+    if (typeof onStep === 'function') onStep(mensagem);
+  };
+  if (typeof jaciJobStart === 'function') jaciJobStart('agenda', 'Agenda do SISS');
+  try {
+    const capture = await sissNativeCapture({ user, password, challenge, from, to, onStep: aviso });
+    if (typeof sissMarkCapability === 'function') sissMarkCapability(user, 'agenda', true);
+    if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', 'Agenda recebida', true);
+    return { capture, acesso: { user, password, challenge }, tentouOutro: false };
+  } catch (error) {
+    if (!falhaDeAgenda(error && error.message)) {
+      if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', error && error.message, false);
+      throw error;
+    }
+    if (typeof sissMarkCapability === 'function') sissMarkCapability(user, 'agenda', false);
+    const salvo = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
+    if (!salvo || salvo.user === user || typeof sissAccessComplete !== 'function' || !sissAccessComplete(salvo)) {
+      if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', error && error.message, false);
+      throw error;
+    }
+    if (typeof onStep === 'function') onStep('Tentando o acesso já salvo para ler a agenda…');
+    try {
+      const capture = await sissNativeCapture({
+        user: salvo.user, password: salvo.password, challenge: salvo.challenge, from, to, onStep: aviso
+      });
+      if (typeof sissMarkCapability === 'function') sissMarkCapability(salvo.user, 'agenda', true);
+      if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', 'Agenda recebida com o acesso de apoio', true);
+      return { capture, acesso: salvo, tentouOutro: true };
+    } catch (second) {
+      if (typeof sissMarkCapability === 'function') sissMarkCapability(salvo.user, 'agenda', false);
+      if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', second && second.message, false);
+      throw second;
+    }
+  }
+}
+
+/* Baixa os cadastros do Power BI do SissOnline usando o MESMO acesso
+   guardado da agenda. Devolve os arquivos já em texto (CSV com vírgula). */
+async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', onStep, pullText = true, markCaps = true } = {}) {
+  const host = sissNativeHost();
+  if (!host || typeof host.StartCadastros !== 'function') {
+    throw new Error('Esta versão não tem a captura de cadastros do SissOnline.');
+  }
+
+  if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
+  const started = String(await host.StartCadastros(user, password, challenge, alvo));
+  if (started === 'ocupado') throw new Error('Já existe uma captura do SissOnline em andamento.');
+
+  const deadline = Date.now() + 25 * 60 * 1000;
+  let state = 'running';
+  while (Date.now() < deadline) {
+    state = String(await host.CadastroState());
+    if (state === 'done' || state === 'erro') break;
+    if (typeof onStep === 'function') onStep('Baixando os cadastros do Power BI…');
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  if (state !== 'done') {
+    let detail = '';
+    try {
+      const info = JSON.parse(String(await host.CadastroInfo()));
+      detail = info && info.erro ? String(info.erro) : '';
+    } catch { /* sem detalhe */ }
+    throw new Error(detail || 'A captura de cadastros não terminou. Tente de novo.');
+  }
+
+  const info = JSON.parse(String(await host.CadastroInfo()));
+  const arquivos = [];
+  const step = 200000;
+  for (let indice = 0; indice < (info.arquivos || []).length; indice += 1) {
+    const meta = info.arquivos[indice];
+    const total = Number(meta.chars) || 0;
+    let texto = '';
+    if (pullText) {
+      for (let offset = 0; offset < total; offset += step) {
+        if (typeof onStep === 'function') onStep(`Recebendo ${meta.nome}… ${Math.min(100, Math.round((offset / Math.max(1, total)) * 100))}%`);
+        texto += String(await host.CadastroChunk(indice, offset, step));
+      }
+    }
+    arquivos.push({ chave: meta.chave, nome: meta.nome, linhas: meta.linhas, chars: total, texto });
+  }
+  if (markCaps && typeof sissMarkCapability === 'function') {
+    const chaves = new Set(arquivos.map(item => item.chave));
+    if (alvo === 'procedimentos') {
+      sissMarkCapability(user, 'procedimentos', chaves.has('procedimentos'));
+    } else if (alvo === 'tempo-amb') {
+      sissMarkCapability(user, 'tempoAmb', chaves.has('tempo-amb'));
+    } else if (alvo === 'admissoes') {
+      sissMarkCapability(user, 'admissoes', chaves.has('admissoes'));
+    } else if (alvo === 'extras') {
+      sissMarkCapability(user, 'tempoAmb', chaves.has('tempo-amb'));
+      sissMarkCapability(user, 'admissoes', chaves.has('admissoes'));
+    } else {
+      if (alvo !== 'duplicidades') {
+        sissMarkCapability(user, 'cadastros', chaves.has('cadastro') || chaves.has('condicoes') || chaves.has('usuario'));
+      }
+      if (alvo !== 'cadastro') {
+        sissMarkCapability(user, 'duplicidades', chaves.has('duplicidades'));
+      }
+    }
+  }
+  return { info, arquivos };
+}
+
+/* ---------------- texto convertido do capturador ---------------- */
+
+const SISS_TEXT_DATE = /^(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})/;
+function sissTextStatus(raw) {
+  const value = String(raw || '').trim();
+  if (/^ADMITIDO/i.test(value)) return 'realizado';
+  if (/^FALTOU/i.test(value)) return 'falta';
+  if (/^CANCELADO/i.test(value)) return 'cancelado';
+  if (/^TRANSFERIDO/i.test(value)) return 'cancelado';
+  if (/^RESERVADO/i.test(value) || /^AGENDADO/i.test(value)) return 'confirmado';
+  if (/^N[ÃA]O REALIZADO/i.test(value)) return 'confirmado';
+  return 'confirmado';
+}
+
+function sissTextEnd(start) {
+  const [hh, mm] = String(start).split(':').map(Number);
+  const total = hh * 60 + mm + 20;
+  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/* Converte os blocos "PROFISSIONAL:"/"ESPECIALIDADE:"/data/tipo/situação em
+   linhas normalizadas + compromissos. Cada registro começa em uma linha de
+   data; as linhas seguintes até a próxima data são o paciente. */
+function parseSissCapture(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const rows = [];
+  const events = [];
+  let professional = '';
+  let specialty = '';
+  let current = null;
+
+  function flush() {
+    if (!current) return;
+    const record = current;
+    current = null;
+    const status = sissTextStatus(record.statusRaw);
+    const patient = record.patient;
+    if (!patient || !patient.name) return; // horário vago ou bloco sem paciente
+    rows.push({
+      name: professional,
+      specialty: sissFriendlySpecialty(specialty),
+      sissSpecialty: specialty,
+      status: record.statusRaw,
+      date: record.date
+    });
+    events.push({
+      id: `siss-native-${events.length + 1}`,
+      date: record.date,
+      start: record.start,
+      end: sissTextEnd(record.start),
+      type: 'consulta',
+      title: sissTitleName(patient.name),
+      patientId: null,
+      professional: sissTitleName(professional),
+      place: 'SissOnline',
+      status,
+      siss: true,
+      /* Tipo e situação originais do SISS: "consulta agendada" x "demanda
+         espontânea" e os rótulos AGENDADO/ADMITIDO/FALTOU/CANCELADO. */
+      sissType: String(record.type || '').trim(),
+      sissStatus: String(record.statusRaw || '').trim(),
+      phone: patient.phone || '',
+      cns: patient.cns,
+      cpf: patient.cpf,
+      /* Número do prontuário no SISS = campo "Cadastro" do Jaci. É por ele
+         que a consulta é ligada à ficha, sem depender de nome ou CPF. */
+      cadastro: record.record || ''
+    });
+  }
+
+  for (const rawLine of lines) {
+    const line = String(rawLine || '').trim();
+    if (!line) continue;
+    if (/^PROFISSIONAL\s*:/i.test(line)) {
+      flush();
+      professional = sissStripPrefix(line, 'PROFISSIONAL');
+      continue;
+    }
+    if (/^ESPECIALIDADE\s*:/i.test(line)) {
+      specialty = sissStripPrefix(line, 'ESPECIALIDADE');
+      continue;
+    }
+    const dateMatch = line.match(SISS_TEXT_DATE);
+    if (dateMatch) {
+      flush();
+      current = {
+        date: `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`,
+        start: `${dateMatch[4]}:${dateMatch[5]}`,
+        type: '',
+        statusRaw: '',
+        patient: null,
+        record: '',
+        step: 0
+      };
+      continue;
+    }
+    if (!current) continue;
+    if (current.step === 0) { current.type = line; current.step = 1; continue; }
+    if (current.step === 1) { current.statusRaw = line; current.step = 2; continue; }
+    if (current.step < 2) continue;
+
+    const cns = line.match(/^\[?CNS:?\]?\s*:?\s*(\d{15})/i);
+    if (cns) {
+      current.patient = current.patient || { name: '', cns: '', cpf: '' };
+      current.patient.cns = cns[1];
+      continue;
+    }
+    const cpf = line.match(/^\[?CPF:?\]?\s*:?\s*(\d{11})/i);
+    if (cpf) {
+      current.patient = current.patient || { name: '', cns: '', cpf: '' };
+      current.patient.cpf = cpf[1];
+      continue;
+    }
+    if (/^\[CEL\]/i.test(line)) {
+      const digits = line.replace(/\D/g, '');
+      if (digits.length >= 8) {
+        current.patient = current.patient || { name: '', cns: '', cpf: '' };
+        current.patient.phone = digits;
+      }
+      continue;
+    }
+    /* Prontuário: número puro (o cartão do SISS usa 6 a 10 dígitos). */
+    if (/^\d{3,10}$/.test(line)) {
+      if (!current.record) current.record = line;
+      continue;
+    }
+    if (line.length < 5) continue;
+    /* O nome pode vir depois de [CNS:]/[CPF:]; por isso não basta criar o
+       objeto do paciente — preenche o nome quando ele ainda está vazio. */
+    if (!current.patient) current.patient = { name: '', cns: '', cpf: '' };
+    if (!current.patient.name) current.patient.name = line;
+  }
+  flush();
+
+  return { rows, events };
+}
+
+/* Aplica a captura: guarda profissionais (±30/730) e mescla os compromissos
+   no armazenamento local, sem apagar o que já existe. */
+async function applySissCapture(text, options = {}) {
+  const parsed = parseSissCapture(text);
+  if (!parsed.rows.length) {
+    return { ok: false, error: 'A agenda veio sem agendamentos com paciente no período.' };
+  }
+  const discovery = sissDiscoveryFromRows(parsed.rows, options);
+  const saved = sissDiscoverySave(discovery);
+  let merged = 0;
+  if (typeof sissStoreMerge === 'function') {
+    const list = await sissStoreMerge(parsed.events);
+    merged = list.length;
+  }
+  return {
+    ok: true,
+    discovery,
+    saved,
+    events: parsed.events.length,
+    stored: merged,
+    active: discovery.active.length
+  };
+}
+
+/* ---------------- verificação diária ---------------- */
+
+const SISS_CHECK_KEY = 'jaci-siss-check-v1';
+const SISS_INACTIVE_DAYS = 45;
+
+function sissNormalizeName(value) {
+  return String(value || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/* Uma consulta "conta" para a verificação quando foi realizada ou está
+   confirmada/agendada. Falta e cancelamento não provam que o profissional
+   continua com agenda — podem ser justamente o sinal de que parou. */
+function sissActivityStatus(status) {
+  return status === 'realizado' || status === 'confirmado';
+}
+
+function sissKnownProfessionalNames() {
+  const names = new Map();
+  (typeof sissActiveProfessionals === 'function' ? sissActiveProfessionals() : []).forEach(item => {
+    if (item && item.name) names.set(sissNormalizeName(item.name), item.name);
+  });
+  const saved = (state && state.settings && Array.isArray(state.settings.sissKnownProfessionals))
+    ? state.settings.sissKnownProfessionals
+    : [];
+  saved.forEach(name => {
+    if (name) names.set(sissNormalizeName(name), name);
+  });
+  return names;
+}
+
+/* Roda no máximo uma vez por dia (ou quando `force`). Devolve:
+   - news: quem tem consulta agora e não estava na lista conhecida;
+   - inactive: quem estava na lista e não tem consulta há mais de 45 dias. */
+function sissDailyCheck(force = false) {
+  const today = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SISS_CHECK_KEY) || 'null'); } catch { saved = null; }
+  if (!force && saved && saved.date === today) return saved;
+
+  const events = typeof sissAgendaEvents === 'function' ? sissAgendaEvents() : [];
+  const from = sissDiscoveryAddDays(today, -SISS_ACTIVE_DAYS_BEFORE);
+  const to = sissDiscoveryAddDays(today, SISS_ACTIVE_DAYS_AFTER);
+  const inactiveFrom = sissDiscoveryAddDays(today, -SISS_INACTIVE_DAYS);
+
+  const activeNames = new Map();
+  const lastSeen = new Map();
+  const seenAny = new Map();
+  const lastAny = new Map();
+  events.forEach(event => {
+    if (!event || !event.professional) return;
+    const key = sissNormalizeName(event.professional);
+    if (!lastAny.has(key) || event.date > lastAny.get(key)) lastAny.set(key, event.date);
+    if (!sissActivityStatus(event.status)) return;
+    if (!seenAny.has(key) || event.date > seenAny.get(key)) seenAny.set(key, event.date);
+    if (event.date < from || event.date > to) return;
+    activeNames.set(key, event.professional);
+    if (!lastSeen.has(key) || event.date > lastSeen.get(key)) lastSeen.set(key, event.date);
+  });
+
+  const known = sissKnownProfessionalNames();
+  const firstRun = !(state && state.settings && Array.isArray(state.settings.sissKnownProfessionals)
+    && state.settings.sissKnownProfessionals.length);
+  const storedLastSeen = (state && state.settings && state.settings.sissLastSeen) || {};
+  const storedLastAny = (state && state.settings && state.settings.sissLastAny) || {};
+  const lastActiveOf = key => seenAny.get(key) || storedLastSeen[key] || '';
+  const lastAnyOf = key => lastAny.get(key) || storedLastAny[key] || '';
+
+  const news = [...activeNames.entries()]
+    .filter(([key]) => !known.has(key))
+    .map(([, name]) => name)
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  /* Quem está na lista conhecida e não tem nenhuma consulta agendada ou
+     realizada agora. Falta e cancelamento não contam como agenda ativa: se
+     só eles aparecem, o profissional pode ter parado de atender. */
+  const inactive = [...known.entries()]
+    .filter(([key]) => {
+      if (activeNames.has(key)) return false;
+      const last = lastActiveOf(key);
+      return !last || last < inactiveFrom;
+    })
+    .map(([key, name]) => {
+      const last = lastActiveOf(key);
+      const any = lastAnyOf(key);
+      const onlyCancelled = !last && Boolean(any) && any >= inactiveFrom;
+      return {
+        name,
+        last,
+        any,
+        reason: onlyCancelled ? 'only-cancelled' : 'stale'
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+
+  const result = {
+    date: today,
+    checkedAt: new Date().toISOString(),
+    firstRun,
+    activeCount: activeNames.size,
+    knownCount: known.size,
+    news: firstRun ? [] : news,
+    inactive: firstRun ? [] : inactive,
+    totalEvents: events.length
+  };
+
+  /* A lista conhecida passa a incluir quem tem agenda agora: na próxima
+     verificação, só quem entrou depois aparece como novo. A última data vista
+     é guardada para reconhecer quem parou de ter agenda mesmo quando o
+     período importado já não cobre o último atendimento. */
+  if (state && state.settings) {
+    const merged = new Set(state.settings.sissKnownProfessionals || []);
+    [...known.values(), ...activeNames.values()].forEach(name => merged.add(name));
+    state.settings.sissKnownProfessionals = [...merged];
+    const dates = { ...storedLastSeen };
+    seenAny.forEach((date, key) => { if (date) dates[key] = date; });
+    state.settings.sissLastSeen = dates;
+    const anyDates = { ...storedLastAny };
+    lastAny.forEach((date, key) => { if (date) anyDates[key] = date; });
+    state.settings.sissLastAny = anyDates;
+    state.settings.sissCheckDate = today;
+    state.sissDailyCheck = result;
+    if (typeof savePrefs === 'function') savePrefs();
+  }
+  try { localStorage.setItem(SISS_CHECK_KEY, JSON.stringify(result)); } catch { /* sem storage */ }
+  return result;
+}
+
+
+/* ============================================================
+   Atendimentos e agendamentos do PEC
+   ============================================================
+   A agenda mostra o que foi marcado (AG0005); os relatórios abaixo mostram
+   o que aconteceu e o que está marcado em detalhe:
+
+     AT0019, PC0004, AT0056, AT0008 e AT0005 — atendimentos;
+     AT0000 e AG0042 — listagem de agendamentos. O "campo de observação" do
+     AG0042 é uma linha em branco para anotar à mão no papel: o SISS não
+     guarda esse texto, então nada é inventado. Os dois trazem também os
+     horários vagos de cada profissional.
+
+   O texto vem em partes e é convertido pelo módulo siss-atendimentos.js,
+   que cuida da duplicidade e da ligação com o cadastro de cada pessoa.
+   ============================================================ */
+
+function sissDataBr(iso) {
+  if (!iso) return '';
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+const SISS_ATENDIMENTOS_CODIGOS = ['AT0019', 'PC0004', 'PC0005', 'AT0056', 'AT0008', 'AT0005', 'AT0024', 'AT0016', 'AT0000', 'AG0042', 'AG0030', 'AG0012'];
+const SISS_ATENDIMENTOS_CODIGOS_PADRAO = 'AT0019,PC0004,AT0056,AT0008,AT0005,AT0024,AT0016,AT0000,AG0042,AG0030,AG0012';
+
+async function sissNativeAtendimentos({ user, password, challenge, from, to, unidade = '', codigos = SISS_ATENDIMENTOS_CODIGOS_PADRAO, onStep, pullText = true, markCaps = true } = {}) {
+  const host = sissNativeHost();
+  if (!host || typeof host.StartAtendimentos !== 'function') {
+    throw new Error('Esta versão não sabe ler os atendimentos do SissOnline.');
+  }
+  if (!from || !to) throw new Error('Informe o período dos atendimentos.');
+
+  if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
+  const started = String(await host.StartAtendimentos(user, password, challenge, sissDataBr(from), sissDataBr(to), codigos, unidade || ''));
+  if (started === 'ocupado') throw new Error('Já existe uma leitura do SISS em andamento.');
+
+  const deadline = Date.now() + 30 * 60 * 1000;
+  let state = 'running';
+  while (Date.now() < deadline) {
+    state = String(await host.AtendimentosState());
+    if (state === 'done' || state === 'erro') break;
+    if (typeof onStep === 'function') onStep('Lendo os atendimentos no SissOnline…');
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  if (state !== 'done') {
+    let detail = '';
+    try {
+      const info = JSON.parse(String(await host.AtendimentosInfo()));
+      detail = info && info.erro ? String(info.erro) : '';
+    } catch { /* sem detalhe */ }
+    throw new Error(detail || 'A leitura dos atendimentos não terminou. Tente de novo.');
+  }
+
+  const info = JSON.parse(String(await host.AtendimentosInfo()));
+  const relatorios = [];
+  const step = 200000;
+  for (let indice = 0; indice < (info.arquivos || []).length; indice += 1) {
+    const meta = info.arquivos[indice];
+    const total = Number(meta.chars) || 0;
+    let texto = '';
+    if (pullText) {
+      for (let offset = 0; offset < total; offset += step) {
+        if (typeof onStep === 'function') {
+          onStep(`Recebendo ${meta.codigo}… ${Math.min(100, Math.round((offset / Math.max(1, total)) * 100))}%`);
+        }
+        texto += String(await host.AtendimentosChunk(indice, offset, step));
+      }
+    }
+    relatorios.push({ codigo: meta.codigo, nome: meta.nome, linhas: meta.linhas, chars: total, erro: meta.erro || '', de: meta.de || '', ate: meta.ate || '', vazio: Boolean(meta.vazio), texto });
+  }
+  if (markCaps && typeof sissMarkCapability === 'function') {
+    const mapa = {};
+    relatorios.forEach(item => {
+      mapa[item.codigo] = !item.erro && (item.vazio || Number(item.chars) > 0 || String(item.texto || '').length > 0);
+    });
+    sissMarkCapability(user, 'atendimentos', Object.values(mapa).some(Boolean), { atendimentosCodigos: mapa });
+  }
+  return { info, relatorios };
+}
+
+/* A leitura de dois anos de uma vez junta dezenas de MB de XML e pode
+   estourar o tempo do SISS. Em etapas de poucos meses cada parte é baixada,
+   convertida e guardada antes da próxima; se uma etapa falhar, o que já veio
+   fica salvo. */
+const SISS_ETAPA_MESES = 3;
+
+function sissIsoDia(date) {
+  const p = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+/* Períodos curtos ficam numa etapa só; os longos são divididos em blocos de
+   SISS_ETAPA_MESES meses, sem buraco nem sobreposição de datas. */
+function sissEtapasPeriodo(inicio, fim) {
+  const de = new Date(`${inicio}T12:00:00`);
+  const ate = new Date(`${fim}T12:00:00`);
+  if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime()) || de > ate) {
+    return [{ from: inicio, to: fim }];
+  }
+  const dias = Math.round((ate.getTime() - de.getTime()) / 86400000) + 1;
+  if (dias <= 100) return [{ from: inicio, to: fim }];
+  const etapas = [];
+  let cursor = de;
+  while (cursor <= ate) {
+    const proximo = new Date(cursor.getTime());
+    proximo.setMonth(proximo.getMonth() + SISS_ETAPA_MESES);
+    proximo.setDate(proximo.getDate() - 1);
+    const fimEtapa = proximo > ate ? ate : proximo;
+    etapas.push({ from: sissIsoDia(cursor), to: sissIsoDia(fimEtapa) });
+    const seguinte = new Date(fimEtapa.getTime());
+    seguinte.setDate(seguinte.getDate() + 1);
+    cursor = seguinte;
+  }
+  /* Um resto de poucos dias no fim não vale uma ida inteira ao SISS: entra
+     na etapa anterior. */
+  if (etapas.length > 1) {
+    const ultima = etapas[etapas.length - 1];
+    const dias = Math.round((new Date(`${ultima.to}T12:00:00`) - new Date(`${ultima.from}T12:00:00`)) / 86400000) + 1;
+    if (dias < 15) {
+      etapas[etapas.length - 2].to = ultima.to;
+      etapas.pop();
+    }
+  }
+  return etapas;
+}
+
+/* As listagens de agendamento só interessam perto de hoje e são as maiores:
+   ficam só na etapa que cobre a janela de ±30 dias. A fila de espera (AG0012)
+   também é grande e se repete, então entra na mesma etapa. */
+function sissCodigosEtapa(etapa) {
+  const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  const desloca = typeof sissDiscoveryAddDays === 'function'
+    ? sissDiscoveryAddDays
+    : (iso) => iso;
+  const de = desloca(hoje, -30);
+  const ate = desloca(hoje, 30);
+  const agenda = !(etapa.to < de || etapa.from > ate);
+  const codigos = ['AT0019', 'PC0004', 'AT0056', 'AT0008', 'AT0005', 'AT0024', 'AT0016'];
+  if (agenda) codigos.push('AT0000', 'AG0042', 'AG0030', 'AG0012');
+  return codigos.join(',');
+}
+
+/* Usa o acesso salvo (ou o informado) para baixar os relatórios de
+   atendimento e de agendamento, em etapas, convertendo e guardando cada
+   etapa antes de começar a próxima. */
+async function sissBaixarAtendimentos({ user, password, challenge, from, to, onStep } = {}) {
+  const acesso = (user && password && challenge)
+    ? { user, password, challenge }
+    : (typeof sissAccessLoad === 'function' ? sissAccessLoad() : null);
+  if (!acesso || !acesso.user || !acesso.password || !acesso.challenge) {
+    throw new Error('O Jaci ainda não tem o acesso do SissOnline salvo. Entre no SissOnline primeiro.');
+  }
+  const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  const inicio = from || (typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -SISS_HISTORY_DAYS_BEFORE) : hoje);
+  const fim = to || (typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, SISS_HISTORY_DAYS_AFTER) : hoje);
+  const etapas = sissEtapasPeriodo(inicio, fim);
+  const iniciadoEm = Date.now();
+  const etapasDuracao = [];
+  let coberturaOk = null;
+  const relatoriosOk = new Set();
+  const relatoriosFalhos = new Set();
+  let relatoriosLidos = 0;
+  if (typeof jaciJobStart === 'function') jaciJobStart('atendimentos', 'Atendimentos do SISS');
+  const avisoEtapa = mensagem => {
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('atendimentos', undefined, mensagem);
+  };
+
+  const avisos = [];
+  const historico = new Map();
+  const registrar = (codigo, dados) => {
+    const atual = historico.get(codigo) || { from: '', to: '', registros: 0, erro: '' };
+    if (dados.from && (!atual.from || dados.from < atual.from)) atual.from = dados.from;
+    if (dados.to && (!atual.to || dados.to > atual.to)) atual.to = dados.to;
+    atual.registros += Number(dados.registros) || 0;
+    if (dados.erro) atual.erro = dados.erro;
+    historico.set(codigo, atual);
+  };
+
+  let novos = 0;
+  let etapasOk = 0;
+  let falhasSeguidas = 0;
+  let ultimoErro = '';
+
+  for (let indice = 0; indice < etapas.length; indice += 1) {
+    const etapa = etapas[indice];
+    const etapaInicio = Date.now();
+    const esperados = String(sissCodigosEtapa(etapa) || '').split(',').filter(Boolean);
+    const rotulo = etapas.length > 1
+      ? `Etapa ${indice + 1} de ${etapas.length} — ${sissDataBr(etapa.from)} a ${sissDataBr(etapa.to)}`
+      : `Lendo ${sissDataBr(etapa.from)} a ${sissDataBr(etapa.to)}`;
+    try {
+      if (typeof onStep === 'function') onStep(`${rotulo}: entrando no SissOnline…`);
+      avisoEtapa(`${rotulo}: entrando no SissOnline…`);
+      if (typeof jaciJobUpdate === 'function') jaciJobUpdate('atendimentos', (indice / etapas.length) * 92, rotulo);
+      const leitura = await sissNativeAtendimentos({
+        user: acesso.user,
+        password: acesso.password,
+        challenge: acesso.challenge,
+        from: etapa.from,
+        to: etapa.to,
+        codigos: sissCodigosEtapa(etapa),
+        onStep: mensagem => {
+          avisoEtapa(`${rotulo}: ${mensagem}`);
+          if (typeof onStep === 'function') onStep(`${rotulo}: ${mensagem}`);
+        }
+      });
+
+      const registros = [];
+      const vagasPorDia = {};
+      leitura.relatorios.forEach(relatorio => {
+        if (!relatorio.texto) {
+          /* O SISS abriu o relatório, mas o período não tinha movimento.
+             Isso não é falha: conta como lido e não entra no aviso. */
+          if (relatorio.vazio) {
+            const vazioDe = typeof atdIsoDate === 'function' && relatorio.de ? atdIsoDate(relatorio.de) : etapa.from;
+            const vazioAte = typeof atdIsoDate === 'function' && relatorio.ate ? atdIsoDate(relatorio.ate) : etapa.to;
+            relatoriosOk.add(String(relatorio.codigo || '').toUpperCase());
+            registrar(relatorio.codigo, { from: vazioDe, to: vazioAte, registros: 0, vazio: true });
+            return;
+          }
+          if (relatorio.erro) {
+            avisos.push(`${rotulo} • ${relatorio.codigo}: ${relatorio.erro}`);
+            relatoriosFalhos.add(String(relatorio.codigo || '').toUpperCase());
+            registrar(relatorio.codigo, { erro: relatorio.erro });
+          }
+          return;
+        }
+        relatoriosLidos += 1;
+        relatoriosOk.add(String(relatorio.codigo || '').toUpperCase());
+        if (typeof atdParseRelatorio !== 'function') return;
+        /* Cada relatório pode ter um período próprio: as listagens de
+           agendamento vêm limitadas aos 30 dias em torno de hoje. */
+        const relDe = typeof atdIsoDate === 'function' && relatorio.de ? atdIsoDate(relatorio.de) : etapa.from;
+        const relAte = typeof atdIsoDate === 'function' && relatorio.ate ? atdIsoDate(relatorio.ate) : etapa.to;
+        const parsed = atdParseRelatorio(relatorio.codigo, relatorio.texto, { unidade: state.integrations.siss.unit, from: relDe, to: relAte });
+        /* AG0042/AT0000 também trazem as vagas em aberto da agenda. Elas
+           alimentam os horários livres do dia, sem virar consulta. */
+        (parsed.vagas || []).forEach(vaga => {
+          if (!vaga || !vaga.date) return;
+          if (!vagasPorDia[vaga.date]) vagasPorDia[vaga.date] = [];
+          vagasPorDia[vaga.date].push(vaga);
+        });
+        if (!parsed.registros.length && !(parsed.vagas || []).length) {
+          avisos.push(`${rotulo} • ${relatorio.codigo}: sem linhas úteis`);
+          registrar(relatorio.codigo, { from: relDe, to: relAte, registros: 0, erro: 'sem linhas úteis' });
+          return;
+        }
+        registrar(relatorio.codigo, { from: relDe, to: relAte, registros: parsed.registros.length });
+        parsed.registros.forEach(registro => registros.push(registro));
+      });
+
+      esperados.forEach(codigo => {
+        if (relatoriosOk.has(codigo) || relatoriosFalhos.has(codigo)) return;
+        relatoriosFalhos.add(codigo);
+        avisos.push(`${rotulo} • ${codigo}: não veio na leitura`);
+        registrar(codigo, { erro: 'não veio na leitura' });
+      });
+
+      /* Guarda as vagas da etapa (substitui o dia inteiro quando o relatório
+         trouxe a grade daquele dia). Só os dias próximos interessam à agenda;
+         o resto é descartado para o ajuste não crescer sem fim. */
+      if (state && state.settings) {
+        if (!state.settings.sissSlots || typeof state.settings.sissSlots !== 'object') state.settings.sissSlots = {};
+        const desloca = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays : iso => iso;
+        const de = desloca(hoje, -45);
+        const ate = desloca(hoje, 45);
+        const dentro = date => date >= de && date <= ate;
+        Object.keys(state.settings.sissSlots).forEach(date => {
+          if (!dentro(date)) delete state.settings.sissSlots[date];
+        });
+        Object.keys(vagasPorDia).forEach(date => {
+          if (dentro(date)) state.settings.sissSlots[date] = vagasPorDia[date];
+        });
+      }
+
+      /* Guarda esta etapa agora: se a próxima falhar, o que veio não se perde. */
+      if (registros.length) {
+        if (typeof sissAtendimentosMerge === 'function') await sissAtendimentosMerge(registros);
+        novos += registros.length;
+      }
+      etapasOk += 1;
+      falhasSeguidas = 0;
+      etapasDuracao.push({ from: etapa.from, to: etapa.to, ms: Date.now() - etapaInicio, ok: true });
+      if (!coberturaOk) coberturaOk = { from: etapa.from, to: etapa.to };
+      else {
+        if (etapa.from < coberturaOk.from) coberturaOk.from = etapa.from;
+        if (etapa.to > coberturaOk.to) coberturaOk.to = etapa.to;
+      }
+    } catch (error) {
+      falhasSeguidas += 1;
+      ultimoErro = String(error && error.message || error);
+      avisos.push(`${rotulo}: ${ultimoErro}`);
+      etapasDuracao.push({ from: etapa.from, to: etapa.to, ms: Date.now() - etapaInicio, ok: false });
+      if (falhasSeguidas >= 2) {
+        avisos.push('A leitura parou nesta etapa; as etapas anteriores ficaram guardadas.');
+        break;
+      }
+    }
+  }
+
+  /* O histórico mostra o período inteiro, não só a última etapa. */
+  if (typeof sissReportRemember === 'function') {
+    historico.forEach((info, codigo) => sissReportRemember(codigo, info));
+  }
+
+  const total = typeof sissAtendimentos === 'function' ? sissAtendimentos().length : 0;
+  if (!etapasOk) {
+    if (typeof jaciJobFinish === 'function') jaciJobFinish('atendimentos', ultimoErro || 'A leitura não terminou', false);
+    throw new Error(ultimoErro || 'A leitura dos atendimentos não terminou.');
+  }
+  if (typeof jaciJobFinish === 'function') {
+    jaciJobFinish('atendimentos', `${total.toLocaleString('pt-BR')} atendimento(s) guardado(s)`, true);
+  }
+
+  if (state && state.settings) {
+    /* A cobertura é o que foi realmente lido somado ao que já existia. Uma
+       etapa que falhou não pode fingir que o período inteiro está completo. */
+    const anteriorDe = state.settings.sissAtendimentosFrom || '';
+    const anteriorAte = state.settings.sissAtendimentosTo || '';
+    const lidoDe = coberturaOk ? coberturaOk.from : inicio;
+    const lidoAte = coberturaOk ? coberturaOk.to : fim;
+    state.settings.sissAtendimentosDate = new Date().toISOString();
+    state.settings.sissAtendimentosFrom = anteriorDe && anteriorDe < lidoDe ? anteriorDe : lidoDe;
+    state.settings.sissAtendimentosTo = anteriorAte && anteriorAte > lidoAte ? anteriorAte : lidoAte;
+    state.settings.sissDownloadStats = {
+      at: new Date().toISOString(),
+      ms: Date.now() - iniciadoEm,
+      etapas: etapas.length,
+      etapasOk,
+      relatoriosLidos,
+      relatoriosFalhos: relatoriosFalhos.size,
+      falhos: [...relatoriosFalhos],
+      etapasDuracao
+    };
+    if (typeof savePrefs === 'function') savePrefs();
+  }
+
+  return {
+    ok: true,
+    novos,
+    total,
+    avisos,
+    etapas: etapas.length,
+    etapasOk,
+    relatoriosLidos,
+    relatoriosFalhos: relatoriosFalhos.size,
+    duracaoMs: Date.now() - iniciadoEm,
+    from: inicio,
+    to: fim
+  };
+}
