@@ -121,7 +121,7 @@ function renderRelatorios() {
           <span><strong>${siss.baixados}/${siss.total}</strong> relatórios</span>
           <span>${siss.ultimo ? `último em ${esc(sissReportWhen(siss.ultimo))}` : 'nenhum ainda'}</span>
         </div>
-        <button class="btn btn-secondary" data-action="siss-downloads" type="button">${icon('database')}Ver downloads ${icon('arrow-right')}</button>
+        <button class="btn btn-secondary" data-action="siss-downloads" type="button">${icon('database')}Ver baixados ${icon('arrow-right')}</button>
       </article>
     </section>
 

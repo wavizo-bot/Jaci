@@ -85,6 +85,12 @@ function terrReportPeriod(cfg) {
 function terrDigits(value) {
   return String(value || '').replace(/\D+/g, '');
 }
+/* A base do SISS usa "00" para quem não tem microárea definida. Na tela
+   isso vira "Sem microárea", sem inventar um número que não existe. */
+function terrMicro(value) {
+  const micro = String(value || '').trim();
+  return micro === '00' ? '' : micro;
+}
 function terrNorm(value) {
   return normalize(String(value || '')).trim();
 }
@@ -114,7 +120,7 @@ function terrBuildIndex() {
   const areaOfMicro = new Map();
   if (typeof TERRITORY !== 'undefined' && Array.isArray(TERRITORY)) {
     TERRITORY.forEach(row => {
-      const micro = String(row.microarea || '').trim();
+      const micro = terrMicro(row.microarea);
       const area = String(row.area || '').trim();
       if (micro && area && !areaOfMicro.has(micro)) areaOfMicro.set(micro, area);
     });
@@ -126,7 +132,7 @@ function terrBuildIndex() {
     const cns = terrDigits(patient.cns);
     if (cadastro && !byCadastro.has(cadastro)) byCadastro.set(cadastro, patient);
     if (cns && !byCns.has(cns)) byCns.set(cns, patient);
-    const micro = String(patient.microarea || '').trim();
+    const micro = terrMicro(patient.microarea);
     if (micro) {
       peopleByMicro.set(micro, (peopleByMicro.get(micro) || 0) + 1);
       const area = String(patient.area || areaOfMicro.get(micro) || '').trim();
@@ -148,7 +154,7 @@ function terrPatientFor(record) {
 
 function terrPlaceFor(record) {
   const patient = terrPatientFor(record);
-  const micro = String((patient && patient.microarea) || (record && record.microarea) || '').trim();
+  const micro = terrMicro((patient && patient.microarea) || (record && record.microarea) || '');
   const index = terrBuildIndex();
   const area = String((patient && patient.area) || index.areaOfMicro.get(micro) || '').trim();
   return { micro, area };

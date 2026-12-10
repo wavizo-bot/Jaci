@@ -1083,14 +1083,33 @@ async function dimPecRunNow(kind) {
     toast('Já existe uma busca do PEC em andamento.');
     return;
   }
+  const codigo = kind === '4' ? 'PC0004' : 'PC0005';
+  const jobId = `dim-pec-${kind}`;
+  dimPecBusy = true;
+  if (typeof jaciJobStart === 'function') jaciJobStart(jobId, `Lendo ${codigo} no PEC`);
+  const passo = mensagem => {
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
+  };
+  if (typeof sissAguardarLeituraLivre === 'function') {
+    await sissAguardarLeituraLivre(() => passo(`Esperando a leitura do SISS terminar para buscar o ${codigo}…`));
+  }
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
     toast('A busca no PEC só funciona no Jaci instalado.', 'error');
+    dimPecBusy = false;
+    if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Recurso disponível só no Jaci instalado', false);
     return;
   }
   const project = dimEnsure();
   const problema = dimPecPeriodProblem(project);
-  if (problema) { toast(problema, 'error'); return; }
+  if (problema) {
+    toast(problema, 'error');
+    dimPecBusy = false;
+    if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, problema, false);
+    return;
+  }
   if (!dimPecAccess()) {
+    dimPecBusy = false;
+    if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Falta o acesso ao SissOnline', false);
     showModal({
       title: 'Falta o acesso ao SissOnline',
       size: 'modal-sm',
@@ -1100,13 +1119,6 @@ async function dimPecRunNow(kind) {
     });
     return;
   }
-  const codigo = kind === '4' ? 'PC0004' : 'PC0005';
-  const jobId = `dim-pec-${kind}`;
-  dimPecBusy = true;
-  if (typeof jaciJobStart === 'function') jaciJobStart(jobId, `Lendo ${codigo} no PEC`);
-  const passo = mensagem => {
-    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
-  };
   try {
     passo(`Entrando no SissOnline para ler o ${codigo}…`);
     const captura = await dimPecCapture(kind, passo);
@@ -1141,6 +1153,9 @@ async function dimPecPullAll({ include4 = true, include5 = true, includePbi = tr
   const passo = mensagem => {
     if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
   };
+  if (typeof sissAguardarLeituraLivre === 'function') {
+    await sissAguardarLeituraLivre(() => passo('Aguardando a leitura do SISS que já está em andamento…'));
+  }
   const falhas = [];
   let lidos = 0;
   try {

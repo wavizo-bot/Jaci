@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.4 (alfa) — 10/12/2026
+Versão 0.1.1.7 (alfa) — 10/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.4)
+2. ESTADO ATUAL (0.1.1.7)
 ======================================================================
 
 Pronto e validado:
@@ -72,7 +72,28 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.4):
+Nesta entrega (0.1.1.7):
+
+- A planilha do território foi substituída pela versão corrigida da unidade.
+  Cada ACS volta a ter uma única microárea (Maycon = 06) e os CEPs das ruas
+  foram conferidos. A equipe lida do território também deixou de pegar a
+  microárea da primeira linha quando o nome aparecia em mais de uma.
+  Ao instalar a versão nova, a cópia automática guardada no computador é
+  trocada sozinha pela planilha corrigida (importações manuais de outros
+  arquivos continuam preservadas), e a ficha do perfil acompanha a
+  microárea certa.
+- Relatórios: quem está sem microárea não aparece mais como "microárea 00"
+  (vira "Sem microárea"), e a lista de downloads usa sempre a mesma segunda
+  linha ("CÓDIGO • origem"), inclusive nos relatórios ainda não baixados.
+- A barra lateral voltou a mostrar progresso de verdade: "Etapa 1 de 4",
+  "Etapa 2 de 4" e assim por diante, com a porcentagem subindo a cada passo
+  do download em vez de ficar parada em 3%.
+- O botão "Ver downloads" virou "Ver baixados".
+- Ao pedir um relatório avulso (PC0005/PC0004) enquanto o Jaci já está lendo
+  o SISS, o pedido espera na fila em vez de responder "já existe uma leitura
+  do SISS em andamento".
+
+Nesta entrega anterior (0.1.1.4):
 
 - "Começar em branco" deixou de recarregar o SISS sozinho. A agenda, os
   atendimentos, o catálogo e os caches do SISS saem da memória, e a próxima
@@ -144,7 +165,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.4_x64.msix  pacote vigente.
+  - Jaci_0.1.1.7_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -189,8 +210,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.4 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.4_x64.msix.
+- Versão atual: 0.1.1.7 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.7_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -216,10 +237,12 @@ Histórico resumido:
 - 0.1.1.1: o resumo "Consultas reais de hoje" no Hoje passou a respeitar
   os profissionais escolhidos na Agenda do SISS e na Minha agenda; o bloco
   técnico de OAuth/Google Drive saiu da tela de Configurações.
-- 0.1.1.2 a 0.1.1.4 (10/12/2026): modo em branco sem recarga automática do
+- 0.1.1.2 a 0.1.1.7 (10/12/2026): modo em branco sem recarga automática do
   SISS, limpeza completa de credenciais e bancos locais, onboarding liberado
-  ao fim do login, seletor de grupos por unidade/área e remoção do sino de
-  notificações. A versão 0.1.1.4 é o artefato final desta rodada.
+  ao fim do login, seletor de grupos por unidade/área, remoção do sino de
+  notificações, planilha do território corrigida, progresso por etapas e
+  fila única para os relatórios avulsos do SISS. A versão 0.1.1.7 é o
+  artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -280,8 +303,10 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   preparação do envio ao Partner Center.
 - 09/12/2026: 0.1.1.1, resumo do Hoje restrito aos profissionais da
   agenda e remoção do bloco técnico de OAuth da tela de Configurações.
-- 10/12/2026: 0.1.1.4, correção do modo em branco, limpeza completa,
-  onboarding sem bloqueio, filtro de grupos e remoção do sino.
+- 10/12/2026: 0.1.1.7, correção da planilha do território (microáreas e
+  CEPs), progresso por etapas na barra lateral, lista de downloads
+  padronizada, fila para PC0005/PC0004 e ajustes herdados de 0.1.1.4
+  (modo em branco, limpeza completa, onboarding e filtro de grupos).
 
 ======================================================================
 9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
@@ -318,7 +343,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.4 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.7 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -326,7 +351,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 10/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.4).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.7).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

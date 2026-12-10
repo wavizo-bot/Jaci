@@ -132,14 +132,18 @@ async function sissRodarDownload(acesso, alvo) {
     size: 'modal-sm',
     body: `<div class="stack">
       <p class="small muted" data-siss-progress>Entrando no SissOnline…</p>
-      ${progressBar(12, 'green')}
+      <div data-siss-progress-bar>${progressBar(12, 'green')}</div>
       <p class="tiny muted">Pode levar alguns minutos. Não feche o Jaci.</p>
     </div>`
   });
+  let progresso = 12;
   const passo = texto => {
+    progresso = Math.min(92, progresso + 7);
     const label = document.querySelector('[data-siss-progress]');
     if (label) label.textContent = texto;
-    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('cadastros', undefined, texto);
+    const barra = document.querySelector('[data-siss-progress-bar] .progress-bar');
+    if (barra) barra.style.width = `${progresso}%`;
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('cadastros', progresso, texto);
   };
 
   let faltaRelatorio = false;
@@ -195,7 +199,13 @@ async function sissRodarDownload(acesso, alvo) {
 /* Rodada silenciosa, para a primeira abertura: tenta os acessos já salvos em
    sequência, sem abrir modal, e aplica a base direto. Devolve o resultado. */
 async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
-  const aviso = texto => { if (typeof hooks.onStep === 'function') hooks.onStep(texto); };
+  let progresso = 8;
+  const aviso = texto => {
+    progresso = Math.min(92, progresso + 7);
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('cadastros', progresso, texto);
+    if (typeof hooks.onProgress === 'function') hooks.onProgress(progresso);
+    if (typeof hooks.onStep === 'function') hooks.onStep(texto);
+  };
   if (sissBaixando) return { ok: false, error: 'Já existe uma busca do SissOnline em andamento.' };
   const completo = item => item && typeof sissAccessComplete === 'function' && sissAccessComplete(item);
 

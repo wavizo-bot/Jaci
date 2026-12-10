@@ -16,26 +16,26 @@ const SISS_REPORT_CATALOG = [
      precisa incluir os próximos dias;
      futuro: false = só passado, não há o que vir depois;
      futuro: null  = arquivo de cadastro, não usa período. */
-  { code: 'AT0019', nome: 'Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true },
-  { code: 'PC0004', nome: 'Pacientes Atendidos por Procedimentos', grupo: 'Atendimentos', futuro: false },
-  { code: 'PC0005', nome: 'Estatística de Procedimento Ambulatorial', grupo: 'Dimensionamento', futuro: false },
-  { code: 'PROCEDIMENTOS', nome: 'Monitoramento de Procedimentos Lançados (Power BI)', grupo: 'Dimensionamento', futuro: false },
-  { code: 'TEMPO-AMB', nome: 'Monitoramento do Tempo de Admissão e Atendimento — AMB', grupo: 'Dimensionamento', futuro: false },
-  { code: 'ADMISSOES', nome: 'Monitoramento de Atendimentos (Admissões) — Atenção Básica e Especializada', grupo: 'Atendimentos', futuro: false },
-  { code: 'AT0056', nome: 'Pacientes Admitidos', grupo: 'Atendimentos', futuro: false },
-  { code: 'AT0008', nome: 'Ficha de Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true },
-  { code: 'AT0005', nome: 'Pacientes Atendidos', grupo: 'Atendimentos', futuro: false },
-  { code: 'AT0024', nome: 'Atendimento por Ocupação e Profissional', grupo: 'Atendimentos', futuro: false },
-  { code: 'AT0016', nome: 'Atendimento por Diagnóstico', grupo: 'Atendimentos', futuro: false },
-  { code: 'AG0005', nome: 'Agendamentos', grupo: 'Agenda', futuro: true },
-  { code: 'AT0000', nome: 'Listagem de Agendamentos', grupo: 'Agenda', futuro: true },
-  { code: 'AG0042', nome: 'Listagem de Agendamentos com Campo de Observação', grupo: 'Agenda', futuro: true },
-  { code: 'AG0030', nome: 'Relatório Simplificado de Agendamento', grupo: 'Agenda', futuro: true },
-  { code: 'AG0012', nome: 'Agendamentos da Fila de Espera', grupo: 'Agenda', futuro: false },
-  { code: 'CADASTRO', nome: 'Cadastro Individual — Análise Detalhada', grupo: 'Cadastros', futuro: null },
-  { code: 'CONDICOES', nome: 'Cadastro Individual — Questionário Auto Referido', grupo: 'Cadastros', futuro: null },
-  { code: 'USUARIO', nome: 'Cadastro Individual — Usuário Saúde Análise Detalhada', grupo: 'Cadastros', futuro: null },
-  { code: 'DUPLICIDADES', nome: 'Cadastros Detalhados', grupo: 'Cadastros', futuro: null }
+  { code: 'AT0019', nome: 'Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true, origem: 'SissOnline' },
+  { code: 'PC0004', nome: 'Pacientes Atendidos por Procedimentos', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'PC0005', nome: 'Estatística de Procedimento Ambulatorial', grupo: 'Dimensionamento', futuro: false, origem: 'SissOnline' },
+  { code: 'PROCEDIMENTOS', nome: 'Monitoramento de Procedimentos Lançados (Power BI)', grupo: 'Dimensionamento', futuro: false, origem: 'Power BI' },
+  { code: 'TEMPO-AMB', nome: 'Monitoramento do Tempo de Admissão e Atendimento — AMB', grupo: 'Dimensionamento', futuro: false, origem: 'SissOnline' },
+  { code: 'ADMISSOES', nome: 'Monitoramento de Atendimentos (Admissões) — Atenção Básica e Especializada', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'AT0056', nome: 'Pacientes Admitidos', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'AT0008', nome: 'Ficha de Atendimentos Ambulatoriais', grupo: 'Atendimentos', futuro: true, origem: 'SissOnline' },
+  { code: 'AT0005', nome: 'Pacientes Atendidos', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'AT0024', nome: 'Atendimento por Ocupação e Profissional', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'AT0016', nome: 'Atendimento por Diagnóstico', grupo: 'Atendimentos', futuro: false, origem: 'SissOnline' },
+  { code: 'AG0005', nome: 'Agendamentos', grupo: 'Agenda', futuro: true, origem: 'SissOnline' },
+  { code: 'AT0000', nome: 'Listagem de Agendamentos', grupo: 'Agenda', futuro: true, origem: 'SissOnline' },
+  { code: 'AG0042', nome: 'Listagem de Agendamentos com Campo de Observação', grupo: 'Agenda', futuro: true, origem: 'SissOnline' },
+  { code: 'AG0030', nome: 'Relatório Simplificado de Agendamento', grupo: 'Agenda', futuro: true, origem: 'SissOnline' },
+  { code: 'AG0012', nome: 'Agendamentos da Fila de Espera', grupo: 'Agenda', futuro: false, origem: 'SissOnline' },
+  { code: 'CADASTRO', nome: 'Cadastro Individual — Análise Detalhada', grupo: 'Cadastros', futuro: null, origem: 'Power BI' },
+  { code: 'CONDICOES', nome: 'Cadastro Individual — Questionário Auto Referido', grupo: 'Cadastros', futuro: null, origem: 'Power BI' },
+  { code: 'USUARIO', nome: 'Cadastro Individual — Usuário Saúde Análise Detalhada', grupo: 'Cadastros', futuro: null, origem: 'Power BI' },
+  { code: 'DUPLICIDADES', nome: 'Cadastros Detalhados', grupo: 'Cadastros', futuro: null, origem: 'Power BI' }
 ];
 
 /* Nomes dos arquivos de cadastro que o capturador devolve. */
@@ -87,7 +87,7 @@ function sissReportWhen(value) {  const texto = String(value || '').trim();
   const mes = String(data.getMonth() + 1).padStart(2, '0');
   const hora = String(data.getHours()).padStart(2, '0');
   const minuto = String(data.getMinutes()).padStart(2, '0');
-  return `${dia}/${mes} ${hora}:${minuto}`;
+  return `${dia}/${mes} ${hora}h${minuto}`;
 }
 
 function sissReportPeriodo(from, to) {
@@ -160,7 +160,7 @@ function sissReportsSnapshot() {
       to: info.to || '',
       registros: Number(info.registros) || 0,
       erro: info.erro || '',
-      origem: info.origem || ''
+      origem: info.origem || item.origem || ''
     };
   });
 }
@@ -265,7 +265,7 @@ async function sissAtualizarTodosAgora() {
     return;
   }
   if (state.sissRefreshAllBusy || state.sissPlanoBusy) {
-    toast('Já existe uma atualização do SissOnline em andamento.', 'error');
+    toast('Já existe uma atualização do SissOnline em andamento. Acompanhe a barra lateral.', 'error');
     return;
   }
   state.sissRefreshAllBusy = true;
@@ -326,6 +326,28 @@ async function sissPlanoBaixarAgenda(acesso, from, to, aviso) {
   return aplicado;
 }
 
+/* ============================================================
+   Fila única do SissOnline
+   ============================================================
+   A janela do SISS só aceita uma leitura por vez. Antes de pedir um
+   relatório avulso (o PC0005 do dimensionamento, por exemplo), espera a
+   carga automática terminar em vez de responder "já existe uma leitura". */
+function sissLeituraEmAndamento() {
+  return Boolean(state && (state.sissPlanoBusy || state.sissRefreshAllBusy))
+    || (typeof sissBaixando !== 'undefined' && Boolean(sissBaixando));
+}
+
+async function sissAguardarLeituraLivre(onWait) {
+  let avisou = false;
+  while (sissLeituraEmAndamento()) {
+    if (!avisou && typeof onWait === 'function') {
+      onWait();
+      avisou = true;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+}
+
 async function sissPlanoInicial({ force = false } = {}) {
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
     return { ok: false, reason: 'sem-ponte' };
@@ -343,11 +365,12 @@ async function sissPlanoInicial({ force = false } = {}) {
   }
   if (state.sissPlanoBusy) return { ok: false, reason: 'ocupado' };
   state.sissPlanoBusy = true;
-  const aviso = mensagem => {
+  const aviso = (mensagem, percent) => {
     state.sissPlanoNota = mensagem;
-    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('plano-siss', undefined, mensagem);
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate('plano-siss', percent, mensagem);
   };
   if (typeof jaciJobStart === 'function') jaciJobStart('plano-siss', 'Primeira carga do SISS');
+  const etapa = (numero, texto) => `Etapa ${numero} de 4 — ${texto}`;
   try {
     const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
 
@@ -356,12 +379,18 @@ async function sissPlanoInicial({ force = false } = {}) {
        pessoa, baixa de novo. */
     const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
     if ((!basePronta || force) && typeof sissBaixarCadastrosSilencioso === 'function') {
-      aviso('Baixando os cadastros do SissOnline…');
-      await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
+      aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5);
+      await sissBaixarCadastrosSilencioso(acesso, {
+        onStep: mensagem => aviso(etapa(1, mensagem), 12),
+        onProgress: percent => aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5 + Math.round(percent * 0.35))
+      });
+      aviso(etapa(1, 'Cadastros concluídos.'), 42);
+    } else {
+      aviso(etapa(1, 'Cadastros já estão neste computador.'), 42);
     }
 
     /* 2. Agenda: 2 meses atrás, 1 mês à frente. */
-    aviso('Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…');
+    aviso(etapa(2, 'Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…'), 48);
     const agendaDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -62) : hoje;
     const agendaAte = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, 31) : hoje;
     let agendaOk = false;
@@ -369,20 +398,20 @@ async function sissPlanoInicial({ force = false } = {}) {
       await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
       agendaOk = true;
     } catch (error) {
-      aviso(`A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`);
+      aviso(etapa(2, `A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`), 58);
     }
 
     /* 3. Atendimentos: 3 meses anteriores. A agenda é baixada mesmo se este
        passo falhar; a próxima abertura tenta de novo. */
     let atendimentosOk = false;
     if (typeof sissBaixarAtendimentos === 'function') {
-      aviso('Baixando os atendimentos do SISS dos últimos 3 meses…');
+      aviso(etapa(3, 'Baixando os atendimentos do SISS dos últimos 3 meses…'), 62);
       const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
       try {
         await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
         atendimentosOk = true;
       } catch (error) {
-        aviso(`Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`);
+        aviso(etapa(3, `Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`), 70);
       }
     }
 
@@ -391,15 +420,18 @@ async function sissPlanoInicial({ force = false } = {}) {
     let dimensionamentoOk = false;
     if (typeof dimActive === 'function' && dimActive()) {
       if (typeof dimPecAutoFromButtonsNow === 'function') {
-        aviso('Baixando os relatórios do dimensionamento…');
+        aviso(etapa(4, 'Baixando os relatórios do dimensionamento…'), 78);
         try {
           await dimPecAutoFromButtonsNow('production');
           dimensionamentoOk = true;
+          aviso(etapa(4, 'Relatórios do dimensionamento concluídos.'), 96);
         } catch (error) {
-          aviso(`O dimensionamento não terminou agora: ${String(error && error.message || error).slice(0, 120)}`);
+          aviso(etapa(4, `O dimensionamento não terminou agora: ${String(error && error.message || error).slice(0, 120)}`), 90);
         }
       }
     }
+
+    aviso('Conferindo os dados baixados…', 96);
 
     /* Só considera a primeira carga concluída quando a agenda veio. Se o
        login ou a agenda falharem, a próxima abertura tenta de novo. Os

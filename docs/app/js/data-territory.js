@@ -91,16 +91,45 @@ function territoryDominantArea() {
 
 /* ---------- Persistência local ---------- */
 
+/* Impressão digital da planilha: muda quando área, microárea, ACS, rua,
+   faixa ou CEP mudam. Serve para uma correção da planilha chegar aos
+   computadores que já tinham a versão anterior guardada. */
+function territoryFingerprint(rows) {
+  const texto = (rows || []).map(row => [
+    row.area, row.microarea, row.chw, row.streetKey, row.from, row.to, row.cep, row.side
+  ].join('|')).join(';');
+  let hash = 5381;
+  for (let index = 0; index < texto.length; index += 1) {
+    hash = ((hash * 33) ^ texto.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(36);
+}
+
 function loadTerritory() {
+  const emptyBase = /(?:^|[?&])base=vazia(?:&|$)/.test(location.search);
+  const temPadrao = !emptyBase
+    && typeof DEFAULT_TERRITORY !== 'undefined'
+    && DEFAULT_TERRITORY
+    && Array.isArray(DEFAULT_TERRITORY.rows)
+    && DEFAULT_TERRITORY.rows.length > 0;
+  const fingerprint = temPadrao ? territoryFingerprint(DEFAULT_TERRITORY.rows) : '';
   try {
     const saved = JSON.parse(localStorage.getItem(TERRITORY_KEY) || 'null');
     if (saved && Array.isArray(saved.rows)) {
-      TERRITORY.length = 0;
-      saved.rows.forEach((row, index) => TERRITORY.push(territoryNormalizeRow(row, index)));
-      TERRITORY_META = saved.meta && typeof saved.meta === 'object'
-        ? { importedAt: saved.meta.importedAt || '', source: saved.meta.source || '', rows: TERRITORY.length }
-        : { importedAt: '', source: '', rows: TERRITORY.length };
-      return;
+      /* Planilha importada de um arquivo próprio é preservada. Cópias
+         automáticas (planilha padrão ou arquivo público) são substituídas
+         quando o Jaci traz uma versão corrigida. */
+      const fonte = String((saved.meta && saved.meta.source) || '');
+      const automatica = /equipes(?:-completas)?(?:2)?\.csv|padr(?:ã|a)o deste computador|p[uú]blico|github/i.test(fonte);
+      const desatualizada = Boolean(automatica && fingerprint && saved.meta.version !== fingerprint);
+      if (!desatualizada) {
+        TERRITORY.length = 0;
+        saved.rows.forEach((row, index) => TERRITORY.push(territoryNormalizeRow(row, index)));
+        TERRITORY_META = saved.meta && typeof saved.meta === 'object'
+          ? { importedAt: saved.meta.importedAt || '', source: saved.meta.source || '', rows: TERRITORY.length, version: saved.meta.version || '' }
+          : { importedAt: '', source: '', rows: TERRITORY.length, version: '' };
+        return;
+      }
     }
   } catch (error) {
     /* território local é opcional */
@@ -108,20 +137,23 @@ function loadTerritory() {
   /* Sem território salvo neste navegador, usa a planilha da equipe gerada
      para este computador. Assim o Jaci abre pronto, sem reimportar a cada
      nova origem. O pacote público não traz esse arquivo. */
-  const emptyBase = /(?:^|[?&])base=vazia(?:&|$)/.test(location.search);
-  if (emptyBase || typeof DEFAULT_TERRITORY === 'undefined' || !DEFAULT_TERRITORY) return;
-  if (!Array.isArray(DEFAULT_TERRITORY.rows) || !DEFAULT_TERRITORY.rows.length) return;
+  if (!temPadrao) return;
   TERRITORY.length = 0;
   DEFAULT_TERRITORY.rows.forEach((row, index) => TERRITORY.push(territoryNormalizeRow(row, index)));
   const meta = DEFAULT_TERRITORY.meta || {};
   TERRITORY_META = {
     importedAt: meta.importedAt || '',
     source: (meta.source || 'planilha da equipe') + ' (padrão deste computador)',
-    rows: TERRITORY.length
+    rows: TERRITORY.length,
+    version: fingerprint
   };
+  /* Guarda a versão nova para a próxima abertura não refazer o trabalho.
+     Sem isso, uma cópia antiga continuaria vencendo a planilha corrigida. */
+  if (typeof saveTerritory === 'function') saveTerritory();
 }
 function saveTerritory() {
   TERRITORY_META.rows = TERRITORY.length;
+  if (!TERRITORY_META.version) TERRITORY_META.version = territoryFingerprint(TERRITORY);
   try {
     localStorage.setItem(TERRITORY_KEY, JSON.stringify({ meta: TERRITORY_META, rows: TERRITORY }));
   } catch (error) {
@@ -191,6 +223,15 @@ function syncTeamWithTerritory() {
   if (assignment) {
     me.team = assignment.area;
     if (assignment.microarea) me.microarea = assignment.microarea;
+    /* A identidade salva nas preferências também acompanha a planilha.
+       Sem isso, a ficha do perfil continuava mostrando a microárea antiga
+       (12) enquanto a agenda e os filtros já usavam a corrigida (06). */
+    const identidade = typeof state !== 'undefined' && state ? state.identity : null;
+    if (identidade && normalize(identidade.name) === normalize(me.name)) {
+      identidade.team = me.team;
+      identidade.microarea = me.microarea || '';
+      if (typeof savePrefs === 'function') savePrefs();
+    }
   }
   if (!areas.has(String(me.team || '').trim())) me.team = '';
   if (hasMicroarea(me) && !micros.has(String(me.microarea).trim())) me.microarea = '';
@@ -204,6 +245,7 @@ function rebuildTeamFromTerritory(me) {
   if (!TERRITORY.length || typeof TEAM === 'undefined') return;
   const keep = me && TEAM.includes(me) ? me : TEAM[0];
   const byName = new Map();
+  const microByName = new Map();
   if (keep) byName.set(String(keep.name || '').trim().toLowerCase(), keep);
   const tones = ['green', 'clay', 'amber', 'blue', 'purple', 'sage'];
   const prettyName = value => String(value || '').trim().toLowerCase()
@@ -216,6 +258,10 @@ function rebuildTeamFromTerritory(me) {
     /* A planilha às vezes repete o profissional atual só com o primeiro nome. */
     if (meFirst && clean.split(/\s+/)[0].toLowerCase() === meFirst) return;
     const key = clean.toLowerCase();
+    if (microarea) {
+      if (!microByName.has(key)) microByName.set(key, new Set());
+      microByName.get(key).add(String(microarea).trim());
+    }
     if (byName.has(key)) {
       const found = byName.get(key);
       if (found !== keep && area && !found.team) found.team = area;
@@ -227,7 +273,7 @@ function rebuildTeamFromTerritory(me) {
       role,
       short,
       team: area || '',
-      microarea: microarea || '',
+      microarea: '',
       agenda,
       tone: tones[byName.size % tones.length]
     };
@@ -240,6 +286,14 @@ function rebuildTeamFromTerritory(me) {
     add(row.doctor, 'Médico da família', 'Médico', true, row.area, '');
   });
   const list = [...byName.values()];
+  /* A microárea só entra quando a planilha aponta uma única para o nome.
+     Antes valia a primeira linha do arquivo, o que fazia a ficha mostrar
+     uma microárea e o restante do Jaci trabalhar com outra. */
+  list.forEach(member => {
+    const micros = microByName.get(String(member.name || '').trim().toLowerCase());
+    if (micros && micros.size === 1) member.microarea = [...micros][0];
+    else if (member !== keep) member.microarea = '';
+  });
   TEAM.length = 0;
   list.forEach(member => TEAM.push(member));
 }
