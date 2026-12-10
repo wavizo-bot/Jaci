@@ -398,11 +398,6 @@ html[data-theme="dark"] .btn-primary { color: #10231a; }
   transition: background .15s ease, color .15s ease, border-color .15s ease;
 }
 .icon-btn:hover { background: color-mix(in srgb, var(--paper-deep) 80%, transparent); color: var(--ink); border-color: var(--line); }
-.notif-dot {
-  position: absolute; top: .35rem; right: .3rem; min-width: 1rem; height: 1rem;
-  padding: 0 .22rem; border-radius: 999px; background: var(--clay); color: #fff8ec;
-  font-size: .58rem; font-weight: 700; display: grid; place-items: center;
-}
 .user-chip {
   display: flex; align-items: center; gap: .55rem;
   border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);

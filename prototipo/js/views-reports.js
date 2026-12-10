@@ -739,13 +739,13 @@ function settingsDados() {
           <button class="btn btn-secondary btn-sm" data-action="data-mode-set" data-mode="demo" type="button">${icon('sparkles')}Ver com dados fictícios</button>
           <button class="btn btn-primary btn-sm" data-action="data-mode-set" data-mode="siss" type="button" ${typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.total > 0 ? '' : 'disabled'}>${icon('database')}Usar os dados do SISS</button>
         </div>
-        <div class="field-hint" style="margin-top:.6rem">Começar em branco interrompe a busca do SISS em andamento e descarta o que já veio. Nada é apagado do SissOnline.</div>
+        <div class="field-hint" style="margin-top:.6rem">Começar em branco interrompe a busca do SISS em andamento e esconde a agenda e os cadastros que vieram dele. O que já está guardado neste computador não é apagado; para apagar tudo, use a Zona de risco.</div>
       </div>
     </section>
     <section class="settings-card danger-zone">
-      <div class="settings-card-head"><h2>Zona de risco</h2><p>Ações irreversíveis neste protótipo.</p></div>
+      <div class="settings-card-head"><h2>Zona de risco</h2><p>Ações irreversíveis neste computador.</p></div>
       <div class="settings-card-body">
-        ${settingsRow('Limpar dados do protótipo', 'Apaga as preferências e as marcações de visita deste computador. A base real não é apagada.', '<button class="btn btn-danger btn-sm" data-action="reset-demo" type="button">Limpar protótipo</button>')}
+        ${settingsRow('Limpar dados do protótipo', 'Apaga tudo o que o Jaci guardou neste computador: preferências, nome e equipe, visitas, base de cadastros, agenda, relatórios e os acessos salvos do SissOnline (cartão, senha e desafio). Nada é apagado do SissOnline.', '<button class="btn btn-danger btn-sm" data-action="reset-demo" type="button">Limpar protótipo</button>')}
       </div>
     </section>
   </div>`;

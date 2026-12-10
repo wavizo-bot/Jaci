@@ -243,6 +243,7 @@ function sissAccessComplete(access = sissAccessLoad()) {
    está salvo, busca a agenda de novo antes da verificação diária. */
 async function sissAutoRefresh({ force = false } = {}) {
   if (!sissNativeAvailable()) return { ok: false, reason: 'sem-ponte' };
+  if (!force && typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) return { ok: false, reason: 'modo-sem-siss' };
   if (!force && !(state.settings && state.settings.sissAutoRefresh)) return { ok: false, reason: 'desligado' };
   const access = sissAccessLoad();
   if (!sissAccessComplete(access)) return { ok: false, reason: 'sem-acesso' };
@@ -399,7 +400,7 @@ async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', 
   const started = String(await host.StartCadastros(user, password, challenge, alvo));
   if (started === 'ocupado') throw new Error('Já existe uma captura do SissOnline em andamento.');
 
-  const deadline = Date.now() + 25 * 60 * 1000;
+  const deadline = Date.now() + 12 * 60 * 1000;
   let state = 'running';
   while (Date.now() < deadline) {
     state = String(await host.CadastroState());

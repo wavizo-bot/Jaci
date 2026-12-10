@@ -102,28 +102,8 @@ function openHelp() {
   });
 }
 
-/* ---------- Notificações / unidade / usuário ---------- */
+/* ---------- Unidade / usuário ---------- */
 
-function openNotifications() {
-  const list = typeof notificationsList === 'function' ? notificationsList() : [];
-  showDrawer(`
-    <div class="drawer-head">
-      <span class="group-icon clay">${icon('bell')}</span>
-      <div class="drawer-head-copy"><h2>Notificações</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'aviso' : 'avisos'} • hoje` : 'nada por aqui'}</p></div>
-      <button class="modal-close" data-action="close-drawer" type="button" aria-label="Fechar">${icon('x')}</button>
-    </div>
-    <div class="drawer-body">
-      ${list.map(item => `<div class="program-row">
-        <span class="program-icon ${item.tone}">${icon(item.icon)}</span>
-        <span class="program-copy"><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span><span class="tiny muted" style="margin-top:.18rem">${esc(item.time)}</span></span>
-      </div>`).join('')}
-      <div class="note" style="margin-top:.8rem">As notificações são calculadas da base local. Nada é enviado para fora do computador.</div>
-    </div>
-    <div class="drawer-foot">
-      <button class="btn btn-secondary btn-sm" data-action="mark-read" type="button">${icon('check')}Marcar todas como lidas</button>
-      <button class="btn btn-ghost btn-sm" data-action="close-drawer" type="button">Fechar</button>
-    </div>`);
-}
 function openWorkspace() {
   const areas = typeof TERRITORY !== 'undefined' && TERRITORY.length
     ? [...new Set(TERRITORY.map(row => row.area).filter(Boolean))]

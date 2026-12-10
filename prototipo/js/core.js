@@ -834,36 +834,6 @@ const ACTION_LOG = [];
 
 const IMPORTS = [];
 
-/* Avisos da central são calculados da base real. Nada de nomes ou horários
-   inventados: sem base, a central explica que ainda não há avisos. */
-const NOTIFICATIONS = [];
-function notificationsList() {
-  if (!state.largeBase) return [];
-  const out = [];
-  const today = typeof dayVisits === 'function' ? dayVisits(TODAY) : [];
-  const groups = typeof visitAddressGroups === 'function' ? visitAddressGroups(today) : [];
-  const pending = groups.filter(group => addressOutcome(group) === 'pendente').length;
-  if (pending) {
-    out.push({
-      icon: 'map-pin', tone: 'clay',
-      title: `${Number(pending).toLocaleString('pt-BR')} endereço${pending === 1 ? '' : 's'} na fila de hoje`,
-      detail: 'Visitas domiciliares da área', time: 'hoje'
-    });
-  }
-  const saved = (state.savedVisitDays || []).length;
-  if (saved) {
-    out.push({
-      icon: 'check', tone: 'green',
-      title: `${saved} dia${saved === 1 ? '' : 's'} salvo${saved === 1 ? '' : 's'} para enviar`,
-      detail: 'Visitas conferidas neste computador', time: 'local'
-    });
-  }
-  if (!out.length) {
-    out.push({ icon: 'check', tone: 'green', title: 'Nada pendente agora', detail: 'A central não inventa avisos.', time: 'agora' });
-  }
-  return out;
-}
-
 /* Coleções preenchidas pelos arquivos de dados */
 const PATIENTS = [];
 const EVENTS = [];

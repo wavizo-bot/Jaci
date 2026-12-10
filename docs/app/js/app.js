@@ -6,6 +6,7 @@
 
 const PREFS_KEY = 'jaci-prototype-prefs-v1';
 const SMALL_BASE_PATIENTS = PATIENTS.slice();
+const SMALL_BASE_EVENTS = typeof EVENTS !== 'undefined' ? EVENTS.slice() : [];
 
 function applyLargeBase(enabled) {
   const meta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META ? LARGE_BASE_META : null;
@@ -53,6 +54,63 @@ function applyLargeBase(enabled) {
     else if (typeof restoreDemoComms === 'function') restoreDemoComms();
   }
 }
+/* O modo "em branco" e o modo fictício não mostram nada vindo do SissOnline.
+   A conferência vale para a abertura, para as buscas automáticas e para o que
+   já está guardado na memória. */
+function jaciModoSissAtivo() {
+  return state.dataMode !== 'empty' && state.dataMode !== 'demo';
+}
+
+/* Tira da memória o que veio do SISS sem apagar o que está guardado. Ao voltar
+   para o modo SISS, jaciCarregarDadosSissGuardados() relê os bancos locais. */
+function jaciLimparDadosSissDaMemoria() {
+  state.agendaSissPreview = false;
+  state.sissDiagCatalog = null;
+  if (typeof SISS_AGENDA_STORED !== 'undefined') SISS_AGENDA_STORED = [];
+  if (typeof SISS_EVENTS_MERGED !== 'undefined') SISS_EVENTS_MERGED = null;
+  if (typeof SISS_ATENDIMENTOS_STORED !== 'undefined') SISS_ATENDIMENTOS_STORED = [];
+  if (typeof consultaEntriesCache !== 'undefined') consultaEntriesCache = { key: '', list: [] };
+  if (typeof agendaNameIndex !== 'undefined') agendaNameIndex.size = -1;
+}
+
+/* Relê agenda, atendimentos e diagnóstico já gravados quando a pessoa volta
+   ao modo SISS, sem precisar fechar e abrir o programa. */
+async function jaciCarregarDadosSissGuardados() {
+  if (!jaciModoSissAtivo()) return;
+  let mudou = false;
+  if (typeof sissStoreLoad === 'function') {
+    try {
+      const stored = await sissStoreLoad();
+      if (jaciModoSissAtivo() && stored.length) {
+        state.agendaSissPreview = true;
+        mudou = true;
+      }
+    } catch (error) { /* segue sem a agenda guardada */ }
+  }
+  if (!jaciModoSissAtivo()) return;
+  if (typeof sissAtendimentosLoad === 'function') {
+    try {
+      const atendimentos = await sissAtendimentosLoad();
+      if (jaciModoSissAtivo() && atendimentos.length) mudou = true;
+    } catch (error) { /* segue sem os atendimentos guardados */ }
+  }
+  if (!jaciModoSissAtivo()) return;
+  if (typeof sissDiagCatalogCarregar === 'function') {
+    try {
+      const catalogo = await sissDiagCatalogCarregar();
+      if (jaciModoSissAtivo() && catalogo && catalogo.rows && catalogo.rows.length) {
+        state.sissDiagCatalog = catalogo;
+        if (typeof sissAplicarCatalogoDiagnosticos === 'function') sissAplicarCatalogoDiagnosticos(catalogo);
+        mudou = true;
+      }
+    } catch (error) { /* segue sem o catálogo guardado */ }
+  }
+  if (!jaciModoSissAtivo()) return;
+  if (typeof consultaEntriesCache !== 'undefined') consultaEntriesCache.key = '';
+  if (mudou && typeof syncReportsToRealBase === 'function') syncReportsToRealBase();
+  if (mudou && typeof render === 'function') render(true);
+}
+
 function jaciSetDataMode(mode, options = {}) {
   const clean = mode === 'empty' || mode === 'demo' ? mode : 'siss';
   state.dataMode = clean;
@@ -60,9 +118,32 @@ function jaciSetDataMode(mode, options = {}) {
     if (typeof sissAbortarDownload === 'function') sissAbortarDownload();
   }
   if (clean === 'siss') {
+    /* Ao voltar do modo em branco, as listas e os relatórios voltam ao
+       formato do produto antes de receberem os números da base real. */
+    if (typeof REPORTS !== 'undefined' && !REPORTS.length && typeof restoreDemoReports === 'function') restoreDemoReports();
+    if (typeof GROUPS !== 'undefined' && !GROUPS.length && typeof restoreDemoGroups === 'function') restoreDemoGroups();
+    if (typeof CAMPAIGNS !== 'undefined' && !CAMPAIGNS.length && typeof restoreDemoCampaigns === 'function') restoreDemoCampaigns();
     applyLargeBase(true);
+    /* Sem base baixada, o modo SISS não empresta os cadastros fictícios. */
+    if (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && !(Number(LARGE_BASE_META.total) > 0)) {
+      PATIENTS.length = 0;
+      patientIndexLength = -1;
+      state.patientId = '';
+    }
+    /* A agenda de demonstração não pode aparecer no modo SISS: aqui valem a
+       agenda baixada e a agenda própria da equipe. */
+    EVENTS.length = 0;
+    if (typeof SISS_AGENDA_STORED !== 'undefined') SISS_AGENDA_STORED = [];
+    if (typeof SISS_EVENTS_MERGED !== 'undefined') SISS_EVENTS_MERGED = null;
   } else {
     applyLargeBase(false);
+    jaciLimparDadosSissDaMemoria();
+    if (clean === 'demo') {
+      if (typeof restoreDemoGroups === 'function') restoreDemoGroups();
+      if (typeof restoreDemoCampaigns === 'function') restoreDemoCampaigns();
+      EVENTS.length = 0;
+      SMALL_BASE_EVENTS.forEach(event => EVENTS.push(event));
+    }
     if (clean === 'empty') {
       PATIENTS.length = 0;
       patientIndexLength = -1;
@@ -72,6 +153,8 @@ function jaciSetDataMode(mode, options = {}) {
       if (typeof EVENTS !== 'undefined') EVENTS.length = 0;
       if (typeof GROUPS !== 'undefined') GROUPS.length = 0;
       if (typeof CAMPAIGNS !== 'undefined') CAMPAIGNS.length = 0;
+      if (typeof RULES !== 'undefined') RULES.length = 0;
+      if (typeof THREADS !== 'undefined') THREADS.length = 0;
       if (typeof REPORTS !== 'undefined') REPORTS.length = 0;
     }
   }
@@ -83,8 +166,43 @@ function jaciSetDataMode(mode, options = {}) {
       siss: 'Dados do SISS ativos neste computador'
     };
     render(true);
+    if (clean === 'siss') jaciCarregarDadosSissGuardados();
     toast(`${labels[clean]}.`);
   }
+}
+
+/* Reinício completo deste computador: preferências, acessos salvos do SISS,
+   base baixada, agenda, atendimentos e caches. Nada é apagado do SissOnline. */
+async function jaciResetLocalData() {
+  const botao = document.querySelector('[data-action="reset-confirm"]');
+  if (botao) { botao.disabled = true; botao.textContent = 'Apagando…'; }
+  try { localStorage.clear(); } catch (error) { /* segue */ }
+  try { sessionStorage.clear(); } catch (error) { /* segue */ }
+  const bancos = new Set(['jaci-base-local', 'jaci-siss-agenda']);
+  try {
+    if (indexedDB.databases) {
+      const lista = await indexedDB.databases();
+      lista.forEach(item => { if (item && item.name) bancos.add(item.name); });
+    }
+  } catch (error) { /* usa só os nomes conhecidos */ }
+  await Promise.all([...bancos].map(nome => new Promise(resolve => {
+    let concluido = false;
+    const terminar = () => { if (!concluido) { concluido = true; resolve(); } };
+    try {
+      const pedido = indexedDB.deleteDatabase(nome);
+      pedido.onsuccess = terminar;
+      pedido.onerror = terminar;
+      pedido.onblocked = terminar;
+      setTimeout(terminar, 3000);
+    } catch (error) { terminar(); }
+  })));
+  try {
+    if (window.caches) {
+      const chaves = await caches.keys();
+      await Promise.all(chaves.map(chave => caches.delete(chave)));
+    }
+  } catch (error) { /* sem cache de aplicativo */ }
+  location.reload();
 }
 function requestLargeBase(enabled) {
   const target = Boolean(enabled);
@@ -517,25 +635,12 @@ function syncUserChip() {
     avatar.className = avatar.className.replace(/avatar-(green|clay|blue|amber|purple|sage|gray)/, `avatar-${me.tone || 'gray'}`);
   }
 }
-function syncNotificationDot() {
-  const dot = document.querySelector('.notif-dot');
-  if (!dot) return;
-  const list = typeof notificationsList === 'function' ? notificationsList() : [];
-  const real = list.filter(item => item.time !== 'agora');
-  if (real.length) {
-    dot.hidden = false;
-    dot.textContent = String(real.length);
-  } else {
-    dot.hidden = true;
-  }
-}
 function render(preserveScroll = false) {
   const content = document.getElementById('content');
   if (!content) return;
   const scroll = window.scrollY;
   content.innerHTML = pageRenderer()();
   syncUserChip();
-  syncNotificationDot();
   if (typeof renderBrandMoon === 'function') renderBrandMoon();
   document.title = `Jaci — ${PAGE_META[state.page]?.title || 'Cuidado'}`;
   document.querySelectorAll('.nav-item[data-nav]').forEach(button => {
@@ -942,14 +1047,6 @@ function dispatchAction(action, element) {
     case 'workspace': openWorkspace(); break;
     case 'open-help': openHelp(); break;
     case 'search-help': break;
-    case 'notifications': openNotifications(); break;
-    case 'mark-read': {
-      const dot = document.querySelector('.notif-dot');
-      if (dot) dot.hidden = true;
-      closeDrawer();
-      toast('Notificações marcadas como lidas.');
-      break;
-    }
     case 'user-menu': openUserMenu(); break;
     case 'close-modal': closeModal(); break;
     case 'close-drawer': closeDrawer(); break;
@@ -2193,8 +2290,7 @@ function dispatchAction(action, element) {
     case 'export-log': exportLog(); break;
     case 'reset-demo': openResetConfirm(); break;
     case 'reset-confirm': {
-      try { localStorage.removeItem(PREFS_KEY); } catch (error) { /* opcional */ }
-      location.reload();
+      jaciResetLocalData();
       break;
     }
     case 'export-management': exportManagement(); break;
@@ -4258,7 +4354,7 @@ async function init() {
   applyLargeBase(state.largeBase);
   if (typeof applyGroupPrefs === 'function') applyGroupPrefs();
   if (typeof applyCarePrefs === 'function') applyCarePrefs();
-  if (!baseParam && (state.dataMode === 'empty' || state.dataMode === 'demo')) {
+  if (state.dataMode === 'empty' || state.dataMode === 'demo') {
     jaciSetDataMode(state.dataMode, { silent: true });
   }
   if (typeof loadTerritory === 'function') {
@@ -4267,8 +4363,13 @@ async function init() {
     if (typeof syncTeamWithTerritory === 'function') syncTeamWithTerritory();
   }
   applyPrefs();
+  /* Em branco ou fictício, nada do SISS entra na tela: nem a agenda guardada,
+     nem os atendimentos, nem a conferência diária. No modo SISS, a agenda de
+     demonstração também sai de cena: valem a agenda baixada e a própria. */
+  const sissVisivel = jaciModoSissAtivo();
+  if (sissVisivel) EVENTS.length = 0;
   jaciSplashPhase('Abrindo a agenda do SISS…', 42);
-  if (typeof sissStoreLoad === 'function') {
+  if (sissVisivel && typeof sissStoreLoad === 'function') {
     const stored = await sissStoreLoad();
     if (stored.length) {
       state.agendaSissPreview = true;
@@ -4281,7 +4382,7 @@ async function init() {
   /* Atendimentos reais (AT0019, PC0004, AT0056): confirmam consultas da
      agenda e trazem a demanda espontânea, que a agenda não registra. */
   jaciSplashPhase('Lendo os atendimentos do SISS…', 58);
-  if (typeof sissAtendimentosLoad === 'function') {
+  if (sissVisivel && typeof sissAtendimentosLoad === 'function') {
     try {
       const atendimentos = await sissAtendimentosLoad();
       if (atendimentos.length) {
@@ -4290,7 +4391,7 @@ async function init() {
       }
     } catch (error) { /* sem atendimentos guardados: segue */ }
   }
-  if (typeof sissDiagCatalogCarregar === 'function') {
+  if (sissVisivel && typeof sissDiagCatalogCarregar === 'function') {
     try {
       const catalogo = await sissDiagCatalogCarregar();
       if (catalogo && catalogo.rows && catalogo.rows.length) {
@@ -4307,7 +4408,7 @@ async function init() {
      consulta agendada/realizada agora e sinaliza quem entrou ou parou.
      Roda uma vez por dia e reaproveita o resultado salvo. */
   jaciSplashPhase('Conferindo a equipe…', 80);
-  if (typeof sissDailyCheck === 'function') {
+  if (sissVisivel && typeof sissDailyCheck === 'function') {
     try { state.sissDailyCheck = sissDailyCheck(false); } catch (error) { /* não bloqueia a abertura */ }
   }
   jaciSplashPhase('Preparando a tela…', 90);
@@ -4329,7 +4430,7 @@ async function init() {
   /* "Manter atualizado": na primeira abertura do dia, usa o acesso salvo
      para buscar a agenda antes da verificação. Falhas não atrapalham a
      abertura; a busca manual continua disponível. */
-  if (!needsBase && state.onboarded && !params.get('onboarding') &&
+  if (!needsBase && state.onboarded && jaciModoSissAtivo() && !params.get('onboarding') &&
       typeof sissPlanoInicial === 'function' && typeof sissNativeAvailable === 'function' && sissNativeAvailable()) {
     setTimeout(() => {
       sissPlanoInicial().then(result => {

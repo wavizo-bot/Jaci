@@ -454,8 +454,12 @@ async function onboardingStartCadastros(acesso, unit) {
   ONBOARDING.cadastrosUnit = unit;
   ONBOARDING.cadastrosState = 'running';
   ONBOARDING.cadastrosNote = 'Baixando os cadastros do SissOnline…';
-  const boxInicio = document.querySelector('[data-onboarding-progress-box]');
-  if (boxInicio) boxInicio.innerHTML = onboardingProgressHtml();
+  if (ONBOARDING.step === 'welcome') {
+    renderOnboarding();
+  } else {
+    const boxInicio = document.querySelector('[data-onboarding-progress-box]');
+    if (boxInicio) boxInicio.innerHTML = onboardingProgressHtml();
+  }
   const aviso = texto => {
     ONBOARDING.cadastrosNote = texto;
     const label = document.querySelector('[data-onboarding-cadastros]');
@@ -502,9 +506,9 @@ async function onboardingStartCadastros(acesso, unit) {
   if (label) label.textContent = ONBOARDING.cadastrosNote;
   const box = document.querySelector('[data-onboarding-progress-box]');
   if (box) box.innerHTML = onboardingProgressHtml();
-  /* Se a pessoa já chegou nas boas-vindas, habilita “Usar as informações
-     do SISS” assim que a base termina de gravar. */
-  if (ONBOARDING.cadastrosState === 'done' && ONBOARDING.step === 'welcome') renderOnboarding();
+  /* Se a pessoa já chegou nas boas-vindas, atualiza a opção "Usar as
+     informações do SISS" tanto quando a base termina quanto quando falha. */
+  if (ONBOARDING.step === 'welcome') renderOnboarding();
 }
 
 /* Usado pelo botão "Buscar nomes no SISS" (Configurações/etapas antigas). */
@@ -882,13 +886,24 @@ function onboardingIdentityHtml() {
 
 function onboardingWelcomeHtml() {
   const base = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META ? Number(LARGE_BASE_META.total) || 0 : 0;
-  const sissReady = ONBOARDING.sissOk && base > 0;
+  /* Basta o login ter terminado: a agenda já está pronta. Os cadastros podem
+     continuar baixando (ou ser tentados de novo depois) sem prender a pessoa. */
+  const sissReady = Boolean(ONBOARDING.sissOk || base > 0);
+  const sissDetail = !sissReady
+    ? 'Disponível quando o login do SISS termina.'
+    : base > 0
+      ? `${Number(base).toLocaleString('pt-BR')} pessoas baixadas nesta abertura, mais a agenda de ±30 dias.`
+      : ONBOARDING.cadastrosState === 'running'
+        ? 'Agenda do SISS pronta. Os cadastros continuam baixando e entram sozinhos quando chegarem.'
+        : ONBOARDING.cadastrosState === 'error'
+          ? 'Agenda do SISS pronta. Os cadastros não vieram agora; você pode tentar de novo em Cadastros.'
+          : 'Agenda do SISS pronta. Os cadastros entram assim que forem baixados.';
   return `<div class="onboarding-block">
     <div class="onboarding-block-head"><h3>Como você quer começar?</h3><span>Pode mudar depois em Configurações</span></div>
     <div class="onboarding-data-options">
       <button class="onboarding-data-option" data-action="onboarding-data-mode" data-mode="empty" type="button">
         <span class="onboarding-data-icon">${icon('folder')}</span>
-        <span><strong>Começar em branco</strong><span>Sem agenda, sem cadastros e sem dados fictícios. Interrompe o download do SISS e apaga o que já veio.</span></span>
+        <span><strong>Começar em branco</strong><span>Sem agenda, sem cadastros e sem dados fictícios. Interrompe o download do SISS e esconde o que veio dele; o que já está guardado não é apagado.</span></span>
       </button>
       <button class="onboarding-data-option" data-action="onboarding-data-mode" data-mode="demo" type="button">
         <span class="onboarding-data-icon">${icon('sparkles')}</span>
@@ -896,9 +911,7 @@ function onboardingWelcomeHtml() {
       </button>
       <button class="onboarding-data-option" data-action="onboarding-data-mode" data-mode="siss" type="button" ${sissReady ? '' : 'disabled'}>
         <span class="onboarding-data-icon">${icon('database')}</span>
-        <span><strong>Usar as informações do SISS</strong><span>${sissReady
-          ? `${Number(base).toLocaleString('pt-BR')} pessoas baixadas nesta abertura, mais a agenda de ±30 dias.`
-          : 'Disponível quando o login do SISS termina e os cadastros chegam.'}</span></span>
+        <span><strong>Usar as informações do SISS</strong><span>${esc(sissDetail)}</span></span>
       </button>
     </div>
     <div class="field-hint" style="margin-top:.7rem">${icon('info')}O Jaci não usa servidor próprio. Tudo o que entra fica neste computador.</div>
@@ -1156,8 +1169,9 @@ function onboardingApplyIdentity(visitor) {
 /* Escolha final dos dados. Fecha a abertura e aplica o modo. */
 function onboardingFinishDataMode(mode) {
   const clean = mode === 'empty' || mode === 'demo' ? mode : 'siss';
-  if (clean === 'siss' && !(typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && LARGE_BASE_META.total > 0)) {
-    toast('Os dados do SISS ainda não chegaram. Escolha outra opção ou tente de novo em Cadastros.', 'error');
+  const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
+  if (clean === 'siss' && !ONBOARDING.sissOk && !basePronta) {
+    toast('Entre no SissOnline ou baixe os cadastros antes de usar as informações do SISS.', 'error');
     return;
   }
   state.onboarded = true;
@@ -1166,12 +1180,15 @@ function onboardingFinishDataMode(mode) {
   closeModal();
   if (typeof syncUserChip === 'function') syncUserChip();
   render(true);
+  if (clean === 'siss') jaciCarregarDadosSissGuardados();
   const firstName = String((state.identity && state.identity.name) || '').split(/\s+/)[0];
   const message = clean === 'empty'
     ? 'Jaci começou em branco. Você pode importar ou baixar os dados quando quiser.'
     : clean === 'demo'
       ? 'Dados fictícios ativos. Use Configurações para voltar ao SISS ou começar em branco.'
-      : `Tudo pronto${firstName ? `, ${firstName}` : ''}. A agenda e os cadastros do SISS já estão neste computador.`;
+      : basePronta
+        ? `Tudo pronto${firstName ? `, ${firstName}` : ''}. A agenda e os cadastros do SISS já estão neste computador.`
+        : `Tudo pronto${firstName ? `, ${firstName}` : ''}. A agenda do SISS está neste computador; os cadastros podem ser baixados em Cadastros.`;
   toast(message);
 }
 

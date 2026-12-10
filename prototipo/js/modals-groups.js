@@ -210,7 +210,13 @@ function groupMemberPatientArea(patient) {
   const direct = String(patient.territoryArea || '').trim();
   if (direct) return direct;
   const team = String(patient.team || '').trim();
-  return team && typeof isTerritoryArea === 'function' && isTerritoryArea(team) ? team : '';
+  if (!team) return '';
+  const knownArea = typeof isTerritoryArea === 'function' && isTerritoryArea(team);
+  if (knownArea) return team;
+  /* Sem território importado (por exemplo, depois de limpar os dados ou numa
+     base de demonstração), a equipe do cadastro é a divisão disponível. */
+  if (typeof TERRITORY === 'undefined' || !TERRITORY.length) return team;
+  return '';
 }
 function groupMemberAreas() {
   const set = new Set();

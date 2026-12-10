@@ -260,6 +260,10 @@ function openSissDownloads() {
    SissOnline com as regras de período já salvas. Cada parte avisa o que
    conseguiu; se uma falhar, a outra continua. */
 async function sissAtualizarTodosAgora() {
+  if (typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
+    toast('O Jaci está sem os dados do SISS. Ative "Usar os dados do SISS" antes de atualizar.', 'error');
+    return;
+  }
   if (state.sissRefreshAllBusy || state.sissPlanoBusy) {
     toast('Já existe uma atualização do SissOnline em andamento.', 'error');
     return;
@@ -325,6 +329,9 @@ async function sissPlanoBaixarAgenda(acesso, from, to, aviso) {
 async function sissPlanoInicial({ force = false } = {}) {
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
     return { ok: false, reason: 'sem-ponte' };
+  }
+  if (!force && typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
+    return { ok: false, reason: 'modo-sem-siss' };
   }
   const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
   if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) {

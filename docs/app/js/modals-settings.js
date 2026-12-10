@@ -329,12 +329,12 @@ function openArchiveConfirm(patientId) {
 }
 function openResetConfirm() {
   showModal({
-    title: 'Limpar dados do protótipo',
-    subtitle: 'Esta ação reinicia a demonstração.',
+    title: 'Limpar todos os dados do Jaci',
+    subtitle: 'Esta ação reinicia o Jaci do zero neste computador.',
     size: 'modal-sm',
-    body: `<div class="note"><span class="strong">Nenhum arquivo real será apagado.</span> O protótipo volta aos dados de exemplo e às preferências iniciais.</div>
-      <p class="small muted" style="margin-top:.7rem">Use esta opção para testar os fluxos desde o começo.</p>`,
+    body: `<div class="note"><span class="strong">Será apagado deste computador:</span> preferências, nome e equipe, visitas, grupos, base de cadastros, agenda, atendimentos, relatórios e os acessos salvos do SissOnline (cartão, senha e desafio).</div>
+      <p class="small muted" style="margin-top:.7rem">Nada é apagado do SissOnline. A próxima abertura começa como uma instalação nova, com os termos e a escolha dos dados.</p>`,
     foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
-      <button class="btn btn-danger" data-action="reset-confirm" type="button">${icon('refresh')}Reiniciar protótipo</button>`
+      <button class="btn btn-danger" data-action="reset-confirm" type="button">${icon('trash')}Apagar tudo</button>`
   });
 }

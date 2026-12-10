@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.1.1 (alfa) — 09/12/2026**
+**Versão 0.1.1.4 (alfa) — 10/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -28,10 +28,10 @@ Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. 
 
 ## Instalar (alfa)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.1.1_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.1.4_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.1.1_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.1.4_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

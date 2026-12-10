@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.1 (alfa) — 09/12/2026
+Versão 0.1.1.4 (alfa) — 10/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.1)
+2. ESTADO ATUAL (0.1.1.4)
 ======================================================================
 
 Pronto e validado:
@@ -71,6 +71,23 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.1.4):
+
+- "Começar em branco" deixou de recarregar o SISS sozinho. A agenda, os
+  atendimentos, o catálogo e os caches do SISS saem da memória, e a próxima
+  abertura continua vazia até a equipe escolher usar o SISS de novo.
+- "Limpar protótipo" virou reinício completo deste computador: apaga
+  preferências, nome e equipe, visitas, grupos, base de cadastros, agenda,
+  atendimentos, catálogo e os acessos salvos do SissOnline (cartão, senha e
+  desafio), além de caches e IndexedDB. Nada é apagado do SissOnline.
+- No onboarding, "Usar as informações do SISS" fica disponível assim que o
+  login termina, mesmo que os cadastros ainda estejam baixando ou tenham
+  falhado; a agenda já pode ser usada e os cadastros entram depois.
+- O seletor de participantes dos grupos voltou a alternar Unidade → áreas,
+  usando o território quando existe e a equipe do cadastro como fallback.
+- O sino de notificações saiu da barra superior; os avisos continuam nas
+  telas onde têm uso real.
 
 Limitações conhecidas nesta versão:
 
@@ -127,7 +144,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.1_x64.msix  pacote vigente.
+  - Jaci_0.1.1.4_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -172,8 +189,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.1 (alfa), primeiro envio à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.1_x64.msix.
+- Versão atual: 0.1.1.4 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.4_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -199,6 +216,10 @@ Histórico resumido:
 - 0.1.1.1: o resumo "Consultas reais de hoje" no Hoje passou a respeitar
   os profissionais escolhidos na Agenda do SISS e na Minha agenda; o bloco
   técnico de OAuth/Google Drive saiu da tela de Configurações.
+- 0.1.1.2 a 0.1.1.4 (10/12/2026): modo em branco sem recarga automática do
+  SISS, limpeza completa de credenciais e bancos locais, onboarding liberado
+  ao fim do login, seletor de grupos por unidade/área e remoção do sino de
+  notificações. A versão 0.1.1.4 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -259,6 +280,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   preparação do envio ao Partner Center.
 - 09/12/2026: 0.1.1.1, resumo do Hoje restrito aos profissionais da
   agenda e remoção do bloco técnico de OAuth da tela de Configurações.
+- 10/12/2026: 0.1.1.4, correção do modo em branco, limpeza completa,
+  onboarding sem bloqueio, filtro de grupos e remoção do sino.
 
 ======================================================================
 9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
@@ -295,15 +318,15 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.1 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.4 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
 4. Continuar a validação com a equipe real e registrar cada correção aqui.
 
-Publicado em 09/12/2026:
+Publicado em 10/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.1).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.4).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
