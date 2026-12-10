@@ -487,21 +487,37 @@ namespace AcompanhamentoConsultas
                 "if(lin){return;}" +
                 "var c=tr.querySelector('td');" +
                 "var t=((c?c.innerText:tr.innerText)||'').trim().toUpperCase();" +
-                "if(t===CODIGO){lin=tr;}});" +
+                "if(t===CODIGO||t.indexOf(CODIGO)===0){lin=tr;}});" +
                 "if(lin){return lin;}" +
                 "[].slice.call(document.querySelectorAll('tr')).forEach(function(tr){" +
                 "if(lin){return;}" +
                 "if(((tr.innerText||'').toUpperCase()).indexOf(CODIGO)>=0){lin=tr;}});" +
                 "return lin;}" +
                 "var filtro=null;" +
-                "for(var w=0;w<25&&!filtro;w++){filtro=document.querySelector('#gridRelatorios_filter input');if(!filtro){await dorme(400);}}" +
-                "if(filtro){" +
-                "try{if(window.jQuery){jQuery(filtro).val(CODIGO).trigger('keyup').trigger('input');}" +
-                "else{filtro.value=CODIGO;filtro.dispatchEvent(new Event('input',{bubbles:true}));" +
-                "filtro.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'9',keyCode:57,which:57}));}}catch(e){}" +
+                "for(var w=0;w<60&&!filtro;w++){filtro=document.querySelector('#gridRelatorios_filter input');if(!filtro){await dorme(400);}}" +
+                "async function filtrar(txt){" +
+                "var f=document.querySelector('#gridRelatorios_filter input');" +
+                "if(f){" +
+                "try{if(window.jQuery){jQuery(f).val(txt).trigger('keyup').trigger('input').trigger('change');}" +
+                "else{f.value=txt;f.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "f.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'9',keyCode:57,which:57}));}}catch(e){}" +
                 "}" +
+                "try{if(window.jQuery&&jQuery.fn&&jQuery.fn.dataTable&&jQuery('#gridRelatorios').length){" +
+                "jQuery('#gridRelatorios').DataTable().search(txt).draw();}}catch(e){}" +
+                "return !!f;}" +
+                "await filtrar(CODIGO);" +
                 "var lin=null;" +
-                "for(var t=0;t<30&&!lin;t++){await dorme(300);lin=acha();}" +
+                "for(var t=0;t<40&&!lin;t++){await dorme(300);lin=acha();}" +
+                /* A grade pode demorar a montar depois do login. Se o filtro
+                   não achou, limpa o filtro, mostra todas as linhas e procura
+                   de novo antes de desistir. */
+                "if(!lin){" +
+                "await filtrar('');" +
+                "try{if(window.jQuery&&jQuery.fn&&jQuery.fn.dataTable&&jQuery('#gridRelatorios').length){" +
+                "jQuery('#gridRelatorios').DataTable().page.len(-1).draw();}}catch(e){}" +
+                "for(var t2=0;t2<40&&!lin;t2++){await dorme(300);lin=acha();}" +
+                "if(!lin){await filtrar(CODIGO);for(var t3=0;t3<40&&!lin;t3++){await dorme(300);lin=acha();}}" +
+                "}" +
                 "if(!lin){return 'FALHA;relatório '+CODIGO+' não apareceu na lista';}" +
                 "window.__sissOpen='';" +
                 "var abre=window.open;" +
@@ -586,12 +602,18 @@ namespace AcompanhamentoConsultas
                    das datas. Depois do postback das datas o servidor devolve
                    os campos vazios; por isso ela não pode ficar para o fim. */
                 "var b03='rptViewer_ctl04_ctl03';var t03=$id(b03+'_txtValue');var s03=$id(b03+'_ddValue');" +
-                "if(UE&&s03&&/estabelec|unidade/i.test(rotulo(s03))){" +
+                "if(s03&&/estabelec|unidade/i.test(rotulo(s03))){" +
                 "var achou03=-1;" +
                 "for(var s3i=0;s3i<s03.options.length;s3i++){" +
                 "var ot3=String((s03.options[s3i].text||s03.options[s3i].value||'')+'').normalize('NFD')" +
                 ".replace(/[\\u0300-\\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');" +
                 "if(UEN&&ot3.indexOf(UEN)>=0){achou03=s3i;break;}}" +
+                /* Conta de apoio pode ter uma única unidade disponível e o
+                   Perfil guardar outro nome. Nesse caso a escolha é óbvia. */
+                "if(achou03<0){" +
+                "var validas03=[];for(var v3=0;v3<s03.options.length;v3++){" +
+                "if(String(s03.options[v3].value||'').trim()){validas03.push(v3);}}" +
+                "if(validas03.length===1){achou03=validas03[0];}}" +
                 "if(achou03>=0&&achou03!==s03.selectedIndex){" +
                 "s03.selectedIndex=achou03;" +
                 "if(!(await postComum(function(){__doPostBack(s03.name,'');}))){" +
@@ -623,15 +645,22 @@ namespace AcompanhamentoConsultas
                 "drop=$id(base+'_divDropDown');" +
                 "try{c3=$get(base).control;}catch(e){c3=null;}" +
                 "if(n&&c3&&drop){" +
-                "var all=$id(base+'_divDropDown_ctl00');" +
                 "var chks=[].slice.call(drop.querySelectorAll('input[type=checkbox]'));" +
-                "if(all){chks.forEach(function(c){c.checked=true;});all.checked=true;" +
-                "try{c3.OnSelectAllClick(all);}catch(e){}}" +
-                "else if(chks.length){chks.forEach(function(c){c.checked=true;});" +
-                "try{c3.OnValidValueClick(chks[0],null);}catch(e){}}" +
+                "var escolhida=null;" +
+                "for(var q=0;q<chks.length;q++){" +
+                "var cq=chks[q];" +
+                "var rotq=String((cq.parentElement&&cq.parentElement.innerText)||cq.value||'').replace(/\\s+/g,' ').trim();" +
+                "var vq=(String(cq.value||'')+' '+rotq).normalize('NFD')" +
+                ".replace(/[\\u0300-\\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');" +
+                "if(UEN&&vq.indexOf(UEN)>=0){escolhida=cq;break;}}" +
+                "if(!escolhida&&chks.length===1){escolhida=chks[0];}" +
+                "if(escolhida){" +
+                "escolhida.checked=true;" +
+                "try{c3.OnValidValueClick(escolhida,null);}catch(e){}" +
                 "try{c3.UpdateTextBoxWithDisplayValue();}catch(e){}" +
                 "if(!(await postComum(function(){c3.TriggerPostBackScript();}))){" +
                 "vazias.push(ctl+':postback');}" +
+                "}else{vazias.push(ctl+':sem-correspondencia');}" +
                 "}else{vazias.push(ctl);}" +
                 "}else if(sel&&/estabelec|unidade/i.test(rotulo(sel))){" +
                 "/* AT0016 abre o estabelecimento como lista: escolher a opção\n" +
@@ -681,7 +710,7 @@ namespace AcompanhamentoConsultas
                    relatórios o campo já vem escolhido (lista simples) e nada
                    é alterado. */
                 "var b3='rptViewer_ctl04_ctl03';var t3=$id(b3+'_txtValue');var s3=$id(b3+'_ddValue');" +
-                "if(UE&&t3&&!s3&&!/data/i.test(rotulo(t3))&&!String(t3.value||'').trim()){" +
+                "if(t3&&!s3&&!/data/i.test(rotulo(t3))&&!String(t3.value||'').trim()){" +
                 "if(!t3.readOnly){" +
                 "t3.value=(CODIGO==='PC0005'&&UEN?UEN:UE);" +
                 "try{t3.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}" +

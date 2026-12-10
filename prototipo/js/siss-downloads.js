@@ -205,6 +205,7 @@ function sissReportRow(item) {
     <div class="siss-download-meta">${registros ? `<span class="small">${registros}</span>` : '<span class="small muted">—</span>'}</div>
     <div class="siss-download-when"><span class="small">${quando ? esc(quando) : '—'}</span></div>
     <div class="siss-download-state">${estado}</div>
+    <button class="icon-btn icon-btn-sm siss-download-again" data-action="siss-report-download" data-code="${esc(item.code)}" type="button" title="Baixar este relatório de novo" aria-label="Baixar ${esc(item.nome)} de novo">${icon('refresh')}</button>
   </div>`;
 }
 
@@ -254,6 +255,103 @@ function openSissDownloads() {
     foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Fechar</button>
       <button class="btn btn-primary" data-action="siss-refresh-all" type="button">${icon('refresh')}Atualizar todos agora</button>`
   });
+}
+
+/* ============================================================
+   Baixar um relatório só
+   ============================================================
+   A lista mostra uma seta de giro em cada linha. Ela relê apenas aquele
+   relatório, no período que ele já tinha, sem mexer nos outros. É o mesmo
+   caminho automático; a diferença é o pedido ser de um só. */
+function sissReportIso(value, fallback) {
+  const texto = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  const br = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return fallback;
+}
+
+function sissReportPeriodoParaBaixar(item) {
+  const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  const desloca = typeof sissDiscoveryAddDays === 'function'
+    ? sissDiscoveryAddDays
+    : (iso, dias) => {
+      const data = new Date(`${iso}T12:00:00`);
+      data.setDate(data.getDate() + Number(dias || 0));
+      return data.toISOString().slice(0, 10);
+    };
+  const registro = (sissReportRegistry()[item.code] || {});
+  const padraoDe = item.futuro === false ? -92 : -62;
+  const padraoAte = item.futuro === true ? 31 : 0;
+  let from = sissReportIso(registro.from, desloca(hoje, padraoDe));
+  let to = sissReportIso(registro.to, desloca(hoje, padraoAte));
+  if (from > to) [from, to] = [to, from];
+  return { from, to };
+}
+
+async function sissBaixarUmRelatorio(code) {
+  const item = SISS_REPORT_CATALOG.find(relatorio => relatorio.code === String(code || '').toUpperCase());
+  if (!item) return;
+  if (typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
+    toast('O Jaci está sem os dados do SISS. Ative "Usar os dados do SISS" antes de baixar.', 'error');
+    return;
+  }
+  if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
+    toast('O download do SISS só funciona no Jaci instalado.', 'error');
+    return;
+  }
+  const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
+  if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) {
+    toast('O acesso do SissOnline ainda não está salvo. Abra Configurações → Integrações.', 'error');
+    return;
+  }
+  if (sissLeituraEmAndamento()) {
+    toast('Já existe uma leitura do SISS em andamento. Espere ela terminar e tente de novo.', 'error');
+    return;
+  }
+  const jobId = `siss-um-${item.code}`;
+  const aviso = mensagem => {
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
+  };
+  if (typeof jaciJobStart === 'function') jaciJobStart(jobId, `Baixando ${item.code}`);
+  if (typeof closeModal === 'function' && document.querySelector('.modal-backdrop')) closeModal();
+  const { from, to } = sissReportPeriodoParaBaixar(item);
+  try {
+    if (Object.keys(SISS_CADASTRO_CODES).some(chave => SISS_CADASTRO_CODES[chave] === item.code)) {
+      /* Os quatro cadastros vêm do mesmo pacote do Power BI: o host baixa
+         todos de uma vez e o Jaci guarda cada um com o seu nome. */
+      await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
+    } else if (item.code === 'AG0005') {
+      await sissPlanoBaixarAgenda(acesso, from, to, aviso);
+    } else if (item.code === 'PC0005' || item.code === 'PC0004') {
+      if (typeof dimPecRunNow !== 'function') throw new Error('O dimensionamento não está disponível nesta versão.');
+      if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao dimensionamento.', true);
+      await dimPecRunNow(item.code === 'PC0004' ? '4' : '5');
+      return;
+    } else if (item.code === 'PROCEDIMENTOS') {
+      if (typeof dimPbiRunFromSissNow !== 'function') throw new Error('O Power BI não está disponível nesta versão.');
+      if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao Power BI.', true);
+      await dimPbiRunFromSissNow();
+      return;
+    } else if (item.code === 'TEMPO-AMB' || item.code === 'ADMISSOES') {
+      if (typeof dimPbiExtrasRunNow !== 'function') throw new Error('O Power BI não está disponível nesta versão.');
+      if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao Power BI.', true);
+      await dimPbiExtrasRunNow();
+      return;
+    } else {
+      await sissBaixarAtendimentos({ from, to, codigos: item.code, onStep: aviso });
+    }
+    if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, `${item.nome} atualizado.`, true);
+    toast(`${item.nome} atualizado.`);
+    if (typeof openSissDownloads === 'function') openSissDownloads();
+    if (typeof render === 'function') render(true);
+  } catch (error) {
+    const mensagem = String(error && error.message || error);
+    sissReportRemember(item.code, { erro: mensagem.slice(0, 140) });
+    if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, mensagem, false);
+    toast(`${item.nome}: ${mensagem}`, 'error');
+    if (typeof openSissDownloads === 'function') openSissDownloads();
+  }
 }
 
 /* Atualização completa: relê os atendimentos, a agenda e os cadastros do

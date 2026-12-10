@@ -344,6 +344,9 @@ function openVisitSync(channel = 'siss') {
   const done = selected.filter(visit => visitOutcome(visit) === 'realizada').length;
   const missed = selected.filter(visit => visitOutcome(visit) === 'nao').length;
   const pending = selected.length - done - missed;
+  /* A conferência seleciona PESSOAS; o site recebe IMÓVEIS. Mostrar os dois
+     números separados evita a impressão de que o Jaci perdeu endereços. */
+  const addressCount = new Set(selected.map(visit => visitAddressKey(visit))).size;
   const siss = state.integrations.siss;
   const arbo = state.integrations.arboviroses;
   const cfg = state.integrations.sissauto || {};
@@ -360,11 +363,12 @@ function openVisitSync(channel = 'siss') {
       : 'O Jaci abre o SissOnline numa janela própria, preenche as fichas de visita e confirma o dia.',
     size: 'modal-lg visit-send-modal',
     body: `<div class="import-summary">
-      <div class="summary-tile"><strong>${selected.length}</strong><span>endereços selecionados</span></div>
+      <div class="summary-tile"><strong>${addressCount}</strong><span>endereço${addressCount === 1 ? '' : 's'}</span></div>
+      <div class="summary-tile"><strong>${selected.length}</strong><span>pessoa${selected.length === 1 ? '' : 's'} na conferência</span></div>
       <div class="summary-tile"><strong>${done}</strong><span>realizadas</span></div>
       <div class="summary-tile clay"><strong>${missed}</strong><span>não realizadas</span></div>
-      <div class="summary-tile amber"><strong>${pending}</strong><span>sem marcação</span></div>
     </div>
+    ${pending ? `<p class="field-hint" style="margin-top:.5rem">${icon('info')}${pending} pessoa${pending === 1 ? '' : 's'} sem marcação não entram no envio até serem marcadas.</p>` : ''}
     <div class="modal-section" style="margin-top:1rem">
       <h3>Conferência do relatório</h3>
       <div class="visit-sync-list">
@@ -382,11 +386,7 @@ function openVisitSync(channel = 'siss') {
     </div>
     <div class="modal-section">
       <h3>Preenchimento no site oficial</h3>
-      <div class="import-summary">
-        <div class="summary-tile"><strong>${totals.casas}</strong><span>imóveis no plano</span></div>
-        <div class="summary-tile"><strong>${totals.pessoas}</strong><span>pessoas</span></div>
-        <div class="summary-tile amber"><strong>${totals.planos}</strong><span>bairro${totals.planos === 1 ? '' : 's'}</span></div>
-      </div>
+      <p class="field-hint">${icon('home')}${totals.casas} imóve${totals.casas === 1 ? 'l' : 'is'} • ${totals.pessoas} pessoa${totals.pessoas === 1 ? '' : 's'} • ${totals.planos} bairro${totals.planos === 1 ? '' : 's'}. Moradores da mesma casa viram um único envio.</p>
       <div class="modal-list" style="margin-top:.6rem">
         <div class="modal-list-item">${icon('external')}<span><strong>1. O Jaci abre a sessão do SissOnline.</strong> É uma janela própria, com os cookies deste computador.</span></div>
         <div class="modal-list-item">${icon('link')}<span><strong>2. Se o site pedir login</strong>, entre com o seu cartão, senha e desafio nessa janela. O Jaci continua sozinho.</span></div>

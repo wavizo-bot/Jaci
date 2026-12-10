@@ -890,10 +890,15 @@ function sissCodigosEtapa(etapa) {
 /* Usa o acesso salvo (ou o informado) para baixar os relatórios de
    atendimento e de agendamento, em etapas, convertendo e guardando cada
    etapa antes de começar a próxima. */
-async function sissBaixarAtendimentos({ user, password, challenge, from, to, onStep } = {}) {
+async function sissBaixarAtendimentos({ user, password, challenge, from, to, codigos, onStep } = {}) {
   const acesso = (user && password && challenge)
     ? { user, password, challenge }
     : (typeof sissAccessLoad === 'function' ? sissAccessLoad() : null);
+  /* Quando a pessoa pede só um relatório pela lista, a leitura não precisa
+     carregar o pacote inteiro de atendimentos e agendamentos. */
+  const apenas = codigos
+    ? String(codigos).split(',').map(item => item.trim().toUpperCase()).filter(Boolean)
+    : [];
   if (!acesso || !acesso.user || !acesso.password || !acesso.challenge) {
     throw new Error('O Jaci ainda não tem o acesso do SissOnline salvo. Entre no SissOnline primeiro.');
   }
@@ -931,7 +936,8 @@ async function sissBaixarAtendimentos({ user, password, challenge, from, to, onS
   for (let indice = 0; indice < etapas.length; indice += 1) {
     const etapa = etapas[indice];
     const etapaInicio = Date.now();
-    const esperados = String(sissCodigosEtapa(etapa) || '').split(',').filter(Boolean);
+    const listaCodigos = apenas.length ? apenas.join(',') : sissCodigosEtapa(etapa);
+    const esperados = String(listaCodigos || '').split(',').filter(Boolean);
     const rotulo = etapas.length > 1
       ? `Etapa ${indice + 1} de ${etapas.length} — ${sissDataBr(etapa.from)} a ${sissDataBr(etapa.to)}`
       : `Lendo ${sissDataBr(etapa.from)} a ${sissDataBr(etapa.to)}`;
@@ -945,7 +951,7 @@ async function sissBaixarAtendimentos({ user, password, challenge, from, to, onS
         challenge: acesso.challenge,
         from: etapa.from,
         to: etapa.to,
-        codigos: sissCodigosEtapa(etapa),
+        codigos: listaCodigos,
         onStep: mensagem => {
           avisoEtapa(`${rotulo}: ${mensagem}`);
           if (typeof onStep === 'function') onStep(`${rotulo}: ${mensagem}`);

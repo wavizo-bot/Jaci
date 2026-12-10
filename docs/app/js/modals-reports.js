@@ -681,6 +681,7 @@ function openSissAutoPlan(channel = 'arboviroses') {
       <div class="summary-tile"><strong>${totals.pessoas}</strong><span>pessoas</span></div>
       <div class="summary-tile amber"><strong>${totals.planos}</strong><span>bairro${totals.planos === 1 ? '' : 's'}</span></div>
     </div>
+    <p class="field-hint" style="margin-top:.5rem">${icon('info')}Estes números vêm dos endereços marcados em Visitas, não da unidade inteira. Moradores da mesma casa contam como um imóvel.</p>
     ${gaps.length ? `<div class="integration-settings-note" style="margin-top:.8rem">${icon('alert-triangle')}<span>Falta configurar ${esc(gaps.join(' e '))}. O Jaci não começa o preenchimento sem esses dados. Complete em Configurações → Integrações.</span></div>` : ''}
     <div class="plan-list">
       ${plans.map(item => `

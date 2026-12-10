@@ -1286,6 +1286,10 @@ function dispatchAction(action, element) {
     case 'google-backup-restore': if (typeof gacctAskRestore === 'function') gacctAskRestore(dataset.file); break;
     case 'google-backup-restore-confirm': if (typeof gacctRestoreBackup === 'function') gacctRestoreBackup(dataset.file); break;
     case 'siss-downloads': openSissDownloads(); break;
+    case 'siss-report-download':
+      if (typeof sissBaixarUmRelatorio === 'function') sissBaixarUmRelatorio(dataset.code);
+      else toast('Esta versão não sabe baixar um relatório sozinho.', 'error');
+      break;
     case 'siss-refresh-all':
       closeModal();
       if (typeof sissAtualizarTodosAgora === 'function') sissAtualizarTodosAgora();
@@ -3650,6 +3654,10 @@ document.addEventListener('input', event => {
   if (target.matches('[data-group-member-search]')) {
     const picker = target.closest('#group-member-picker');
     if (picker) refreshGroupMemberPicker(picker, target.value);
+    return;
+  }
+  if (target.matches('[data-ap-base-search]')) {
+    if (typeof apBaseSearchInput === 'function') apBaseSearchInput(target);
     return;
   }
   if (target.matches('[data-visit-search]')) {

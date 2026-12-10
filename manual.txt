@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.7 (alfa) — 10/12/2026
+Versão 0.1.1.8 (alfa) — 10/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.7)
+2. ESTADO ATUAL (0.1.1.8)
 ======================================================================
 
 Pronto e validado:
@@ -72,7 +72,27 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.7):
+Nesta entrega (0.1.1.8):
+
+- Cada relatório da lista "Ver baixados" ganhou um botão próprio de setas
+  circulares: baixa só aquele relatório, com o login já guardado, e a linha
+  atualiza data, tamanho e situação. Se o SISS estiver ocupado, o pedido
+  espera na fila em vez de dar erro.
+- PC0005 na conta de apoio: quando o perfil não tem unidade ou o nome não
+  corresponde, o campo Estabelecimento aceita a única unidade disponível, e a
+  busca da grade procura por mais tempo e também na lista completa antes de
+  dizer que o relatório não apareceu.
+- Minha agenda: as telas de colocar na fila, marcar vaga e encaixe agora
+  buscam a pessoa na base do Jaci por nome, cadastro, CNS ou CPF. Ao escolher,
+  nome e telefone entram sozinhos (o telefone é reaproveitado de um registro
+  anterior quando a base importada não traz esse dado).
+- Envio de visitas: os cartões passaram a separar endereços (casas) de pessoas
+  e explicam que só entram no site os endereços marcados, sem repetir a mesma
+  conferência em duas listas de números.
+- Impressão segue pelo PDF do próprio WebView2, gerado a partir da folha
+  pronta; o teste desta versão gerou o PDF e abriu no leitor padrão.
+
+Nesta entrega anterior (0.1.1.7):
 
 - A planilha do território foi substituída pela versão corrigida da unidade.
   Cada ACS volta a ter uma única microárea (Maycon = 06) e os CEPs das ruas
@@ -165,7 +185,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.7_x64.msix  pacote vigente.
+  - Jaci_0.1.1.8_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -210,8 +230,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.7 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.7_x64.msix.
+- Versão atual: 0.1.1.8 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.8_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -241,8 +261,11 @@ Histórico resumido:
   SISS, limpeza completa de credenciais e bancos locais, onboarding liberado
   ao fim do login, seletor de grupos por unidade/área, remoção do sino de
   notificações, planilha do território corrigida, progresso por etapas e
-  fila única para os relatórios avulsos do SISS. A versão 0.1.1.7 é o
-  artefato final desta rodada.
+  fila única para os relatórios avulsos do SISS.
+- 0.1.1.8 (10/12/2026): download individual na lista de relatórios, PC0005
+  na conta de apoio (estabelecimento e busca na grade), busca de pessoa por
+  nome/cadastro na Minha agenda e contadores de envio separando endereços de
+  pessoas. A versão 0.1.1.8 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -307,6 +330,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   CEPs), progresso por etapas na barra lateral, lista de downloads
   padronizada, fila para PC0005/PC0004 e ajustes herdados de 0.1.1.4
   (modo em branco, limpeza completa, onboarding e filtro de grupos).
+- 10/12/2026: 0.1.1.8, download individual de relatório, PC0005 na conta de
+  apoio, busca de pessoa na Minha agenda e contadores do envio de visitas.
 
 ======================================================================
 9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
@@ -343,7 +368,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.7 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.8 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -351,7 +376,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 10/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.7).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.8).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

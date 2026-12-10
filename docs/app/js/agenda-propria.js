@@ -813,6 +813,115 @@ function apQueueOptions(selected) {
   return AP.queues.map(queue => `<option value="${esc(queue.id)}" ${selected === queue.id ? 'selected' : ''}>${esc(queue.name)}</option>`).join('');
 }
 
+/* ---------- busca na base do Jaci ---------- */
+
+/* A Minha agenda é da profissional, mas a pessoa quase sempre já existe no
+   cadastro do Jaci. Aqui a busca aceita nome, cadastro, CNS ou CPF e devolve
+   o telefone que já está guardado, sem pedir para digitar tudo de novo. */
+function apBaseMatches(query, limit = 6) {
+  const termo = String(query || '').trim();
+  if (termo.length < 2 || typeof PATIENTS === 'undefined' || !Array.isArray(PATIENTS)) return [];
+  const digitos = termo.replace(/\D/g, '');
+  const porNumero = digitos.length >= 3 && !/[a-zA-ZÀ-ÿ]/.test(termo);
+  const nome = normalize(termo);
+  const achados = [];
+  for (const patient of PATIENTS) {
+    if (!patient || !patient.name) continue;
+    let combina = false;
+    if (porNumero) {
+      combina = [patient.cadastro, patient.cns, patient.cpf]
+        .map(valor => String(valor || '').replace(/\D/g, ''))
+        .some(valor => valor && valor.includes(digitos));
+    } else {
+      combina = normalize(patient.name).includes(nome);
+    }
+    if (!combina) continue;
+    achados.push(patient);
+    if (achados.length >= limit) break;
+  }
+  return achados;
+}
+
+function apBaseSearchHtml(prefix, label = 'Buscar na base do Jaci') {
+  return `<label class="field ap-base-field"><span>${esc(label)}</span>
+    <div class="ap-base-search">
+      <input class="input input-block" type="search" id="${esc(prefix)}-base" data-ap-base-search data-ap-base-target="${esc(prefix)}" placeholder="Nome ou número do cadastro" autocomplete="off">
+      <div class="ap-base-results" id="${esc(prefix)}-base-results" hidden></div>
+    </div>
+    <span class="field-hint">${icon('search')}Digite o nome ou o cadastro. Ao escolher, o nome e o telefone entram sozinhos quando o cadastro tiver telefone.</span>
+  </label>
+  <input type="hidden" id="${esc(prefix)}-base-id">`;
+}
+
+function apBaseResultsHtml(prefix, query) {
+  if (String(query || '').trim().length < 2) return '';
+  const lista = apBaseMatches(query);
+  if (!lista.length) return '<div class="ap-base-empty">Nenhum cadastro encontrado com esse nome ou número.</div>';
+  return lista.map(patient => `<button class="ap-base-person" data-action="ap-base-pick" data-target="${esc(prefix)}" data-id="${esc(patient.id)}" type="button">
+    <span class="ap-base-copy"><strong>${esc(patient.name)}</strong><small>${esc(patient.cadastro ? `Cadastro ${patient.cadastro}` : 'sem cadastro')}${patient.team ? ` • ${esc(patient.team)}` : ''}${patient.microarea ? ` • micro ${esc(patient.microarea)}` : ''}</small></span>
+    <span class="ap-base-phone">${esc(apBasePhoneFor(patient) || 'sem telefone')}</span>
+  </button>`).join('');
+}
+
+/* A base importada do SISS quase nunca traz telefone. Quando o Jaci já tem
+   essa pessoa na agenda (ou o telefone foi digitado uma vez), reaproveita. */
+function apBasePhoneFor(patient) {
+  const direto = String((patient && patient.phone) || '').trim();
+  if (direto) return direto;
+  if (typeof AP !== 'undefined' && AP && Array.isArray(AP.patients)) {
+    const anterior = AP.patients.find(item => item
+      && String(item.sourceId || '') === String((patient && patient.id) || '')
+      && String(item.phone || '').trim());
+    if (anterior) return String(anterior.phone).trim();
+  }
+  return '';
+}
+
+function apBaseSearchInput(input) {
+  const prefix = input && input.dataset ? input.dataset.apBaseTarget : '';
+  const box = document.getElementById(`${prefix}-base-results`);
+  if (!box) return;
+  const html = apBaseResultsHtml(prefix, input.value);
+  box.innerHTML = html;
+  box.hidden = !html;
+}
+
+function apBasePick(prefix, id) {
+  const patient = (typeof PATIENTS !== 'undefined' ? PATIENTS : []).find(item => item && item.id === id);
+  if (!patient) { toast('Esse cadastro não está mais disponível.', 'error'); return; }
+  const campos = {
+    'ap-add': { name: 'ap-add-name', phone: 'ap-add-phone' },
+    'ap-book': { name: 'ap-book-name', phone: 'ap-book-phone' },
+    'ap-enc': { name: 'ap-enc-name', phone: 'ap-enc-phone' }
+  }[prefix] || {};
+  const nameInput = document.getElementById(campos.name || '');
+  const phoneInput = document.getElementById(campos.phone || '');
+  if (nameInput) nameInput.value = patient.name;
+  if (phoneInput) phoneInput.value = apBasePhoneFor(patient);
+  const baseId = document.getElementById(`${prefix}-base-id`);
+  if (baseId) baseId.value = patient.id;
+  const box = document.getElementById(`${prefix}-base-results`);
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+  const search = document.getElementById(`${prefix}-base`);
+  if (search) search.value = patient.name;
+  if (prefix === 'ap-enc') {
+    const select = document.getElementById('ap-enc-patient');
+    if (select) select.value = '';
+  }
+  toast(`${patient.name} • ${patient.cadastro ? `cadastro ${patient.cadastro}` : 'sem cadastro'}${patient.phone ? ` • ${patient.phone}` : ''}`);
+}
+
+/* Base escolhida na busca; se o nome foi editado depois, volta a procurar
+   pelo texto do campo. */
+function apBasePatientFrom(prefix, typedName) {
+  const baseId = (document.getElementById(`${prefix}-base-id`) || {}).value || '';
+  if (baseId && typeof PATIENTS !== 'undefined') {
+    const porId = PATIENTS.find(item => item && item.id === baseId);
+    if (porId && normalize(porId.name) === normalize(typedName)) return porId;
+  }
+  return apFindBasePatient(typedName);
+}
+
 function apQueueAddModal() {
   showModal({
     title: 'Colocar pessoa na fila',
@@ -820,6 +929,7 @@ function apQueueAddModal() {
     size: 'modal-sm',
     body: `<div class="stack">
       <label class="field"><span>Fila</span><select class="select input-block" id="ap-add-queue">${apQueueOptions('geral')}</select></label>
+      ${apBaseSearchHtml('ap-add')}
       <label class="field"><span>Nome da pessoa</span><input class="input input-block" type="text" id="ap-add-name" placeholder="Como está no cadastro" autocomplete="off"></label>
       <label class="field"><span>Telefone (opcional)</span><input class="input input-block" type="text" id="ap-add-phone" placeholder="(11) 90000-0000"></label>
       <label class="field" id="ap-add-priority-wrap"><span>Prioridade na fila Geral</span><select class="select input-block" id="ap-add-priority">
@@ -854,7 +964,9 @@ function apSlotBookModal(date, blockId, time) {
           </button>`;
         }).join('')}
       </div>` : ''}
+      ${apBaseSearchHtml('ap-book')}
       <label class="field"><span>Nome da pessoa</span><input class="input input-block" type="text" id="ap-book-name" placeholder="Quem será atendido" autocomplete="off"></label>
+      <label class="field"><span>Telefone (opcional)</span><input class="input input-block" type="text" id="ap-book-phone" placeholder="(11) 90000-0000"></label>
       <label class="field"><span>Observação (opcional)</span><input class="input input-block" type="text" id="ap-book-note" placeholder="Ex.: primeira conversa"></label>
       ${slot.reserved ? `<div class="field-hint">${icon('alert-circle')}Esta vaga está guardada. Ao marcar, ela passa a contar como atendimento grave/encaixe.</div>` : ''}
       <div class="field-hint">Para a fila Geral, o ideal é usar <strong>Adicionar à fila</strong> e deixar o Jaci escolher a vaga pela prioridade.</div>
@@ -920,11 +1032,13 @@ function apEncaixeModal() {
     subtitle: 'Para quando alguém precisa ser atendido agora, mesmo sem vaga na fila.',
     size: 'modal-sm',
     body: `<div class="stack">
+      ${apBaseSearchHtml('ap-enc')}
       <label class="field"><span>Pessoa já cadastrada na minha agenda</span><select class="select input-block" id="ap-enc-patient">
         <option value="">Nova pessoa / digitar abaixo</option>
         ${AP.patients.filter(patient => !['encerrado', 'encaminhado'].includes(patient.status)).map(patient => `<option value="${esc(patient.id)}">${esc(patient.name)}${patient.queueId ? ` • ${esc((apQueueById(patient.queueId) || {}).name || '')}` : ''}</option>`).join('')}
       </select></label>
       <label class="field"><span>Nome (se for nova)</span><input class="input input-block" type="text" id="ap-enc-name" autocomplete="off" placeholder="Nome da pessoa"></label>
+      <label class="field"><span>Telefone (opcional)</span><input class="input input-block" type="text" id="ap-enc-phone" placeholder="(11) 90000-0000"></label>
       <div class="ap-form-row">
         <label class="field"><span>Data</span><input class="input input-block" type="date" id="ap-enc-date" value="${state.agendaDate || TODAY}"></label>
         <label class="field"><span>Horário</span><input class="input input-block" type="time" id="ap-enc-time" value="08:00"></label>
@@ -1496,6 +1610,9 @@ function agendaPropriaAction(action, element) {
   const dataset = (element && element.dataset) || {};
 
   switch (action) {
+    case 'ap-base-pick':
+      apBasePick(dataset.target || '', dataset.id || '');
+      return true;
     case 'ap-mode-propria':
       state.agendaMode = 'propria';
       savePrefs();
@@ -1609,12 +1726,12 @@ function agendaPropriaAction(action, element) {
       const priority = (document.getElementById('ap-add-priority') || {}).value || 'P2';
       const note = ((document.getElementById('ap-add-note') || {}).value || '').trim();
       if (!name) { toast('Informe o nome da pessoa.', 'error'); return true; }
-      const base = apFindBasePatient(name);
+      const base = apBasePatientFrom('ap-add', name);
       const patient = {
         id: apUid('person'),
         sourceId: base ? base.id : '',
         name,
-        phone: phone || (base && base.phone ? base.phone : ''),
+        phone: phone || apBasePhoneFor(base),
         queueId,
         priority: apQueueById(queueId) && apQueueById(queueId).priorities ? priority : '',
         status: 'aguardando',
@@ -1648,17 +1765,18 @@ function agendaPropriaAction(action, element) {
       return true;
     case 'ap-slot-book-save': {
       const name = ((document.getElementById('ap-book-name') || {}).value || '').trim();
+      const phone = ((document.getElementById('ap-book-phone') || {}).value || '').trim();
       const note = ((document.getElementById('ap-book-note') || {}).value || '').trim();
       if (!name) { toast('Informe o nome da pessoa.', 'error'); return true; }
       const slots = apSlotsForDate(dataset.date);
       const slot = slots.find(item => item.blockId === dataset.block && item.start === dataset.time);
       if (!slot) { toast('Esta vaga não existe mais.', 'error'); return true; }
-      const base = apFindBasePatient(name);
+      const base = apBasePatientFrom('ap-book', name);
       const patient = {
         id: apUid('person'),
         sourceId: base ? base.id : '',
         name,
-        phone: base && base.phone ? base.phone : '',
+        phone: phone || apBasePhoneFor(base),
         queueId: slot.queueId || '',
         priority: '',
         status: 'aguardando',
@@ -1882,16 +2000,17 @@ function agendaPropriaAction(action, element) {
     case 'ap-enc-save': {
       const selected = (document.getElementById('ap-enc-patient') || {}).value || '';
       const typed = ((document.getElementById('ap-enc-name') || {}).value || '').trim();
+      const phone = ((document.getElementById('ap-enc-phone') || {}).value || '').trim();
       const date = (document.getElementById('ap-enc-date') || {}).value || TODAY;
       const time = (document.getElementById('ap-enc-time') || {}).value || '08:00';
       const note = ((document.getElementById('ap-enc-note') || {}).value || '').trim();
       let patient = selected ? apPatientById(selected) : null;
       if (!patient) {
         if (!typed) { toast('Escolha ou digite o nome da pessoa.', 'error'); return true; }
-        const base = apFindBasePatient(typed);
+        const base = apBasePatientFrom('ap-enc', typed);
         patient = {
           id: apUid('person'), sourceId: base ? base.id : '', name: typed,
-          phone: base && base.phone ? base.phone : '', queueId: '', priority: '',
+          phone: phone || apBasePhoneFor(base), queueId: '', priority: '',
           status: 'aguardando', addedAt: TODAY, notes: note, groupId: ''
         };
         AP.patients.push(patient);
