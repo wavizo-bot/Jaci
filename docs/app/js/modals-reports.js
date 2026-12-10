@@ -26,14 +26,16 @@ function reportCsv(report) {
 function reportPrintHtml(report) {
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(report.title)} — Jaci</title>
     <style>
-      body { font-family: "Segoe UI", Arial, sans-serif; color: #24322b; margin: 34px; font-size: 12px; }
-      h1 { font-family: Georgia, serif; font-size: 24px; margin: 0 0 4px; }
-      .muted { color: #6b7a70; }
-      .head { border-bottom: 2px solid #174a3a; padding-bottom: 12px; margin-bottom: 18px; }
-      table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-      th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #6b7a70; border-bottom: 1px solid #c9c4b7; padding: 7px 8px; }
-      td { padding: 7px 8px; border-bottom: 1px solid #e2ded3; }
-      .note { background: #f4efe3; border-radius: 8px; padding: 10px 12px; margin-top: 16px; color: #4d5b52; }
+      @media print {
+        body { font-family: "Segoe UI", Arial, sans-serif; color: #24322b; margin: 34px; font-size: 12px; }
+        h1 { font-family: Georgia, serif; font-size: 24px; margin: 0 0 4px; }
+        .muted { color: #6b7a70; }
+        .head { border-bottom: 2px solid #174a3a; padding-bottom: 12px; margin-bottom: 18px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+        th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #6b7a70; border-bottom: 1px solid #c9c4b7; padding: 7px 8px; }
+        td { padding: 7px 8px; border-bottom: 1px solid #e2ded3; }
+        .note { background: #f4efe3; border-radius: 8px; padding: 10px 12px; margin-top: 16px; color: #4d5b52; }
+      }
     </style></head><body>
     <div class="head"><h1>${esc(report.title)}</h1><span class="muted">${esc(report.category)} • ${esc(report.metric)} ${esc(report.metricLabel)} • ${fmtDate(TODAY)}</span></div>
     <p>${esc(report.description)}</p>
@@ -98,12 +100,15 @@ function printHtmlDocument(title, html) {
   window.addEventListener('afterprint', jaciPrintClear, { once: true });
   /* O host gera o PDF da folha e abre no leitor padrão; o preview do
      WebView2 travava a página. O prazo maior dá tempo de gerar o arquivo. */
-  jaciPrintCleanupTimer = setTimeout(jaciPrintClear, 90000);
+  jaciPrintCleanupTimer = setTimeout(jaciPrintClear, 30000);
   const abrir = () => {
     const host = jaciPrintHost();
     try {
-      if (host) Promise.resolve(host.PrintNow(title || 'Jaci')).catch(() => window.print());
-      else window.print();
+      if (host) {
+        Promise.resolve(host.PrintNow(title || 'Jaci'))
+          .then(() => { if (typeof toast === 'function') toast('PDF gerado. Abrindo no leitor padrão…'); })
+          .catch(() => window.print());
+      } else window.print();
     } catch (error) {
       try { window.print(); } catch { toast('Não foi possível abrir a impressão.', 'error'); }
     }
@@ -145,10 +150,12 @@ function printReportSection(selector, title) {
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(label)} — Jaci</title>
     <link rel="stylesheet" href="${css}">
     <style>
-      body { background:#fff; color:#24322b; margin:28px; font-family:"Segoe UI",Arial,sans-serif; }
-      .report-block-head, .report-block-kicker { display:none !important; }
-      .card, .report-card { box-shadow:none; border:1px solid #d9d3c4; break-inside:avoid; }
-      .btn, button { display:none !important; }
+      @media print {
+        body { background:#fff; color:#24322b; margin:28px; font-family:"Segoe UI",Arial,sans-serif; }
+        .report-block-head, .report-block-kicker { display:none !important; }
+        .card, .report-card { box-shadow:none; border:1px solid #d9d3c4; break-inside:avoid; }
+        .btn, button { display:none !important; }
+      }
     </style></head><body>
     <h1 style="font-family:Georgia,serif;font-size:22px;margin:0 0 4px">${esc(label)}</h1>
     <p style="color:#6b7a70;margin:0 0 16px">Jaci • relatório produzido neste computador • ${fmtDate(TODAY)}</p>

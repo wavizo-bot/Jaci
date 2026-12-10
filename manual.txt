@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.8 (alfa) — 10/12/2026
+Versão 0.1.1.9 (alfa) - 10/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.8)
+2. ESTADO ATUAL (0.1.1.9)
 ======================================================================
 
 Pronto e validado:
@@ -72,7 +72,19 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.8):
+Nesta entrega (0.1.1.9):
+
+- Impressão dos relatórios da agenda e do território: o CSS da folha impressa
+  era injetado na página viva e escondia todos os botões por até 90 segundos.
+  Agora as regras valem só no papel; o PDF sai igual e os botões "Imprimir",
+  "Fechar" e o menu continuam visíveis e clicáveis na hora.
+- Ao gerar o PDF pelo host, aparece o aviso "PDF gerado. Abrindo no leitor
+  padrão…", para a pessoa saber que o arquivo foi criado quando o leitor abre
+  atrás da janela do Jaci.
+- A limpeza da folha de impressão caiu de 90 para 30 segundos, mantendo folga
+  para máquinas lentas sem deixar o documento preso na tela.
+
+Nesta entrega anterior (0.1.1.8):
 
 - Cada relatório da lista "Ver baixados" ganhou um botão próprio de setas
   circulares: baixa só aquele relatório, com o login já guardado, e a linha
@@ -185,7 +197,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.8_x64.msix  pacote vigente.
+  - Jaci_0.1.1.9_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -230,8 +242,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.8 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.8_x64.msix.
+- Versão atual: 0.1.1.9 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.9_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -265,7 +277,10 @@ Histórico resumido:
 - 0.1.1.8 (10/12/2026): download individual na lista de relatórios, PC0005
   na conta de apoio (estabelecimento e busca na grade), busca de pessoa por
   nome/cadastro na Minha agenda e contadores de envio separando endereços de
-  pessoas. A versão 0.1.1.8 é o artefato final desta rodada.
+  pessoas.
+- 0.1.1.9 (10/12/2026): impressão dos relatórios da agenda e do território
+  sem esconder os botões da tela, aviso de PDF gerado e limpeza da folha em
+  30 segundos. A versão 0.1.1.9 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -332,6 +347,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   (modo em branco, limpeza completa, onboarding e filtro de grupos).
 - 10/12/2026: 0.1.1.8, download individual de relatório, PC0005 na conta de
   apoio, busca de pessoa na Minha agenda e contadores do envio de visitas.
+- 10/12/2026: 0.1.1.9, impressão dos relatórios da agenda e do território sem
+  esconder os botões, aviso de PDF gerado e limpeza da folha em 30 segundos.
 
 ======================================================================
 9. ARMADILHAS E IMPEDIMENTOS CONHECIDOS
@@ -368,7 +385,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.8 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.9 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -376,7 +393,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 10/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.8).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.9).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
