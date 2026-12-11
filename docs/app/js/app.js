@@ -225,7 +225,7 @@ async function applyHostVersion() {
     if (!host) return;
     const version = await host.GetAppVersion();
     if (!version) return;
-    node.textContent = `Versão ${version} • alfa`;
+    node.textContent = `Versão ${version} • beta`;
     document.documentElement.dataset.appVersion = version;
   } catch (error) {
     /* fora do MSIX, o rodapé mantém a versão do build */
@@ -544,6 +544,7 @@ function savePrefs() {
   } catch (error) {
     /* modo privado ou file:// sem armazenamento */
   }
+  if (typeof cloudOnLocalChange === 'function') cloudOnLocalChange();
 }
 function resolvedTheme() {
   if (state.theme === 'system') {
@@ -1268,6 +1269,7 @@ function dispatchAction(action, element) {
       break;
     case 'google-session-login': if (typeof gsLogin === 'function') gsLogin(dataset.session); break;
     case 'google-session-sync': if (typeof gsSync === 'function') gsSync(dataset.session); break;
+    case 'google-session-sync-all': if (typeof gsSyncAll === 'function') gsSyncAll(); break;
     case 'google-session-forget': if (typeof gsAskForget === 'function') gsAskForget(dataset.session); break;
     case 'google-session-forget-confirm': if (typeof gsForget === 'function') gsForget(dataset.session); break;
     case 'google-session-refresh':
@@ -2833,7 +2835,14 @@ document.addEventListener('submit', event => {
       programs: [{ name: 'Vínculo com a equipe', detail: 'Primeiro contato e avaliação inicial', progress: 15, tone: 'green', icon: 'users' }],
       history: [{ date: TODAY, title: 'Cadastro criado', detail: 'Novo cadastro na unidade', tone: 'done' }],
       household: [],
-      notesList: values.summary ? [{ text: values.summary, author: 'Maycon Marques dos Reis Mello', date: fmtDate(TODAY), time: timeNow() }] : []
+      notesList: values.summary ? [{
+        id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        updatedAt: new Date().toISOString(),
+        text: values.summary,
+        author: 'Maycon Marques dos Reis Mello',
+        date: fmtDate(TODAY),
+        time: timeNow()
+      }] : []
     };
     /* A área vem do território real que cobre o endereço; sem território,
        o cadastro fica sem área em vez de herdar um nome de equipe fictício. */
@@ -2899,7 +2908,16 @@ document.addEventListener('submit', event => {
       return;
     }
     patient.notesList = patient.notesList || [];
-    patient.notesList.unshift({ text: note, author: 'Maycon Marques dos Reis Mello', date: fmtDate(TODAY), time: timeNow() });
+    patient.notesList.unshift({
+      id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      updatedAt: new Date().toISOString(),
+      patientId: patient.id,
+      cadastro: patient.cadastro,
+      text: note,
+      author: 'Maycon Marques dos Reis Mello',
+      date: fmtDate(TODAY),
+      time: timeNow()
+    });
     addLog('Maycon Marques dos Reis Mello', `Adicionou uma anotação na ficha de ${patient.name}`, 'Cadastros');
     render(true);
     toast('Anotação salva na ficha.');
@@ -3099,7 +3117,16 @@ document.addEventListener('submit', event => {
         tone: values.needsAttention ? 'warning' : 'done'
       });
       if (values.notes) {
-        patient.notesList.unshift({ text: values.notes, author: 'Maycon Marques dos Reis Mello', date: fmtDate(TODAY), time: timeNow() });
+        patient.notesList.unshift({
+          id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          updatedAt: new Date().toISOString(),
+          patientId: patient.id,
+          cadastro: patient.cadastro,
+          text: values.notes,
+          author: 'Maycon Marques dos Reis Mello',
+          date: fmtDate(TODAY),
+          time: timeNow()
+        });
       }
       if (values.needsAttention) {
         patient.alerts.unshift({ tone: 'warning', icon: 'alert-triangle', title: 'Atenção nas próximas 24 horas', detail: values.notes || 'Visita sinalizou necessidade de acompanhamento próximo.' });

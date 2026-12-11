@@ -7,14 +7,15 @@
    toca em "Fazer login" e escolhe a conta na janela do proprio Jaci.
    O host guarda o acesso com DPAPI e devolve apenas o e-mail e a data
    da ultima sincronizacao. Nenhuma chave, cliente OAuth ou segredo
-   aparece na tela. */
+   aparece na tela. Envio, recebimento e conferencia do estado da nuvem
+   rodam em segundo plano: a janela nunca espera o Google. */
 
 const GS_SESSIONS = [
   { id: 'agenda', label: 'Minha agenda', detail: 'Agenda própria da equipe', icon: 'calendar' },
-  { id: 'cadastros', label: 'Cadastros', detail: 'Fichas e cadastros das pessoas', icon: 'users' },
+  { id: 'cadastros', label: 'Cadastros', detail: 'Anotações feitas nas fichas', icon: 'users' },
   { id: 'grupos', label: 'Grupos', detail: 'Grupos, cuidados e encontros', icon: 'users' },
-  { id: 'avisos', label: 'Avisos', detail: 'Avisos e conversas', icon: 'message' },
-  { id: 'guias', label: 'Guias de exames', detail: 'Guias externas do Acompanha Digital', icon: 'file-text' },
+  { id: 'avisos', label: 'Avisos', detail: 'Contas, envios, programações, respostas, histórico e problemas', icon: 'message' },
+  { id: 'guias', label: 'Guias de exames', detail: 'Lê o backup do Acompanha Digital', icon: 'file-text' },
   { id: 'gestao', label: 'Gestão', detail: 'Dimensionamento e equipe', icon: 'briefcase' }
 ];
 
@@ -51,6 +52,24 @@ function gsConnectedCount() {
   }).length;
 }
 
+function gsNeedsLoginCount() {
+  const cache = gsCache();
+  return GS_SESSIONS.filter(session => {
+    const item = cache.items[session.id];
+    return Boolean(item && item.connected && item.needsLogin);
+  }).length;
+}
+
+function gsCloudStatusText(sessionId) {
+  const map = state.cloudStatus && typeof state.cloudStatus === 'object' ? state.cloudStatus : {};
+  const item = map[sessionId];
+  if (!item) return '';
+  if (item.state === 'saving') return item.text || 'Salvando no Google...';
+  if (item.state === 'error') return item.text || 'Não foi possível salvar agora.';
+  if (item.state === 'ok') return item.text || '';
+  return '';
+}
+
 function gsRowsHtml() {
   const cache = gsCache();
   const host = gsHost();
@@ -64,17 +83,28 @@ function gsRowsHtml() {
     const item = cache.items[session.id] || {};
     const configured = item.configured !== false;
     const connected = Boolean(item.connected);
+    const needsLogin = Boolean(item.needsLogin);
     const email = item.email || '';
     const lastSync = item.lastSync ? gsDateText(item.lastSync) : '';
+    const cloudText = gsCloudStatusText(session.id);
     let status = 'Nenhuma conta conectada.';
     if (connected) status = lastSync ? `Última sincronização: ${lastSync}` : 'Conta conectada. Nenhuma sincronização ainda.';
+    if (needsLogin) status = 'A conta precisa entrar de novo para voltar a salvar.';
     if (!configured) status = 'Conta indisponível neste computador.';
-    const actions = !configured
-      ? `<span class="tiny muted">Sem cliente configurado</span>`
-      : connected
-        ? `<button class="btn btn-secondary btn-sm" data-action="google-session-sync" data-session="${session.id}" type="button">${icon('refresh')}Sincronizar</button>
-           <button class="btn btn-ghost btn-sm" data-action="google-session-forget" data-session="${session.id}" type="button">Desconectar</button>`
-        : `<button class="btn btn-primary btn-sm" data-action="google-session-login" data-session="${session.id}" type="button">${icon('cloud')}Fazer login</button>`;
+    const tone = needsLogin ? 'is-pending' : (connected ? 'is-on' : '');
+    const label = needsLogin ? 'Entrar de novo' : (connected ? 'Conectada' : 'Pendente');
+    let actions = '';
+    if (!configured) {
+      actions = `<span class="tiny muted">Sem cliente configurado</span>`;
+    } else if (needsLogin) {
+      actions = `<button class="btn btn-primary btn-sm" data-action="google-session-login" data-session="${session.id}" type="button">${icon('cloud')}Entrar de novo</button>
+        <button class="btn btn-ghost btn-sm" data-action="google-session-forget" data-session="${session.id}" type="button">Desconectar</button>`;
+    } else if (connected) {
+      actions = `<button class="btn btn-secondary btn-sm" data-action="google-session-sync" data-session="${session.id}" type="button">${icon('refresh')}Sincronizar</button>
+        <button class="btn btn-ghost btn-sm" data-action="google-session-forget" data-session="${session.id}" type="button">Desconectar</button>`;
+    } else {
+      actions = `<button class="btn btn-primary btn-sm" data-action="google-session-login" data-session="${session.id}" type="button">${icon('cloud')}Fazer login</button>`;
+    }
     return `<div class="gs-row" data-session="${session.id}">
       <span class="stat-icon blue">${icon(session.icon)}</span>
       <div class="gs-copy">
@@ -83,8 +113,9 @@ function gsRowsHtml() {
         ${connected && email ? `<span class="gs-mail">${esc(email)}</span>` : ''}
       </div>
       <div class="gs-meta">
-        <span class="status-line ${connected ? 'is-on' : ''}"><span class="status-dot"></span>${connected ? 'Conectada' : 'Pendente'}</span>
+        <span class="status-line ${tone}"><span class="status-dot"></span>${label}</span>
         <span class="tiny muted">${esc(status)}</span>
+        ${cloudText ? `<span class="tiny gs-cloud-text ${cloudText.indexOf('Não') === 0 ? 'is-error' : ''}">${esc(cloudText)}</span>` : ''}
       </div>
       <div class="gs-actions">${actions}</div>
     </div>`;
@@ -95,6 +126,7 @@ function gsSettingsCardHtml() {
   gsMaybeHydrate();
   const cache = gsCache();
   const count = gsConnectedCount();
+  const needsLogin = gsNeedsLoginCount();
   const host = gsHost();
   return `<section class="settings-card">
     <div class="settings-card-body">
@@ -102,13 +134,15 @@ function gsSettingsCardHtml() {
         <span class="integration-settings-logo green">${icon('cloud')}</span>
         <div class="integration-settings-copy">
           <h2>Contas do Google Drive</h2>
-          <p>Cada parte do Jaci pode usar uma conta Google diferente. Escolha a parte, fa&ccedil;a o login na janela do Jaci e pronto: o programa mostra o e-mail e a data da &uacute;ltima sincroniza&ccedil;&atilde;o.</p>
+          <p>Cada parte do Jaci pode usar uma conta Google diferente. Escolha a parte, fa&ccedil;a o login na janela do Jaci e pronto: a tela mostra o e-mail e a data da &uacute;ltima sincroniza&ccedil;&atilde;o, e o conte&uacute;do daquela parte &eacute; somado ao que j&aacute; est&aacute; no Drive, sem duplicar.</p>
         </div>
         <span class="shared-badge">${icon('cloud')}${count} de ${GS_SESSIONS.length} conectada${count === 1 ? '' : 's'}</span>
       </div>
+      ${needsLogin ? `<div class="integration-settings-note is-warn">${icon('alert-triangle')}<span><strong>${needsLogin === 1 ? 'Uma conta precisa' : `${needsLogin} contas precisam`} entrar de novo.</strong> Enquanto isso, o Google Drive n&atilde;o recebe as mudan&ccedil;as dessa parte.</span></div>` : ''}
       ${host ? `<div class="gs-list">${gsRowsHtml()}</div>
       <div class="integration-settings-actions">
         <button class="btn btn-ghost btn-sm" data-action="google-session-refresh" type="button">${icon('refresh')}Atualizar lista</button>
+        <button class="btn btn-secondary btn-sm" data-action="google-session-sync-all" type="button">${icon('cloud')}Sincronizar tudo</button>
         <span class="spacer"></span>
         <span class="tiny muted">${icon('lock')}A conta fica guardada s&oacute; neste computador.</span>
       </div>` : gsRowsHtml()}
@@ -152,12 +186,14 @@ async function gsHydrate(force = false) {
     const guias = items.guias;
     if (state.guiasGoogle && typeof state.guiasGoogle === 'object') {
       state.guiasGoogle.email = guias && guias.connected ? (guias.email || '') : '';
-      if (!guias || !guias.connected) {
+      if (!guias || !guias.connected || guias.needsLogin) {
         state.guiasGoogle.accessToken = '';
         state.guiasGoogle.refreshToken = '';
         state.guiasGoogle.expiresAt = 0;
       }
     }
+    /* Pede ao host para renovar os acessos em segundo plano. */
+    if (typeof host.Warm === 'function') { try { await host.Warm(); } catch (error) { /* silencioso */ } }
   } catch (error) {
     cache.available = true;
     cache.loaded = true;
@@ -196,6 +232,9 @@ async function gsLogin(sessionId) {
         await gsHydrate(true);
         gsAfterChange();
         toast(`Conta ${result.email || ''} conectada em ${session.label}.`);
+        if (typeof cloudSyncArea === 'function' && sessionId !== 'guias') {
+          cloudSyncArea(sessionId, { manual: true, quiet: true }).catch(() => null);
+        }
         return;
       }
       if (result.state === 'error' && result.session === sessionId) {
@@ -213,23 +252,35 @@ async function gsLogin(sessionId) {
 async function gsSync(sessionId) {
   const session = gsSession(sessionId);
   if (!session) return;
-  const host = gsHost();
-  if (!host) {
-    toast('A sincronização do Google está disponível no Jaci instalado.', 'error');
+  if (sessionId === 'guias') {
+    if (typeof guiasDriveSync === 'function') return guiasDriveSync();
+  }
+  if (typeof cloudSyncArea === 'function') {
+    return cloudSyncArea(sessionId, { manual: true });
+  }
+  toast('A sincronização do Google está disponível no Jaci instalado.', 'error');
+}
+
+async function gsSyncAll() {
+  const cache = gsCache();
+  const ids = GS_SESSIONS
+    .filter(session => {
+      const item = cache.items[session.id];
+      return item && item.connected && !item.needsLogin;
+    })
+    .map(session => session.id)
+    .filter(id => id !== 'guias');
+  if (!ids.length) {
+    toast('Nenhuma conta conectada para sincronizar.');
     return;
   }
-  try {
-    toast(`Verificando a conta de ${session.label}...`);
-    const result = JSON.parse(String(await host.Sync(sessionId) || '{}'));
-    if (!result.ok) throw new Error(result.error || 'Não foi possível sincronizar.');
-    await gsHydrate(true);
-    gsAfterChange();
-    toast(result.lastSync
-      ? `Última sincronização de ${session.label}: ${gsDateText(result.lastSync)}.`
-      : `Conta de ${session.label} verificada. Ainda não há conteúdo salvo nesta conta.`);
-  } catch (error) {
-    toast(error && error.message ? error.message : 'Não foi possível sincronizar.', 'error');
+  toast(`Sincronizando ${ids.length} conta${ids.length === 1 ? '' : 's'} em segundo plano...`);
+  for (const id of ids) {
+    await cloudSyncArea(id, { manual: true, quiet: true }).catch(() => null);
   }
+  await gsHydrate(true).catch(() => null);
+  gsAfterChange();
+  toast('Sincronização concluída.');
 }
 
 function gsAskForget(sessionId) {
@@ -266,5 +317,9 @@ async function gsForget(sessionId) {
 
 /* Mantem a lista pronta quando o programa abre, sem prender a primeira tela. */
 window.addEventListener('load', () => {
-  setTimeout(() => { gsHydrate().catch(() => null); }, 1200);
+  setTimeout(() => {
+    gsHydrate().then(() => {
+      if (typeof cloudAutoStart === 'function') cloudAutoStart();
+    }).catch(() => null);
+  }, 1200);
 });

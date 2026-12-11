@@ -19,7 +19,11 @@ namespace Jaci
        google-clients.json que o build gera, troca o codigo, guarda o token
        com DPAPI e devolve so o e-mail e a data da ultima sincronizacao.
        O login abre uma janela WebView2 do proprio Jaci, com o mesmo desenho
-       dos outros programas da pasta C:\APPS. */
+       dos outros programas da pasta C:\\APPS.
+
+       Nenhuma chamada de rede roda na thread da interface: tokens, renovacao
+       silenciosa e conferencia do Drive acontecem em segundo plano e a pagina
+       acompanha por estado (BeginToken/TokenState, Sync/SyncState). */
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.AutoDual)]
     public class GoogleSessionsHost
@@ -44,11 +48,37 @@ namespace Jaci
             public long ExpiresAt = 0;
             public string LastSync = "";
             public string ConnectedAt = "";
+            public bool NeedsLogin = false;
+        }
+
+        private sealed class Job
+        {
+            public string State = "idle";
+            public string Error = "";
+            public string Token = "";
+            public string Email = "";
+            public string LastSync = "";
+            public string Content = "";
+            public string Name = "";
+            public string Modified = "";
+        }
+
+        private sealed class DriveFile
+        {
+            public string Id = "";
+            public string Name = "";
+            public string Modified = "";
+            public string Content = "";
         }
 
         private readonly object _gate = new object();
+        private readonly object _refreshLock = new object();
         private readonly Dictionary<string, Client> _clients = new Dictionary<string, Client>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Account> _accounts = new Dictionary<string, Account>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Job> _tokenJobs = new Dictionary<string, Job>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Job> _syncJobs = new Dictionary<string, Job>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Job> _pullJobs = new Dictionary<string, Job>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Job> _pushJobs = new Dictionary<string, Job>(StringComparer.OrdinalIgnoreCase);
         private string _loginState = "idle";
         private string _loginSession = "";
         private string _loginEmail = "";
@@ -56,11 +86,22 @@ namespace Jaci
         private Form _loginForm;
         private WebView2 _loginWeb;
         private System.Threading.Timer _loginTimer;
+        private System.Threading.Timer _keepAlive;
 
         public GoogleSessionsHost()
         {
             try { LoadClients(); } catch { }
             try { LoadAccounts(); } catch { }
+            /* Renova os acessos em segundo plano ao abrir o Jaci e de tempo em
+               tempo enquanto ele estiver aberto. O usuario nao e incomodado e
+               o login dura o maximo que o Google permitir. */
+            try { Warm(); } catch { }
+            try
+            {
+                _keepAlive = new System.Threading.Timer(delegate { try { Warm(); } catch { } },
+                    null, 180000, 1500000);
+            }
+            catch { }
         }
 
         /* ------------------------------------------------------------
@@ -129,6 +170,7 @@ namespace Jaci
                 account.ExpiresAt = DictLong(item, "expires_at");
                 account.LastSync = DictText(item, "last_sync");
                 account.ConnectedAt = DictText(item, "connected_at");
+                account.NeedsLogin = DictBool(item, "needs_login");
                 _accounts[pair.Key] = account;
             }
         }
@@ -146,6 +188,7 @@ namespace Jaci
                 item["expires_at"] = account.ExpiresAt;
                 item["last_sync"] = account.LastSync;
                 item["connected_at"] = account.ConnectedAt;
+                item["needs_login"] = account.NeedsLogin;
                 root[pair.Key] = item;
             }
             JavaScriptSerializer ser = new JavaScriptSerializer();
@@ -175,6 +218,7 @@ namespace Jaci
                     item["email"] = connected ? account.Email : "";
                     item["lastSync"] = connected ? account.LastSync : "";
                     item["connectedAt"] = connected ? account.ConnectedAt : "";
+                    item["needsLogin"] = connected && account.NeedsLogin;
                     list.Add(item);
                 }
             }
@@ -188,6 +232,10 @@ namespace Jaci
             lock (_gate)
             {
                 _accounts.Remove(id);
+                _tokenJobs.Remove(id);
+                _syncJobs.Remove(id);
+                _pullJobs.Remove(id);
+                _pushJobs.Remove(id);
                 SaveAccountsLocked();
                 if (string.Equals(_loginSession, id, StringComparison.OrdinalIgnoreCase))
                 {
@@ -213,26 +261,93 @@ namespace Jaci
             }
         }
 
-        public string GetAccessToken(string sessionId)
+        /* Mantem os acessos vivos sem prender a tela. */
+        public string Warm()
+        {
+            List<string> ids = new List<string>();
+            lock (_gate)
+            {
+                foreach (KeyValuePair<string, Account> pair in _accounts)
+                {
+                    Account account = pair.Value;
+                    if (account.NeedsLogin) continue;
+                    if (string.IsNullOrEmpty(account.RefreshToken)) continue;
+                    if (!string.IsNullOrEmpty(account.AccessToken) && account.ExpiresAt > NowMs() + 60000) continue;
+                    ids.Add(pair.Key);
+                }
+            }
+            if (ids.Count == 0) return OkJson();
+            Task.Run(new Action(delegate
+            {
+                foreach (string id in ids)
+                {
+                    try
+                    {
+                        Account account;
+                        lock (_gate) { if (!_accounts.TryGetValue(id, out account)) continue; }
+                        EnsureAccessToken(id, account);
+                    }
+                    catch { }
+                }
+            }));
+            return OkJson();
+        }
+
+        /* ------------------------------------------------------------
+           Token em segundo plano (a pagina consulta o estado)
+           ------------------------------------------------------------ */
+
+        public string BeginToken(string sessionId)
         {
             string id = CleanId(sessionId);
-            try
+            Account account;
+            Job job;
+            lock (_gate)
             {
-                Account account;
-                lock (_gate)
-                {
-                    if (!_accounts.TryGetValue(id, out account)) return ErrorJson("Conecte a conta do Google primeiro.");
-                }
-                string token = EnsureAccessToken(id, account);
-                Dictionary<string, object> result = new Dictionary<string, object>();
-                result["ok"] = true;
-                result["token"] = token;
-                result["email"] = account.Email;
-                return new JavaScriptSerializer().Serialize(result);
+                if (!_accounts.TryGetValue(id, out account)) return ErrorJson("Conecte a conta do Google primeiro.");
+                if (account.NeedsLogin) return ErrorJson("A conta do Google precisa ser conectada novamente.");
+                if (!string.IsNullOrEmpty(account.AccessToken) && account.ExpiresAt > NowMs() + 60000)
+                    return TokenJson(account.AccessToken, account.Email);
+                if (_tokenJobs.TryGetValue(id, out job) && job.State == "working") return WorkingJson();
+                job = new Job();
+                job.State = "working";
+                _tokenJobs[id] = job;
             }
-            catch (Exception ex)
+            Task.Run(new Action(delegate
             {
-                return ErrorJson(Friendly(ex));
+                try
+                {
+                    string token = EnsureAccessToken(id, account);
+                    lock (_gate)
+                    {
+                        job.State = "ok";
+                        job.Token = token;
+                        job.Email = account.Email;
+                        job.Error = "";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lock (_gate)
+                    {
+                        job.State = "error";
+                        job.Error = Friendly(ex);
+                    }
+                }
+            }));
+            return WorkingJson();
+        }
+
+        public string TokenState(string sessionId)
+        {
+            string id = CleanId(sessionId);
+            lock (_gate)
+            {
+                Job job;
+                if (!_tokenJobs.TryGetValue(id, out job)) return "{\"state\":\"idle\"}";
+                if (job.State == "ok") return TokenJson(job.Token, job.Email);
+                if (job.State == "error") return ErrorJson(job.Error);
+                return WorkingJson();
             }
         }
 
@@ -270,7 +385,7 @@ namespace Jaci
             {
                 if (form == null || form.IsDisposed) return ErrorJson("A janela do Jaci nao esta disponivel.");
                 form.BeginInvoke(new Action(delegate { OpenLoginWindow(id, authUrl, state); }));
-                return "{\"state\":\"waiting\"}";
+                return WorkingJson();
             }
             catch (Exception ex)
             {
@@ -357,6 +472,8 @@ namespace Jaci
                     core.Settings.AreDevToolsEnabled = false;
                     core.Settings.IsStatusBarEnabled = false;
                     core.Settings.AreHostObjectsAllowed = false;
+                    core.Settings.IsPasswordAutosaveEnabled = false;
+                    core.Settings.IsGeneralAutofillEnabled = false;
                     core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs args)
                     {
                         try { args.State = CoreWebView2PermissionState.Deny; args.Handled = true; } catch { }
@@ -402,7 +519,8 @@ namespace Jaci
             {
                 finish(null, "Tempo esgotado no login do Google.");
             }, null, 300000, Timeout.Infinite);
-            form.Show(MainForm.Current);
+            if (MainForm.Current == null) form.Show();
+            else form.Show(MainForm.Current);
         }
 
         private void CloseLoginWindow()
@@ -453,33 +571,25 @@ namespace Jaci
                 account.ExpiresAt = tokens.ExpiresAt;
                 account.ConnectedAt = NowIso();
                 account.LastSync = "";
+                account.NeedsLogin = false;
                 lock (_gate)
                 {
                     Account old;
                     if (_accounts.TryGetValue(sessionId, out old) && string.IsNullOrEmpty(account.RefreshToken))
                         account.RefreshToken = old.RefreshToken;
                     _accounts[sessionId] = account;
+                    _tokenJobs.Remove(sessionId);
+                    _syncJobs.Remove(sessionId);
+                    _pullJobs.Remove(sessionId);
+                    _pushJobs.Remove(sessionId);
                 }
                 try
                 {
                     string last = SyncMetadata(sessionId, tokens.AccessToken);
-                    if (!string.IsNullOrEmpty(last))
-                    {
-                        lock (_gate)
-                        {
-                            account.LastSync = last;
-                            SaveAccountsLocked();
-                        }
-                    }
-                    else
-                    {
-                        lock (_gate) SaveAccountsLocked();
-                    }
+                    if (!string.IsNullOrEmpty(last)) account.LastSync = last;
                 }
-                catch
-                {
-                    lock (_gate) SaveAccountsLocked();
-                }
+                catch { }
+                lock (_gate) SaveAccountsLocked();
 
                 lock (_gate)
                 {
@@ -533,65 +643,336 @@ namespace Jaci
 
         private string EnsureAccessToken(string sessionId, Account account)
         {
-            if (!string.IsNullOrEmpty(account.AccessToken) && account.ExpiresAt > NowMs() + 60000)
-                return account.AccessToken;
-            if (string.IsNullOrEmpty(account.RefreshToken))
-                throw new Exception("A conta do Google precisa ser conectada novamente.");
-            Client client;
-            lock (_gate)
+            lock (_refreshLock)
             {
-                if (!_clients.TryGetValue(sessionId, out client))
-                    throw new Exception("Esta conta ainda nao esta configurada no Jaci.");
+                if (account == null)
+                    throw new Exception("A conta do Google precisa ser conectada novamente.");
+                if (!string.IsNullOrEmpty(account.AccessToken) && account.ExpiresAt > NowMs() + 60000)
+                    return account.AccessToken;
+                if (string.IsNullOrEmpty(account.RefreshToken))
+                {
+                    MarkNeedsLogin(sessionId);
+                    throw new Exception("A conta do Google precisa ser conectada novamente.");
+                }
+                Client client;
+                lock (_gate)
+                {
+                    if (!_clients.TryGetValue(sessionId, out client))
+                        throw new Exception("Esta conta ainda nao esta configurada no Jaci.");
+                }
+                Dictionary<string, string> form = new Dictionary<string, string>();
+                form["client_id"] = client.Id;
+                form["client_secret"] = client.Secret;
+                form["refresh_token"] = account.RefreshToken;
+                form["grant_type"] = "refresh_token";
+                string raw;
+                try
+                {
+                    raw = HttpPostForm("https://oauth2.googleapis.com/token", form);
+                }
+                catch (Exception ex)
+                {
+                    string message = (ex.Message ?? "").ToLowerInvariant();
+                    if (message.Contains("invalid_grant") || message.Contains("conectada novamente"))
+                    {
+                        MarkNeedsLogin(sessionId);
+                        throw new Exception("A conta do Google precisa ser conectada novamente.");
+                    }
+                    throw;
+                }
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> data = ser.Deserialize<Dictionary<string, object>>(raw);
+                string access = data == null ? "" : DictText(data, "access_token");
+                if (string.IsNullOrEmpty(access))
+                {
+                    MarkNeedsLogin(sessionId);
+                    throw new Exception("A conta do Google precisa ser conectada novamente.");
+                }
+                long expires = DictLong(data, "expires_in");
+                if (expires <= 0) expires = 3600;
+                string rotated = DictText(data, "refresh_token");
+                lock (_gate)
+                {
+                    account.AccessToken = access;
+                    account.ExpiresAt = NowMs() + (expires * 1000) - 60000;
+                    if (!string.IsNullOrEmpty(rotated)) account.RefreshToken = rotated;
+                    account.NeedsLogin = false;
+                    SaveAccountsLocked();
+                }
+                return access;
             }
-            Dictionary<string, string> form = new Dictionary<string, string>();
-            form["client_id"] = client.Id;
-            form["client_secret"] = client.Secret;
-            form["refresh_token"] = account.RefreshToken;
-            form["grant_type"] = "refresh_token";
-            string raw = HttpPostForm("https://oauth2.googleapis.com/token", form);
-            JavaScriptSerializer ser = new JavaScriptSerializer();
-            Dictionary<string, object> data = ser.Deserialize<Dictionary<string, object>>(raw);
-            string access = data == null ? "" : DictText(data, "access_token");
-            if (string.IsNullOrEmpty(access)) throw new Exception("A conta do Google precisa ser conectada novamente.");
-            long expires = DictLong(data, "expires_in");
-            if (expires <= 0) expires = 3600;
-            lock (_gate)
-            {
-                account.AccessToken = access;
-                account.ExpiresAt = NowMs() + (expires * 1000) - 60000;
-                SaveAccountsLocked();
-            }
-            return access;
         }
 
+        private void MarkNeedsLogin(string sessionId)
+        {
+            lock (_gate)
+            {
+                Account account;
+                if (!_accounts.TryGetValue(sessionId, out account)) return;
+                account.NeedsLogin = true;
+                account.AccessToken = "";
+                account.ExpiresAt = 0;
+                SaveAccountsLocked();
+            }
+        }
+
+        /* Conferencia de metadados, tambem em segundo plano. */
         public string Sync(string sessionId)
         {
             string id = CleanId(sessionId);
             Account account;
+            Job job;
             lock (_gate)
             {
-                if (!_accounts.TryGetValue(id, out account))
-                    return ErrorJson("Conecte a conta do Google primeiro.");
+                if (!_accounts.TryGetValue(id, out account)) return ErrorJson("Conecte a conta do Google primeiro.");
+                if (_syncJobs.TryGetValue(id, out job) && job.State == "working") return WorkingJson();
+                job = new Job();
+                job.State = "working";
+                _syncJobs[id] = job;
             }
-            try
+            Task.Run(new Action(delegate
             {
-                string token = EnsureAccessToken(id, account);
-                string email = "";
-                try { email = FetchEmail(token); } catch { }
-                if (!string.IsNullOrEmpty(email)) account.Email = email;
-                string last = SyncMetadata(id, token);
-                if (!string.IsNullOrEmpty(last)) account.LastSync = last;
-                lock (_gate) SaveAccountsLocked();
+                try
+                {
+                    string token = EnsureAccessToken(id, account);
+                    string last = SyncMetadata(id, token);
+                    if (!string.IsNullOrEmpty(last))
+                    {
+                        lock (_gate) { account.LastSync = last; SaveAccountsLocked(); }
+                    }
+                    lock (_gate)
+                    {
+                        job.State = "ok";
+                        job.LastSync = account.LastSync;
+                        job.Email = account.Email;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lock (_gate)
+                    {
+                        job.State = "error";
+                        job.Error = Friendly(ex);
+                    }
+                }
+            }));
+            return WorkingJson();
+        }
+
+        public string SyncState(string sessionId)
+        {
+            string id = CleanId(sessionId);
+            lock (_gate)
+            {
+                Job job;
+                if (!_syncJobs.TryGetValue(id, out job)) return "{\"state\":\"idle\"}";
+                if (job.State == "error") return ErrorJson(job.Error);
                 Dictionary<string, object> result = new Dictionary<string, object>();
-                result["ok"] = true;
-                result["email"] = account.Email;
-                result["lastSync"] = account.LastSync;
+                result["state"] = job.State;
+                result["ok"] = job.State == "ok";
+                result["email"] = job.Email;
+                result["lastSync"] = job.LastSync;
+                result["error"] = job.Error;
                 return new JavaScriptSerializer().Serialize(result);
             }
-            catch (Exception ex)
+        }
+
+        /* ------------------------------------------------------------
+           Leitura e escrita do arquivo de cada parte
+           ------------------------------------------------------------
+           O host so transporta: baixa o JSON da pasta privada do
+           aplicativo e devolve o texto; a pagina mescla e decide o que
+           enviar de volta. Tudo roda em segundo plano para a janela nunca
+           esperar o Google. */
+
+        public string BeginPull(string sessionId)
+        {
+            string id = CleanId(sessionId);
+            Account account;
+            Job job;
+            lock (_gate)
             {
-                return ErrorJson(Friendly(ex));
+                if (!_accounts.TryGetValue(id, out account)) return ErrorJson("Conecte a conta do Google primeiro.");
+                if (account.NeedsLogin) return ErrorJson("A conta do Google precisa ser conectada novamente.");
+                if (_pullJobs.TryGetValue(id, out job) && job.State == "working") return WorkingJson();
+                job = new Job();
+                job.State = "working";
+                _pullJobs[id] = job;
             }
+            Task.Run(new Action(delegate
+            {
+                try
+                {
+                    string token = EnsureAccessToken(id, account);
+                    DriveFile file = FindAreaFile(id, token);
+                    lock (_gate)
+                    {
+                        job.State = "ok";
+                        job.Content = file.Content;
+                        job.Name = file.Name;
+                        job.Modified = file.Modified;
+                        job.Email = account.Email;
+                        job.Error = "";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lock (_gate)
+                    {
+                        job.State = "error";
+                        job.Error = Friendly(ex);
+                    }
+                }
+            }));
+            return WorkingJson();
+        }
+
+        public string PullState(string sessionId)
+        {
+            string id = CleanId(sessionId);
+            lock (_gate)
+            {
+                Job job;
+                if (!_pullJobs.TryGetValue(id, out job)) return "{\"state\":\"idle\"}";
+                if (job.State == "error") return ErrorJson(job.Error);
+                Dictionary<string, object> result = new Dictionary<string, object>();
+                result["state"] = job.State;
+                result["ok"] = job.State == "ok";
+                result["email"] = job.Email;
+                result["name"] = job.Name;
+                result["modifiedTime"] = job.Modified;
+                result["content"] = job.Content;
+                result["error"] = job.Error;
+                return new JavaScriptSerializer().Serialize(result);
+            }
+        }
+
+        public string BeginPush(string sessionId, string content)
+        {
+            string id = CleanId(sessionId);
+            Account account;
+            Job job;
+            lock (_gate)
+            {
+                if (!_accounts.TryGetValue(id, out account)) return ErrorJson("Conecte a conta do Google primeiro.");
+                if (account.NeedsLogin) return ErrorJson("A conta do Google precisa ser conectada novamente.");
+                if (_pushJobs.TryGetValue(id, out job) && job.State == "working") return WorkingJson();
+                job = new Job();
+                job.State = "working";
+                _pushJobs[id] = job;
+            }
+            string text = content ?? "";
+            Task.Run(new Action(delegate
+            {
+                try
+                {
+                    string token = EnsureAccessToken(id, account);
+                    DriveFile file = FindAreaFile(id, token);
+                    string name = "jaci-" + id + ".json";
+                    string modified = SaveAreaFile(token, file, name, text);
+                    lock (_gate)
+                    {
+                        job.State = "ok";
+                        job.Modified = modified;
+                        job.Name = name;
+                        job.Email = account.Email;
+                        job.Error = "";
+                        account.LastSync = string.IsNullOrEmpty(modified) ? NowIso() : modified;
+                        SaveAccountsLocked();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lock (_gate)
+                    {
+                        job.State = "error";
+                        job.Error = Friendly(ex);
+                    }
+                }
+            }));
+            return WorkingJson();
+        }
+
+        public string PushState(string sessionId)
+        {
+            string id = CleanId(sessionId);
+            lock (_gate)
+            {
+                Job job;
+                if (!_pushJobs.TryGetValue(id, out job)) return "{\"state\":\"idle\"}";
+                if (job.State == "error") return ErrorJson(job.Error);
+                Dictionary<string, object> result = new Dictionary<string, object>();
+                result["state"] = job.State;
+                result["ok"] = job.State == "ok";
+                result["email"] = job.Email;
+                result["name"] = job.Name;
+                result["modifiedTime"] = job.Modified;
+                result["error"] = job.Error;
+                return new JavaScriptSerializer().Serialize(result);
+            }
+        }
+
+        private DriveFile FindAreaFile(string sessionId, string token)
+        {
+            DriveFile result = new DriveFile();
+            string name = "jaci-" + sessionId + ".json";
+            string query = "name='" + name + "' and trashed=false";
+            string url = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=5"
+                + "&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)"
+                + "&q=" + Uri.EscapeDataString(query);
+            string raw = HttpGet(url, token);
+            JavaScriptSerializer ser = new JavaScriptSerializer();
+            Dictionary<string, object> data = ser.Deserialize<Dictionary<string, object>>(raw);
+            object filesObj;
+            if (data == null || !data.TryGetValue("files", out filesObj)) return result;
+            object[] files = filesObj as object[];
+            if (files == null || files.Length == 0) return result;
+            Dictionary<string, object> file = files[0] as Dictionary<string, object>;
+            if (file == null) return result;
+            result.Id = DictText(file, "id");
+            result.Name = DictText(file, "name");
+            result.Modified = DictText(file, "modifiedTime");
+            if (!string.IsNullOrEmpty(result.Id))
+            {
+                string media = "https://www.googleapis.com/drive/v3/files/"
+                    + Uri.EscapeDataString(result.Id) + "?alt=media";
+                result.Content = HttpGet(media, token);
+            }
+            return result;
+        }
+
+        private static string SaveAreaFile(string token, DriveFile file, string name, string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text ?? "");
+            if (bytes.Length > 12 * 1024 * 1024)
+                throw new Exception("O conteudo desta parte ficou grande demais para o Google Drive.");
+            if (!string.IsNullOrEmpty(file.Id))
+            {
+                string url = "https://www.googleapis.com/upload/drive/v3/files/"
+                    + Uri.EscapeDataString(file.Id)
+                    + "?uploadType=media&fields=id,name,modifiedTime";
+                string raw = HttpSend(url, "PATCH", token, "application/json; charset=UTF-8", bytes);
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> data = ser.Deserialize<Dictionary<string, object>>(raw);
+                return data == null ? NowIso() : DictText(data, "modifiedTime");
+            }
+            string boundary = "jaci" + Guid.NewGuid().ToString("N");
+            string metadata = "{\"name\":\"" + name + "\",\"parents\":[\"appDataFolder\"],\"mimeType\":\"application/json\"}";
+            StringBuilder body = new StringBuilder();
+            body.Append("--").Append(boundary).Append("\r\n");
+            body.Append("Content-Type: application/json; charset=UTF-8\r\n\r\n");
+            body.Append(metadata).Append("\r\n");
+            body.Append("--").Append(boundary).Append("\r\n");
+            body.Append("Content-Type: application/json; charset=UTF-8\r\n\r\n");
+            body.Append(text ?? "");
+            body.Append("\r\n--").Append(boundary).Append("--");
+            byte[] multipart = Encoding.UTF8.GetBytes(body.ToString());
+            string inserted = HttpSend(
+                "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime",
+                "POST", token, "multipart/related; boundary=" + boundary, multipart);
+            JavaScriptSerializer parser = new JavaScriptSerializer();
+            Dictionary<string, object> created = parser.Deserialize<Dictionary<string, object>>(inserted);
+            return created == null ? NowIso() : DictText(created, "modifiedTime");
         }
 
         /* Le apenas metadados dos arquivos que o cliente daquela parte ja
@@ -639,7 +1020,9 @@ namespace Jaci
         {
             if (string.IsNullOrEmpty(name)) return false;
             string lower = name.ToLowerInvariant();
-            switch ((sessionId ?? "").ToLowerInvariant())
+            string id = (sessionId ?? "").ToLowerInvariant();
+            if (lower.StartsWith("jaci-")) return lower == "jaci-" + id + ".json";
+            switch (id)
             {
                 case "agenda": return lower.StartsWith("horizonte-");
                 case "cadastros": return lower == "acompanha-digital-backup.json";
@@ -718,6 +1101,26 @@ namespace Jaci
             return ReadResponse(request);
         }
 
+        private static string HttpSend(string url, string method, string token, string contentType, byte[] body)
+        {
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            request.Method = method;
+            request.UserAgent = "Jaci/0.1";
+            request.Timeout = 30000;
+            request.ReadWriteTimeout = 30000;
+            if (!string.IsNullOrEmpty(token)) request.Headers["Authorization"] = "Bearer " + token;
+            if (body != null)
+            {
+                request.ContentType = contentType;
+                request.ContentLength = body.Length;
+                using (Stream stream = request.GetRequestStream())
+                {
+                    stream.Write(body, 0, body.Length);
+                }
+            }
+            return ReadResponse(request);
+        }
+
         private static string ReadResponse(HttpWebRequest request)
         {
             try
@@ -730,6 +1133,8 @@ namespace Jaci
             }
             catch (WebException ex)
             {
+                HttpWebResponse response = ex.Response as HttpWebResponse;
+                int status = response == null ? 0 : (int)response.StatusCode;
                 string body = "";
                 try
                 {
@@ -748,14 +1153,21 @@ namespace Jaci
                     {
                         JavaScriptSerializer ser = new JavaScriptSerializer();
                         Dictionary<string, object> data = ser.Deserialize<Dictionary<string, object>>(body);
-                        string code = data == null ? "" : DictText(data, "error");
-                        if (!string.IsNullOrEmpty(code)) throw new Exception(code);
+                        object errObj;
+                        if (data != null && data.TryGetValue("error", out errObj))
+                        {
+                            Dictionary<string, object> err = errObj as Dictionary<string, object>;
+                            string code = err != null ? DictText(err, "status") : Convert.ToString(errObj);
+                            if (err != null && string.IsNullOrEmpty(code)) code = DictText(err, "message");
+                            if (!string.IsNullOrEmpty(code)) throw new Exception(code);
+                        }
                     }
                     catch (Exception parsed)
                     {
                         if (parsed.Message != "erro") throw;
                     }
                 }
+                if (status == 401) throw new Exception("unauthorized");
                 throw new Exception("Falha de conexao com o Google.");
             }
         }
@@ -773,6 +1185,10 @@ namespace Jaci
             if (lower.Contains("invalid_grant")) return "A conta do Google precisa ser conectada novamente.";
             if (lower.Contains("invalid_client")) return "Esta conta nao esta configurada corretamente no Jaci.";
             if (lower.Contains("deleted_client")) return "Esta conta nao esta mais disponivel no Google.";
+            if (lower.Contains("unauthorized") || lower.Contains("invalid_token") || lower.Contains("invalid credentials"))
+                return "A conexao com o Google expirou. Tente sincronizar de novo.";
+            if (lower.Contains("storagequota") || lower.Contains("quota"))
+                return "O Google Drive da conta esta sem espaco para esta parte do Jaci.";
             if (lower.Contains("timeout") || lower.Contains("tempo esgotado")) return text;
             if (text.Length == 0) return "Nao foi possivel concluir a conexao com o Google.";
             return text;
@@ -816,6 +1232,13 @@ namespace Jaci
             try { return Convert.ToInt64(value); } catch { return 0; }
         }
 
+        private static bool DictBool(Dictionary<string, object> data, string key)
+        {
+            object value;
+            if (data == null || !data.TryGetValue(key, out value) || value == null) return false;
+            try { return Convert.ToBoolean(value); } catch { return false; }
+        }
+
         private static long NowMs()
         {
             return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -831,11 +1254,26 @@ namespace Jaci
             return "{\"ok\":true}";
         }
 
+        private static string WorkingJson()
+        {
+            return "{\"state\":\"working\"}";
+        }
+
+        private static string TokenJson(string token, string email)
+        {
+            Dictionary<string, object> result = new Dictionary<string, object>();
+            result["state"] = "ok";
+            result["ok"] = true;
+            result["token"] = token ?? "";
+            result["email"] = email ?? "";
+            return new JavaScriptSerializer().Serialize(result);
+        }
+
         private static string ErrorJson(string message)
         {
             Dictionary<string, object> result = new Dictionary<string, object>();
-            result["ok"] = false;
             result["state"] = "error";
+            result["ok"] = false;
             result["error"] = message ?? "";
             return new JavaScriptSerializer().Serialize(result);
         }

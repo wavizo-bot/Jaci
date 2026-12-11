@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.1.15 (alfa) — 11/12/2026**
+**Versão 0.1.2.0 (beta) — 11/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -20,19 +20,19 @@ Programa local de cuidado no território para Windows. Reúne cadastros, agenda,
 - Relatórios automáticos na primeira carga: cadastros, agenda (−2 a +1 mês), atendimentos (3 meses anteriores) e dimensionamento, evitando múltiplos logins no SISS.
 - Dimensionamento WISN/WPSN com produção do SISS, PEC, Power BI, tempos, ausências, feriados manuais e capacidade.
 - Configurações na ordem Perfil, Equipe, Comunicação, Integrações, Aparência, Períodos, Segurança, Dados e Registro.
-- Contas do Google Drive por área (Minha agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão) em Configurações > Integrações: o login abre numa janela do próprio Jaci, a tela mostra só o e-mail e a data da última sincronização, e o acesso fica guardado apenas neste computador.
+- Contas do Google Drive por área (Minha agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão) em Configurações > Integrações: o login abre numa janela do próprio Jaci, a tela mostra só o e-mail e a data da última sincronização, e o acesso fica guardado apenas neste computador. Cada área guarda o próprio conteúdo no Drive, soma o que veio de outro computador sem duplicar e envia as edições em segundo plano.
 - Interface com contraste conferido, avatares com iniciais, navegação com voltar/avançar do navegador e versão dinâmica fiel ao pacote instalado.
 
 ## Requisitos
 
 Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. O programa funciona sem internet para consultar e organizar os dados locais.
 
-## Instalar (alfa)
+## Instalar (beta)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.1.15_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.2.0_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.1.15_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.2.0_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

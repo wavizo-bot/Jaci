@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.15 (alfa) - 11/12/2026
+Versão 0.1.2.0 (beta) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.15)
+2. ESTADO ATUAL (0.1.2.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,31 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.2.0 — beta):
+
+- O Jaci entra em fase beta. A numeração volta a terminar em 0 e a próxima
+  versão depois desta é 0.1.3.0.
+- As contas do Google passam a sincronizar conteúdo, não só a data. Minha
+  agenda guarda a agenda própria; Cadastros, as anotações e os registros de
+  cuidado; Grupos, os grupos, as listas e as exclusões; Avisos, as contas,
+  os envios, as programações, as respostas, o histórico e os problemas;
+  Gestão, o dimensionamento. Guias de exames continua lendo o backup do
+  Acompanha Digital.
+- A mesclagem segue as regras do Acompanha Digital e do Caderno de Cuidado:
+  soma sem apagar o que só existe de um lado, reconhece o registro pelo id
+  para não duplicar, resolve edição concorrente pela mais recente e trata a
+  exclusão de grupo como decisão explícita.
+- Envio, recebimento e conferência da nuvem rodam em segundo plano: a
+  janela continua respondendo e o envio sai sozinho alguns segundos depois
+  de cada edição.
+- O acesso é renovado em segundo plano e conferido de tempos em tempos para
+  a conta não cair sem aviso. Se o Google exigir nova entrada, a linha da
+  área mostra "Entrar de novo".
+- Validação: node --check nos scripts, build x64, pacote assinado e teste no
+  app instalado.
+- Pacote: entregas/windows/Jaci_0.1.2.0_x64.msix,
+  SHA256 1F1E46C7F2C6683C76CCDF43B358A6526496FCD1E126C07743F9885FB2009AF3.
 
 Nesta entrega (0.1.1.15):
 
@@ -339,7 +364,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.15_x64.msix  pacote vigente.
+  - Jaci_0.1.2.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -384,13 +409,15 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.15 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.15_x64.msix.
+- Versão atual: 0.1.2.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.2.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
 - Regra: a próxima versão enviada deve ser sempre maior que a última
   enviada, inclusive se um upload for rejeitado. Nunca reutilizar número.
+- A partir da 0.1.2.0 (beta), a revisão do manifesto é sempre 0 e a versão
+  sobe no terceiro número: 0.1.3.0, 0.1.4.0 e assim por diante.
 - O mesmo número aparece em: AppxManifest.xml, Build-MSIX.ps1,
   prototipo/index.html, docs/app/index.html, landing, README, manual e
   documentos legais.
@@ -438,7 +465,7 @@ Histórico resumido:
   reordenado, data em DD/MM e agente pelo primeiro nome.
 - 0.1.1.15 (11/12/2026): moradores do cartão contados só nos endereços
   marcados (os que entram no envio), corrigindo o total do dia inteiro.
-  A versão 0.1.1.15 é o artefato final desta rodada.
+  A versão 0.1.1.15 encerrou a fase alfa.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -517,7 +544,11 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   realizadas • moradores", aviso físico reordenado, data em DD/MM e agente
   pelo primeiro nome.
 - 11/12/2026: 0.1.1.15, moradores do cartão contados apenas nos endereços
-  marcados, que são os que entram no envio.
+  marcados, que são os que entram no envio. A 0.1.1.15 encerrou a fase alfa.
+- 11/12/2026: 0.1.2.0, início do beta, com sincronização de conteúdo das
+  seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
+  grupos, envio e conferência em segundo plano e renovação silenciosa do
+  acesso.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
 
@@ -556,15 +587,15 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.15 ao Partner Center com os assets de loja/.
-2. Resolver a sincronização com Google Drive conforme a seção 5 do
-   Regras.txt (decisão adiada pelo usuário).
+1. Enviar o MSIX 0.1.2.0 ao Partner Center com os assets de loja/.
+2. Acompanhar a sincronização de conteúdo das seis contas Google com a
+   equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
 4. Continuar a validação com a equipe real e registrar cada correção aqui.
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.15).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.2.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

@@ -1839,6 +1839,10 @@ html[data-typeface="direta"] :is(
 .gs-actions { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-left: auto; }
 .gs-loading { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .72rem; margin-top: .9rem; }
 .gs-loading .status-dot { animation: fade-in 1.1s ease-in-out infinite alternate; }
+.gs-cloud-text { color: var(--muted); }
+.gs-cloud-text.is-error { color: var(--clay-deep); }
+.integration-settings-note.is-warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); background: var(--amber-soft); }
+.integration-settings-note.is-warn .icon { color: var(--amber); }
 @media (max-width: 640px) {
   .gs-meta { min-width: 0; }
   .gs-actions { margin-left: 0; width: 100%; }

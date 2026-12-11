@@ -184,12 +184,22 @@ async function guiasDriveToken(force = false) {
   if (!force && g.accessToken && Number(g.expiresAt) > Date.now() + 60000) return g.accessToken;
   /* No Jaci instalado o acesso fica no host, que renova com a
      conta escolhida em Configuracoes > Integracoes. A pagina nunca
-     ve o segredo do cliente. */
+     ve o segredo do cliente. A renovacao roda em segundo plano para
+     nao prender a janela. */
   const host = guiasGoogleHost();
-  if (host && typeof host.GetAccessToken === 'function') {
-    const raw = String(await host.GetAccessToken('guias') || '{}');
-    const result = JSON.parse(raw);
-    if (!result.ok || !result.token) throw new Error(result.error || 'Conecte o Google Drive primeiro.');
+  if (host && typeof host.BeginToken === 'function') {
+    let result = JSON.parse(String(await host.BeginToken('guias') || '{}'));
+    if (result.state === 'working') {
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        result = JSON.parse(String(await host.TokenState('guias') || '{}'));
+        if (result.state === 'ok' && result.token) break;
+        if (result.state === 'error') throw new Error(result.error || 'Conecte o Google Drive primeiro.');
+      }
+    }
+    if (result.state !== 'ok' || !result.token) {
+      throw new Error(result.error || 'Conecte o Google Drive primeiro.');
+    }
     g.accessToken = result.token;
     g.expiresAt = Date.now() + 3000000;
     if (result.email) g.email = result.email;
