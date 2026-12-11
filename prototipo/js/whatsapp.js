@@ -87,6 +87,11 @@ function waEnsureState() {
   if (!Array.isArray(wa.log)) wa.log = [];
   if (!Array.isArray(wa.schedules)) wa.schedules = [];
   if (!wa.contacts || typeof wa.contacts !== 'object') wa.contacts = {};
+  /* Lápides: o que foi excluído aqui não volta pela cópia de outro
+     computador quando a nuvem soma as duas. */
+  if (!Array.isArray(wa.deletedAccounts)) wa.deletedAccounts = [];
+  if (!Array.isArray(wa.deletedSchedules)) wa.deletedSchedules = [];
+  if (!Array.isArray(wa.deletedRules)) wa.deletedRules = [];
   if (typeof wa.seq !== 'number') wa.seq = 0;
   if (typeof wa.running !== 'string') wa.running = '';
   if (!wa.ui || typeof wa.ui !== 'object') wa.ui = {};
@@ -336,6 +341,7 @@ async function waAddAccount(label, aliasInput) {
   try {
     toast('Abrindo a conta no motor...');
     await waApi('POST', '/session/add', { alias });
+    wa.deletedAccounts = wa.deletedAccounts.filter(item => item !== alias);
     waAccountCfg(alias).label = label || alias;
     wa.ui.account = alias;
     await waRefreshSessions();
@@ -361,7 +367,9 @@ async function waRemoveAccount(alias) {
   if (!confirm(`Remover a conta ${cfg.label || alias} deste computador? A sessão precisará de QR novo.`)) return;
   try {
     await waApi('POST', '/session/remove', { alias });
-    delete waEnsureState().accounts[alias];
+    const wa = waEnsureState();
+    delete wa.accounts[alias];
+    if (!wa.deletedAccounts.includes(alias)) wa.deletedAccounts.push(alias);
     await waRefreshSessions();
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof render === 'function') render(true);
@@ -1648,7 +1656,13 @@ async function waHandleAction(action, dataset) {
     }
     case 'schedule-delete': {
       const index = wa.schedules.findIndex(item => item.id === dataset.id);
-      if (index >= 0 && confirm('Excluir este agendamento?')) { wa.schedules.splice(index, 1); if (typeof savePrefs === 'function') savePrefs(); if (typeof render === 'function') render(true); }
+      if (index >= 0 && confirm('Excluir este agendamento?')) {
+        wa.schedules.splice(index, 1);
+        if (!Array.isArray(wa.deletedSchedules)) wa.deletedSchedules = [];
+        if (!wa.deletedSchedules.includes(dataset.id)) wa.deletedSchedules.push(dataset.id);
+        if (typeof savePrefs === 'function') savePrefs();
+        if (typeof render === 'function') render(true);
+      }
       break;
     }
     case 'stop-schedules':
@@ -1836,6 +1850,7 @@ document.addEventListener('submit', async event => {
     wa.ui.tab = 'agendamentos';
     if (state.page === 'avisos') { if (typeof render === 'function') render(true); }
     else if (typeof navigate === 'function') navigate('avisos');
+    if (Array.isArray(wa.deletedSchedules)) wa.deletedSchedules = wa.deletedSchedules.filter(item => item !== id);
     if (mode === 'now') {
       toast('Enviando ao grupo dentro da cota. O andamento fica em Agendamentos.');
       waRunSchedule(id).catch(error => toast(error.message, 'error'));
@@ -1851,8 +1866,9 @@ document.addEventListener('submit', async event => {
     const when = String(data.get('when') || '');
     const text = String(data.get('text') || '').trim();
     if (!when || !text) { toast('Informe o horário e a mensagem.', 'error'); return; }
+    const scheduleId = `wa-${Date.now().toString(36)}`;
     wa.schedules.unshift({
-      id: `wa-${Date.now().toString(36)}`,
+      id: scheduleId,
       source,
       label: WA_SOURCES[source] ? WA_SOURCES[source].label : source,
       when,
@@ -1876,6 +1892,7 @@ document.addEventListener('submit', async event => {
       failedKeys: [],
       createdAt: new Date().toISOString()
     });
+    if (Array.isArray(wa.deletedSchedules)) wa.deletedSchedules = wa.deletedSchedules.filter(item => item !== scheduleId);
     if (typeof savePrefs === 'function') savePrefs();
     closeModal();
     wa.ui.tab = 'agendamentos';

@@ -143,6 +143,39 @@ function cloudMergeDocuments(local, remote) {
   };
 }
 
+/* Tira do documento o que já tem lápide, para a cópia no Drive não crescer
+   com registro apagado esperando a próxima mesclagem. */
+function cloudPrune(area, document) {
+  if (!document || !document.data) return document;
+  const data = cloudClone(document.data) || {};
+  if (area === 'grupos') {
+    const deleted = new Set((data.deletedGroups || []).map(String));
+    if (Array.isArray(data.customGroups)) {
+      data.customGroups = data.customGroups.filter(group => !deleted.has(String(group && group.id)));
+    }
+  }
+  if (area === 'avisos') {
+    const accounts = new Set((data.deletedAccounts || []).map(String));
+    if (data.accounts && typeof data.accounts === 'object') {
+      Object.keys(data.accounts).forEach(alias => { if (accounts.has(String(alias))) delete data.accounts[alias]; });
+    }
+    const schedules = new Set((data.deletedSchedules || []).map(String));
+    if (Array.isArray(data.schedules)) {
+      data.schedules = data.schedules.filter(item => !schedules.has(String(item && item.id)));
+    }
+    const rules = new Set((data.deletedRules || []).map(String));
+    if (Array.isArray(data.rules)) {
+      data.rules = data.rules.filter(item => !rules.has(String(item && item.id)));
+    }
+    ['ruleSent', 'ruleBaseline', 'ruleLast'].forEach(key => {
+      if (!data[key] || typeof data[key] !== 'object') return;
+      Object.keys(data[key]).forEach(id => { if (rules.has(String(id))) delete data[key][id]; });
+    });
+  }
+  document.data = data;
+  return document;
+}
+
 /* ---------------- O que cada parte guarda ---------------- */
 
 function cloudBuildCadastros() {
@@ -170,12 +203,19 @@ function cloudBuildCadastros() {
 }
 
 function cloudBuildAvisos() {
-  const wa = typeof waEnsureState === 'function' ? waEnsureState() : (state.wa || {});
+  const wa = typeof waRulesEnsure === 'function' ? waRulesEnsure() : (typeof waEnsureState === 'function' ? waEnsureState() : (state.wa || {}));
   const auto = wa.autoReply || {};
   return {
     accounts: cloudClone(wa.accounts || {}),
     contacts: cloudClone(wa.contacts || {}),
     schedules: cloudClone(wa.schedules || []),
+    rules: cloudClone(wa.rules || []),
+    ruleSent: cloudClone(wa.ruleSent || {}),
+    ruleBaseline: cloudClone(wa.ruleBaseline || {}),
+    ruleLast: cloudClone(wa.ruleLast || {}),
+    deletedAccounts: cloudClone(wa.deletedAccounts || []),
+    deletedSchedules: cloudClone(wa.deletedSchedules || []),
+    deletedRules: cloudClone(wa.deletedRules || []),
     seq: Number(wa.seq) || 0,
     log: cloudClone((wa.log || []).slice(0, 500)),
     autoReply: {
@@ -249,6 +289,30 @@ function cloudApplyAvisos(data) {
   if (data.accounts && typeof data.accounts === 'object') wa.accounts = data.accounts;
   if (data.contacts && typeof data.contacts === 'object') wa.contacts = data.contacts;
   if (Array.isArray(data.schedules)) wa.schedules = data.schedules;
+  if (Array.isArray(data.rules)) wa.rules = data.rules;
+  ['ruleSent', 'ruleBaseline', 'ruleLast'].forEach(key => {
+    if (data[key] && typeof data[key] === 'object') wa[key] = data[key];
+  });
+  /* Exclusão é decisão explícita: o que foi apagado em um computador fica
+     registrado e não volta pela cópia do outro. */
+  ['deletedAccounts', 'deletedSchedules', 'deletedRules'].forEach(key => {
+    const incoming = Array.isArray(data[key]) ? data[key].map(String) : [];
+    const current = Array.isArray(wa[key]) ? wa[key].map(String) : [];
+    wa[key] = Array.from(new Set(current.concat(incoming)));
+  });
+  const deletedAccounts = new Set(wa.deletedAccounts);
+  Object.keys(wa.accounts || {}).forEach(alias => {
+    if (deletedAccounts.has(String(alias))) delete wa.accounts[alias];
+  });
+  const deletedSchedules = new Set(wa.deletedSchedules);
+  wa.schedules = (wa.schedules || []).filter(item => !item || !deletedSchedules.has(String(item.id)));
+  const deletedRules = new Set(wa.deletedRules);
+  wa.rules = (wa.rules || []).filter(item => !item || !deletedRules.has(String(item.id)));
+  deletedRules.forEach(id => {
+    delete wa.ruleSent[id];
+    delete wa.ruleBaseline[id];
+    delete wa.ruleLast[id];
+  });
   if (data.autoReply && typeof data.autoReply === 'object') {
     const auto = wa.autoReply || (wa.autoReply = {});
     ['enabled', 'keywords', 'template', 'intervalMin', 'cooldownHours'].forEach(key => {
@@ -402,7 +466,7 @@ async function cloudSyncArea(area, options = {}) {
     }
 
     const local = cloudLocalDocument(area);
-    const merged = cloudMergeDocuments(local, remote);
+    const merged = cloudPrune(area, cloudMergeDocuments(local, remote));
     const localHash = cloudCanon(local.data);
     const remoteHash = remote ? cloudCanon(remote.data) : '';
     const mergedHash = cloudCanon(merged.data);

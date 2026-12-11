@@ -1805,6 +1805,7 @@ document.addEventListener('submit', event => {
     rule.createdAt = new Date().toISOString();
     rule.enabled = true;
     wa.rules.unshift(rule);
+    if (Array.isArray(wa.deletedRules)) wa.deletedRules = wa.deletedRules.filter(item => item !== rule.id);
   }
   /* Se o tipo, a fonte ou o público mudou, a linha de base é refeita para
      não tratar eventos antigos como se já tivessem sido avisados. */
@@ -1876,6 +1877,8 @@ async function waRulesHandleAction(action, dataset) {
       delete wa.ruleSent[rule.id];
       delete wa.ruleBaseline[rule.id];
       delete wa.ruleLast[rule.id];
+      if (!Array.isArray(wa.deletedRules)) wa.deletedRules = [];
+      if (!wa.deletedRules.includes(rule.id)) wa.deletedRules.push(rule.id);
       if (typeof savePrefs === 'function') savePrefs();
       if (typeof render === 'function') render(true);
       toast('Programação excluída.');

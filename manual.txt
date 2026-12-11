@@ -99,7 +99,7 @@ Nesta entrega (0.1.2.0 — beta):
 - Validação: node --check nos scripts, build x64, pacote assinado e teste no
   app instalado.
 - Pacote: entregas/windows/Jaci_0.1.2.0_x64.msix,
-  SHA256 AF36C8ECC6A2B0EE3E51451358362D0B43BEC575A331163CF1ECE9EECBF1924F.
+  SHA256 3C1CE0453A3BBFBAC846D414D82CAF50A28CB5F5B0C49C6B463CBF090D9C6F11.
 
 Nesta entrega (0.1.1.15):
 
