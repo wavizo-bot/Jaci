@@ -849,7 +849,10 @@ function visitDayCounts(date) {
   const groups = visitAddressGroups(list);
   const done = groupListCount(groups, 'realizada');
   const missed = groupListCount(groups, 'nao');
-  const people = groups.reduce((total, group) => total + group.patients.length, 0);
+  /* O cartão mostra as pessoas dos endereços já marcados, que são as que
+     entram no envio — não os moradores de todo o recorte do dia. */
+  const marked = groups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
+  const people = marked.reduce((total, group) => total + group.patients.length, 0);
   return { addresses: groups.length, people, done, missed, pending: Math.max(0, groups.length - done - missed) };
 }
 function groupListCount(groups, outcome) {

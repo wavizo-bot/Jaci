@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.13 (alfa) - 11/12/2026
+Versão 0.1.1.14 (alfa) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.13)
+2. ESTADO ATUAL (0.1.1.14)
 ======================================================================
 
 Pronto e validado:
@@ -76,22 +76,30 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.13):
+Nesta entrega (0.1.1.14):
 
-- Cartão do dia salvo em Visitas mais direto: mostra a data e, na mesma
-  linha, "2 realizadas • 0 não realizadas • 8 moradores", com os selos de
-  envio. A contagem de endereços e o "sem marcação" saíram do cartão; os
-  moradores são as pessoas do dia, não as casas.
+- Cartão do dia salvo em Visitas: "2 realizadas • 0 não realizadas • 8
+  moradores" na mesma linha, sem "endereços" e sem "sem marcação". Os
+  moradores são contados só nos endereços já marcados como realizados ou
+  não realizados — os mesmos que entram no envio — e não em todo o recorte
+  do dia, que podia passar de 2.000 pessoas.
 - Aviso físico reordenado: Título da ficha; Profissional e Especialidade;
   Data, Hora e Cadastro; Nome da pessoa e Endereço; Agente e Equipe. Os
   campos da mesma linha ficam juntos no formulário.
 - A data da ficha, da fila e da impressão passou a DD/MM.
 - O agente aparece pelo primeiro nome no preenchimento, na fila e na ficha
   impressa; o nome completo continua guardado na base.
-- Validação no app instalado 0.1.1.13 (CDP): rodapé 0.1.1.13, 0 erros de
-  script, nenhum modal, cartão do dia sem "endereços"/"sem marcação" e com
-  os moradores na mesma linha, formulário na ordem nova, data 11/12 e agente
-  "Joana" no lugar do nome completo na ficha impressa.
+- Validação no app instalado 0.1.1.14 (CDP): rodapé 0.1.1.14, 0 erros de
+  script, nenhum modal, cartão com os moradores dos endereços marcados,
+  formulário na ordem nova, data 11/12 e agente "Joana" na ficha impressa.
+- Pacote: entregas/windows/Jaci_0.1.1.14_x64.msix,
+  SHA256 2B76A82E330287D262FF30AB947D7637788D64000FD2A6A854383BA53D144DF1.
+
+Nesta entrega anterior (0.1.1.13):
+
+- Cartão do dia salvo em Visitas com realizadas, não realizadas e
+  moradores na mesma linha.
+- Aviso físico reordenado, data em DD/MM e agente pelo primeiro nome.
 - Pacote: entregas/windows/Jaci_0.1.1.13_x64.msix,
   SHA256 DF5CCC8D554C9F7F4250575960741F773415BE3AE4DB98985B173E431EA0F6EF.
 
@@ -308,7 +316,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.13_x64.msix  pacote vigente.
+  - Jaci_0.1.1.14_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -353,8 +361,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.13 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.13_x64.msix.
+- Versão atual: 0.1.1.14 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.14_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -403,9 +411,11 @@ Histórico resumido:
   e "visita X de N" na barra lateral, janela do SissOnline oculta, parada e
   retomada pelo cartão, conclusão automática do dia, envio simultâneo ao
   SISS e às Arboviroses e seleção preservada.
-- 0.1.1.13 (11/12/2026): cartão do dia salvo com moradores em vez de
-  endereços, aviso físico reordenado, data em DD/MM e agente pelo primeiro
-  nome. A versão 0.1.1.13 é o artefato final desta rodada.
+- 0.1.1.13 (11/12/2026): cartão do dia salvo com moradores, aviso físico
+  reordenado, data em DD/MM e agente pelo primeiro nome.
+- 0.1.1.14 (11/12/2026): moradores do cartão contados só nos endereços
+  marcados (os que entram no envio), corrigindo o total do dia inteiro.
+  A versão 0.1.1.14 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -483,6 +493,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 - 11/12/2026: 0.1.1.13, cartão do dia salvo com "realizadas • não
   realizadas • moradores", aviso físico reordenado, data em DD/MM e agente
   pelo primeiro nome.
+- 11/12/2026: 0.1.1.14, moradores do cartão contados apenas nos endereços
+  marcados, que são os que entram no envio.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
 
@@ -521,7 +533,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.13 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.14 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -529,7 +541,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.13).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.14).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
