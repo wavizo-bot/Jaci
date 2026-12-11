@@ -803,8 +803,7 @@ namespace Jaci
             {
                 try
                 {
-                    string token = EnsureAccessToken(id, account);
-                    DriveFile file = FindAreaFile(id, token);
+                    DriveFile file = PullAreaFile(id, account);
                     lock (_gate)
                     {
                         job.State = "ok";
@@ -866,10 +865,8 @@ namespace Jaci
             {
                 try
                 {
-                    string token = EnsureAccessToken(id, account);
-                    DriveFile file = FindAreaFile(id, token);
                     string name = "jaci-" + id + ".json";
-                    string modified = SaveAreaFile(token, file, name, text);
+                    string modified = PushAreaFile(id, account, name, text);
                     lock (_gate)
                     {
                         job.State = "ok";
@@ -910,6 +907,49 @@ namespace Jaci
                 result["error"] = job.Error;
                 return new JavaScriptSerializer().Serialize(result);
             }
+        }
+
+        private DriveFile PullAreaFile(string sessionId, Account account)
+        {
+            string token = EnsureAccessToken(sessionId, account);
+            try
+            {
+                return FindAreaFile(sessionId, token);
+            }
+            catch (Exception first)
+            {
+                if (!IsUnauthorized(first)) throw;
+                /* O acesso venceu antes da hora (relogio ou revogacao parcial):
+                   renova uma vez e repete, sem pedir login de novo. */
+                lock (_gate) { account.AccessToken = ""; account.ExpiresAt = 0; }
+                token = EnsureAccessToken(sessionId, account);
+                return FindAreaFile(sessionId, token);
+            }
+        }
+
+        private string PushAreaFile(string sessionId, Account account, string name, string text)
+        {
+            string token = EnsureAccessToken(sessionId, account);
+            try
+            {
+                DriveFile file = FindAreaFile(sessionId, token);
+                return SaveAreaFile(token, file, name, text);
+            }
+            catch (Exception first)
+            {
+                if (!IsUnauthorized(first)) throw;
+                lock (_gate) { account.AccessToken = ""; account.ExpiresAt = 0; }
+                token = EnsureAccessToken(sessionId, account);
+                DriveFile retry = FindAreaFile(sessionId, token);
+                return SaveAreaFile(token, retry, name, text);
+            }
+        }
+
+        private static bool IsUnauthorized(Exception ex)
+        {
+            string message = ((ex == null ? "" : ex.Message) ?? "").ToLowerInvariant();
+            return message.Contains("unauthorized") || message.Contains("invalid_token")
+                || message.Contains("invalid credentials") || message.Contains("401");
         }
 
         private DriveFile FindAreaFile(string sessionId, string token)

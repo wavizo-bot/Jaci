@@ -146,7 +146,7 @@ function gsSettingsCardHtml() {
         <span class="spacer"></span>
         <span class="tiny muted">${icon('lock')}A conta fica guardada s&oacute; neste computador.</span>
       </div>` : gsRowsHtml()}
-      <div class="integration-settings-note">${icon('shield')}<span>O Jaci n&atilde;o pede chave de API, ID de cliente nem nada t&eacute;cnico. Cada login abre a janela do Google dentro do pr&oacute;prio Jaci e pode ser fechada a qualquer momento. O acesso fica guardado neste computador e pode ser apagado em <strong>Desconectar</strong>.</span></div>
+      <div class="integration-settings-note">${icon('shield')}<span>O Jaci n&atilde;o pede chave de API, ID de cliente nem nada t&eacute;cnico. Cada login abre a janela do Google dentro do pr&oacute;prio Jaci e pode ser fechada a qualquer momento. O acesso fica guardado neste computador, &eacute; renovado sozinho enquanto o Jaci estiver em uso e pode ser apagado em <strong>Desconectar</strong>.</span></div>
     </div>
   </section>`;
 }
