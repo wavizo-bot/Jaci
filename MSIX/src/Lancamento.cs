@@ -67,6 +67,7 @@ namespace Jaci
         private bool _entradaEmCurso;
         private bool _unidadeEmCurso;
         private bool _indoParaFichas;
+        private bool _abertaParaPessoa;
         private int _tentativasFichas;
         private static LancamentoWindow _instancia;
         private static bool _forcarFechamento;
@@ -116,7 +117,12 @@ namespace Jaci
             Width = 1180;
             Height = 840;
             MinimumSize = new System.Drawing.Size(900, 640);
-            StartPosition = FormStartPosition.CenterScreen;
+            /* A janela abre fora da tela: o site trabalha sem o navegador
+               aparecer. Só vem para a frente quando a pessoa pede (ou quando o
+               site exige login manual). */
+            StartPosition = FormStartPosition.Manual;
+            Location = new System.Drawing.Point(-32000, -32000);
+            ShowInTaskbar = false;
 
             _faixa.Dock = DockStyle.Top;
             _faixa.Height = 34;
@@ -205,21 +211,46 @@ namespace Jaci
             }
         }
 
+        protected override bool ShowWithoutActivation
+        {
+            get { return !_abertaParaPessoa; }
+        }
+
+        /* Início invisível: o WebView2 completa o login e o preenchimento sem
+           abrir janela na frente da pessoa. */
+        public void AbrirOculto()
+        {
+            if (IsDisposed) return;
+            _abertaParaPessoa = false;
+            if (Visible) return;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Location = new System.Drawing.Point(-32000, -32000);
+            Show();
+            /* Alguns temas do Windows reposicionam a janela no Show; repetir
+               depois garante que ela fique fora da tela. */
+            Location = new System.Drawing.Point(-32000, -32000);
+        }
+
         public void Abrir()
         {
             if (IsDisposed) return;
+            _abertaParaPessoa = true;
             if (!Visible) Show();
+            ShowInTaskbar = true;
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            var area = Screen.FromControl(this).WorkingArea;
+            Location = new System.Drawing.Point(
+                area.Left + Math.Max(0, (area.Width - Width) / 2),
+                area.Top + Math.Max(0, (area.Height - Height) / 2));
             Activate();
         }
 
         public void NavegarParaFichas()
         {
-            if (!_pronta)
-            {
-                Abrir();
-                return;
-            }
+            /* A inicialização do WebView2 é assíncrona e já navega para /start
+               sozinha; não abrir a janela só porque ela ainda não está pronta. */
+            if (!_pronta) return;
             string atual = "";
             try { atual = _core.Source ?? ""; } catch { }
             if (atual.IndexOf("/cds/fichavisitadomiciliar", StringComparison.OrdinalIgnoreCase) < 0)
@@ -240,7 +271,6 @@ namespace Jaci
             if (_host != null) _host.DefinirUrl(url);
             if (url.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                _host.DefinirLogin();
                 _faixa.Text = "Entrando no SissOnline com o login guardado neste computador…";
                 if (TemAcessoSalvo() && !_entradaEmCurso)
                 {
@@ -249,7 +279,11 @@ namespace Jaci
                 }
                 else if (!TemAcessoSalvo() && !_entradaEmCurso)
                 {
+                    /* Sem acesso guardado o login é manual: aí sim a janela
+                       precisa aparecer. */
+                    _host.DefinirLogin();
                     _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                    Abrir();
                 }
                 return;
             }
@@ -284,6 +318,19 @@ namespace Jaci
                 && !string.IsNullOrWhiteSpace(_desafio);
         }
 
+        /* O script de login às vezes relata falha de desafio depois de o site
+           já ter aberto a sessão. Se a página atual não é mais login nem
+           autenticação, não faz sentido pedir a senha de novo — basta seguir. */
+        private bool JaPassouDoLogin()
+        {
+            string atual = "";
+            try { atual = _core.Source ?? ""; } catch { }
+            if (atual.IndexOf("pec.jundiai.sp.gov.br", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            if (atual.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (atual.IndexOf("authentication", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return true;
+        }
+
         /* Login feito na própria janela, com o cartão/senha/desafio que o
            Jaci já usa para buscar a agenda. Roda fora do evento de navegação
            para poder esperar as telas do site sem reentrar no evento. */
@@ -307,16 +354,38 @@ namespace Jaci
                 }
                 else
                 {
-                    _host.RegistrarInfo("O login guardado não entrou sozinho: " + Motivo(resposta), "aviso");
-                    _host.DefinirLogin();
-                    _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                    if (JaPassouDoLogin())
+                    {
+                        _cartao = _senha = _desafio = "";
+                        _host.RegistrarInfo("O site avisou do login depois de a sessão já ter entrado. Continuando o envio.", "aviso");
+                        _faixa.Text = "Login concluído. Abrindo a tela de visitas.";
+                        NavegarFichas();
+                    }
+                    else
+                    {
+                        _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                        _host.RegistrarInfo("O login guardado não entrou sozinho: " + Motivo(resposta), "aviso");
+                        _host.DefinirLogin();
+                        Abrir();
+                    }
                 }
             }
             catch (Exception ex)
             {
-                _host.RegistrarInfo("Falha no login automático: " + Limpar(ex.Message), "aviso");
-                _host.DefinirLogin();
-                _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                if (JaPassouDoLogin())
+                {
+                    _cartao = _senha = _desafio = "";
+                    _host.RegistrarInfo("O site avisou do login depois de a sessão já ter entrado. Continuando o envio.", "aviso");
+                    _faixa.Text = "Login concluído. Abrindo a tela de visitas.";
+                    NavegarFichas();
+                }
+                else
+                {
+                    _host.RegistrarInfo("Falha no login automático: " + Limpar(ex.Message), "aviso");
+                    _host.DefinirLogin();
+                    _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                    Abrir();
+                }
             }
             finally
             {
@@ -340,6 +409,7 @@ namespace Jaci
                     if (resposta != "ok")
                     {
                         _faixa.Text = "Escolha a unidade nesta janela. O Jaci continua sozinho depois.";
+                        Abrir();
                         return;
                     }
                     NavegarFichas();
@@ -348,6 +418,7 @@ namespace Jaci
                 {
                     _host.RegistrarInfo("A unidade não abriu sozinha: " + Limpar(ex.Message), "aviso");
                     _faixa.Text = "Escolha a unidade nesta janela. O Jaci continua sozinho depois.";
+                    Abrir();
                 }
                 finally
                 {
@@ -376,6 +447,7 @@ namespace Jaci
             if (_tentativasFichas >= 4)
             {
                 _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                Abrir();
                 return;
             }
             _tentativasFichas += 1;
@@ -397,6 +469,7 @@ namespace Jaci
                     {
                         _host.RegistrarInfo("A Ficha de Visita Domiciliar não abriu pelo menu do SissOnline.", "aviso");
                         _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                        Abrir();
                     }
                     else if (_host.EmExecucao)
                     {
@@ -408,6 +481,7 @@ namespace Jaci
                 {
                     _host.RegistrarInfo("A Ficha de Visita Domiciliar não abriu: " + Limpar(ex.Message), "aviso");
                     _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                    Abrir();
                 }
                 finally
                 {
@@ -615,6 +689,7 @@ namespace Jaci
         private int _indice;
         private int _diaTotal;
         private int _total;
+        private readonly List<int> _pessoasPorDia = new List<int>();
         private int _ok;
         private int _puladas;
         private int _feitas;
@@ -664,6 +739,7 @@ namespace Jaci
                 _ultimoErro = "";
                 _diaTotal = 0;
                 _total = 0;
+                _pessoasPorDia.Clear();
                 JulgarTotal(planoJson);
             }
             Registrar("Sessão de lançamento aberta.", "info");
@@ -672,7 +748,7 @@ namespace Jaci
             {
                 var janela = LancamentoWindow.Garantir(this);
                 janela.ReiniciarAcesso(cartao, senha, desafio);
-                janela.Abrir();
+                janela.AbrirOculto();
                 janela.NavegarParaFichas();
             }
             catch (Exception ex)
@@ -699,11 +775,14 @@ namespace Jaci
                 {
                     var dia = diaObj as Dictionary<string, object>;
                     object pessoasObj;
+                    int qtd = 0;
                     if (dia != null && dia.TryGetValue("pessoas", out pessoasObj))
                     {
                         var pessoas = pessoasObj as System.Collections.IList;
-                        if (pessoas != null) totalPessoas += pessoas.Count;
+                        if (pessoas != null) qtd = pessoas.Count;
                     }
+                    _pessoasPorDia.Add(qtd);
+                    totalPessoas += qtd;
                 }
                 _diaTotal = dias.Count;
                 _total = totalPessoas;
@@ -727,6 +806,13 @@ namespace Jaci
                 sb.Append(",\"diaTotal\":").Append(_diaTotal);
                 sb.Append(",\"indice\":").Append(_indice);
                 sb.Append(",\"total\":").Append(_total);
+                sb.Append(",\"pessoasPorDia\":[");
+                for (int i = 0; i < _pessoasPorDia.Count; i += 1)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(_pessoasPorDia[i]);
+                }
+                sb.Append(']');
                 sb.Append(",\"ok\":").Append(_ok);
                 sb.Append(",\"puladas\":").Append(_puladas);
                 sb.Append(",\"feitas\":").Append(_feitas);
@@ -783,7 +869,7 @@ namespace Jaci
             try
             {
                 var janela = LancamentoWindow.Garantir(this);
-                janela.Abrir();
+                janela.AbrirOculto();
                 janela.NavegarParaFichas();
             }
             catch (Exception ex)
@@ -910,7 +996,7 @@ namespace Jaci
                     _diaTotal = Inteiro(dados, "diaTotal", _diaTotal);
                     _indice = Math.Max(0, Inteiro(dados, "i", 1) - 1);
                     int total = Inteiro(dados, "total", 0);
-                    if (total > 0) _total = total;
+                    if (total > 0 && _total <= 0) _total = total;
                     if (_estado == "login" || _estado == "abrindo") _estado = "rodando";
                 }
             }
@@ -922,7 +1008,7 @@ namespace Jaci
                     _diaTotal = Inteiro(dados, "diaTotal", _diaTotal);
                     _indice = 0;
                     int total = Inteiro(dados, "total", 0);
-                    if (total > 0) _total = total;
+                    if (total > 0 && _total <= 0) _total = total;
                     _estado = "rodando";
                 }
             }

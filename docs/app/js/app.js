@@ -1710,7 +1710,7 @@ function dispatchAction(action, element) {
       if (!dates.length) { toast('Selecione pelo menos um dia salvo para excluir.', 'error'); break; }
       const sentAny = dates.filter(date => {
         const sent = state.visitSent[date] || {};
-        return Boolean(sent.siss || sent.arbo);
+        return Boolean(sent.siss || sent.arboviroses);
       });
       showModal({
         title: dates.length === 1 ? 'Excluir dia salvo' : `Excluir ${dates.length} dias salvos`,
@@ -1744,7 +1744,7 @@ function dispatchAction(action, element) {
     case 'visit-day-delete': {
       const date = dataset.date;
       const sent = state.visitSent[date] || {};
-      const alreadySent = Boolean(sent.siss || sent.arbo);
+      const alreadySent = Boolean(sent.siss || sent.arboviroses);
       showModal({
         title: 'Excluir dia salvo',
         subtitle: fmtDate(date),
@@ -1780,7 +1780,7 @@ function dispatchAction(action, element) {
       state.visitSelection = [];
       render(true);
       break;
-    case 'visit-send': openVisitSync(dataset.channel || 'siss'); break;
+    case 'visit-send': startVisitSend(dataset.channel || 'siss'); break;
     case 'visit-send-days': {
       const channel = dataset.channel || 'siss';
       const dates = savedDaySelected();
@@ -1796,81 +1796,12 @@ function dispatchAction(action, element) {
       }
       /* Envia o que está marcado; endereço sem marcação não entra no plano. */
       state.visitSelection = markedVisits.map(visit => visit.id);
-      openVisitSync(channel);
-      break;
-    }
-    case 'plan-preview': openSissAutoPlan(dataset.channel || 'arboviroses'); break;
-    case 'plan-download': downloadSissAutoPlans(dataset.channel || 'arboviroses'); break;
-    case 'plan-download-one': {
-      const plans = buildSissAutoPlans(dataset.channel || 'arboviroses');
-      const item = plans[Number(dataset.planIndex)];
-      if (!item) { toast('Esse plano não está mais disponível.', 'error'); break; }
-      downloadFile(sissAutoPlanFileName(item.plano, dataset.channel || 'arboviroses'), JSON.stringify(item.plano, null, 1), 'application/json;charset=utf-8');
-      toast(`Plano de ${item.bairro || 'bairro'} baixado com ${item.casas} ${item.casas === 1 ? 'imóvel' : 'imóveis'}.`);
-      break;
-    }
-    case 'plan-copy': {
-      const plans = buildSissAutoPlans(dataset.channel || 'arboviroses');
-      if (!plans.length) { toast('Nada para copiar.', 'error'); break; }
-      const text = plans.length === 1 ? JSON.stringify(plans[0].plano, null, 1) : JSON.stringify(plans.map(item => item.plano), null, 1);
-      copyText(text)
-        .then(() => toast('Plano de visitas do Jaci copiado.'))
-        .catch(() => toast('Não foi possível copiar neste navegador.', 'error'));
-      break;
-    }
-    case 'visit-send-confirm': {
-      const channel = dataset.channel || 'siss';
-      if (channel === 'arboviroses' && !state.integrations.arboviroses.configured) {
-        toast('Salve o login das Arboviroses antes de enviar.', 'error');
-        break;
-      }
-      const selected = selectedConferenceVisits();
-      if (!selected.length) {
-        toast('Nenhum endereço selecionado.', 'error');
-        break;
-      }
-      const marked = selected.filter(visit => ['realizada', 'nao'].includes(visitOutcome(visit)));
-      if (!marked.length) {
-        toast('Marque as visitas como realizadas ou não realizadas antes de enviar.', 'error');
-        break;
-      }
-      if (channel === 'siss') {
-        openSissPlanHandoff('siss');
-        break;
-      }
-      /* Arboviroses: o painel oficial abre no próprio clique, com as visitas
-         já preparadas. Sem uma segunda tela de confirmação depois do envio. */
-      const result = applyVisitOutcomes(selected.map(visit => visit.id), channel);
-      const sentDates = [...new Set(marked.map(visit => visit.date))];
-      sentDates.forEach(date => {
-        const dayGroups = visitAddressGroups(VISITS.filter(visit => visit.date === date));
-        const markedGroups = dayGroups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
-        const value = markedGroups.length < dayGroups.length ? 'parcial' : 'completo';
-        state.visitSent[date] = Object.assign({}, state.visitSent[date], { [channel]: value });
-      });
-      savePrefs();
-      /* As contagens precisam ser lidas antes de limpar a seleção. */
-      const arboTotals = planTotals(buildSissAutoPlans('arboviroses'));
-      state.visitSelection = [];
-      closeModal();
-      render(true);
-      toast(`${result.total} visita${result.total === 1 ? '' : 's'} • ${arboTotals.casas} ${arboTotals.casas === 1 ? 'imóvel' : 'imóveis'} • ${arboTotals.planos} bairro${arboTotals.planos === 1 ? '' : 's'}. Revise e salve no painel que abriu.`);
-      launchArboviroses();
-      break;
-    }
-    case 'visit-send-register': {
-      /* A pessoa confirmou que lançou o dia no site. Agora sim o Jaci grava
-         o comprovante local — antes disso, nada é marcado como enviado. */
-      registerSentDay(dataset.channel || 'siss');
+      startVisitSend(channel);
       break;
     }
     case 'lanc-show': sissLancamentoShow(); break;
     case 'lanc-stop': sissLancamentoStop(); break;
     case 'lanc-resume': sissLancamentoResume(); break;
-    case 'open-siss-site': {
-      window.open('https://pec.jundiai.sp.gov.br/start', '_blank', 'noopener');
-      break;
-    }
     case 'visit-start': closeModal(); openVisitDrawer(dataset.visit); break;
     case 'visit-record': openVisitRecord(dataset.visit); break;
     case 'visit-miss': {
@@ -2512,19 +2443,77 @@ async function testIntegration(kind) {
   if (state.page === 'config' && state.settingsTab === 'integracoes') render(true);
   toast('Não foi possível alcançar as Arboviroses. Confira o endereço, a internet ou o login do Google da unidade.', 'error');
 }
-function launchArboviroses() {
+function launchArboviroses(silent = false) {
   const arbo = state.integrations.arboviroses;
-  if (!arbo.configured) {
-    toast('Salve o login das Arboviroses antes de abrir o painel.', 'error');
-    return;
+  if (!arbo.configured || !arbo.url) {
+    toast('Salve o endereço e o login das Arboviroses antes de abrir o painel.', 'error');
+    return false;
   }
-  if (arbo.url) {
-    try { window.open(arbo.url, '_blank', 'noopener'); } catch (error) { /* o navegador pode bloquear */ }
-  }
+  try { window.open(arbo.url, '_blank', 'noopener'); } catch (error) { /* o navegador pode bloquear */ }
   addLog('Maycon Marques dos Reis Mello', 'Abriu o painel de Arboviroses com a sessão do Jaci', 'Integrações');
   closeModal();
-  toast('Painel aberto em nova aba. Revise os dados antes de salvar no site.');
+  if (!silent) toast('Painel aberto em nova aba. Revise os dados antes de salvar no site.');
+  return true;
 }
+
+/* Os dois envios partem do mesmo clique, sem tela de confirmação: o SISS
+   trabalha na janela própria em segundo plano e as Arboviroses abrem numa
+   aba. Nenhum dos dois segura a interface. */
+function startVisitSend(channel = 'siss') {
+  const isArbo = channel === 'arboviroses';
+  const selected = selectedConferenceVisits();
+  if (!selected.length) {
+    toast('Selecione os endereços na conferência antes de enviar.', 'error');
+    return;
+  }
+  const marked = selected.filter(visit => ['realizada', 'nao'].includes(visitOutcome(visit)));
+  if (!marked.length) {
+    toast('Marque as visitas como realizadas ou não realizadas antes de enviar.', 'error');
+    return;
+  }
+  const ready = isArbo
+    ? (state.integrations.arboviroses.configured && Boolean(state.integrations.arboviroses.url))
+    : state.integrations.siss.configured;
+  if (!ready) {
+    toast(isArbo
+      ? 'Salve o endereço e o login das Arboviroses antes de enviar.'
+      : 'Salve o login do SissOnline antes de enviar.', 'error');
+    return;
+  }
+  if (isArbo) {
+    iniciarEnvioArboviroses(marked);
+    return;
+  }
+  openSissPlanHandoff('siss');
+}
+
+function iniciarEnvioArboviroses(marked) {
+  const jobId = 'arbo-visitas';
+  const totals = planTotals(buildSissAutoPlans('arboviroses'));
+  jaciJobStart(jobId, 'Arboviroses — visitas');
+  jaciJobUpdate(jobId, 40, `Preparando ${totals.casas} imóve${totals.casas === 1 ? 'l' : 'is'} e ${totals.pessoas} pessoa${totals.pessoas === 1 ? '' : 's'}`);
+  const abriu = launchArboviroses(true);
+  let result = { total: 0 };
+  if (abriu) {
+    result = applyVisitOutcomes(marked.map(visit => visit.id), 'arboviroses');
+    const dates = [...new Set(marked.map(visit => visit.date))];
+    dates.forEach(date => {
+      const dayGroups = visitAddressGroups(dayVisits(date));
+      const markedGroups = dayGroups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
+      const value = markedGroups.length < dayGroups.length ? 'parcial' : 'completo';
+      state.visitSent[date] = Object.assign({}, state.visitSent[date], { arboviroses: value });
+    });
+    savePrefs();
+  }
+  jaciJobFinish(jobId,
+    `${result.total} visita${result.total === 1 ? '' : 's'} • ${totals.casas} imóve${totals.casas === 1 ? 'l' : 'is'} • painel ${abriu ? 'aberto' : 'não aberto'}`,
+    abriu);
+  if (state.page === 'visitas') render(true);
+  if (abriu) {
+    toast(`${result.total} visita${result.total === 1 ? '' : 's'} preparada${result.total === 1 ? '' : 's'} para as Arboviroses. Revise e salve na aba que abriu.`);
+  }
+}
+
 function saveCampaignFromForm(form, forcedStatus = '') {
   const values = formValues(form);
   const title = (values.title || '').trim();
@@ -2734,32 +2723,6 @@ function applyVisitOutcomes(ids, channel = '') {
   savePrefs();
   return { done, missed, total: done + missed };
 }
-/* Depois que a pessoa confirma o lançamento no site, o Jaci guarda o
-   comprovante local do dia. O registro não afirma que o site salvou: quem
-   confirma isso é o comprovante do SissOnline. */
-function registerSentDay(channel = 'siss') {
-  const selected = selectedConferenceVisits();
-  if (!selected.length) {
-    toast('A seleção do dia expirou. Marque as visitas de novo.', 'error');
-    return;
-  }
-  const marked = selected.filter(visit => ['realizada', 'nao'].includes(visitOutcome(visit)));
-  const dates = [...new Set(marked.map(visit => visit.date))];
-  const result = applyVisitOutcomes(selected.map(visit => visit.id), channel);
-  dates.forEach(date => {
-    const dayGroups = visitAddressGroups(VISITS.filter(visit => visit.date === date));
-    const markedGroups = dayGroups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
-    state.visitSent[date] = Object.assign({}, state.visitSent[date], {
-      [channel]: markedGroups.length < dayGroups.length ? 'parcial' : 'completo'
-    });
-  });
-  state.visitSelection = [];
-  savePrefs();
-  closeModal();
-  render(true);
-  toast(`${result.total} visita${result.total === 1 ? '' : 's'} registrada${result.total === 1 ? '' : 's'} no Jaci. O comprovante oficial fica no ${channel === 'siss' ? 'SissOnline' : 'painel das Arboviroses'}.`);
-}
-
 function triggerDataImport() {
   let input = document.getElementById('data-import-file');
   if (!input) {

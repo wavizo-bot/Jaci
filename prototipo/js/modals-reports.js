@@ -656,103 +656,11 @@ function downloadSissAutoPlans(channel = 'arboviroses', options = {}) {
   return { plans, totals };
 }
 
-function openSissAutoPlan(channel = 'arboviroses') {
-  const plans = buildSissAutoPlans(channel);
-  if (!plans.length) {
-    toast('Marque ao menos uma visita como realizada ou não realizada.', 'error');
-    return;
-  }
-  const totals = planTotals(plans);
-  const cfg = state.integrations.sissauto || {};
-  const gaps = [];
-  if (!(typeof sissAgentFullName === 'function' ? sissAgentFullName() : String(cfg.agente || '').trim())) gaps.push('nome completo do agente');
-  if (!String(cfg.unidade || '').trim()) gaps.push('unidade oficial');
-  const isArbo = channel !== 'siss';
-  const casas = item => {
-    const map = new Map();
-    item.plano.dias.forEach(dia => {
-      dia.pessoas.forEach(pessoa => {
-        const key = `${pessoa.rua}|${pessoa.numero}`;
-        if (!map.has(key)) map.set(key, { rua: pessoa.rua, numero: pessoa.numero, pessoas: [], data: dia.data, status: pessoa.status });
-        map.get(key).pessoas.push(pessoa);
-      });
-    });
-    return [...map.values()];
-  };
-  showModal({
-    title: isArbo ? 'Revisar preenchimento das Arboviroses' : 'Revisar envio ao SissOnline',
-    subtitle: 'Confira imóveis, pessoas e situação antes de o Jaci preencher o site oficial.',
-    size: 'modal-lg plan-modal',
-    body: `<div class="import-summary">
-      <div class="summary-tile"><strong>${totals.casas}</strong><span>imóveis</span></div>
-      <div class="summary-tile"><strong>${totals.pessoas}</strong><span>pessoas</span></div>
-      <div class="summary-tile amber"><strong>${totals.planos}</strong><span>bairro${totals.planos === 1 ? '' : 's'}</span></div>
-    </div>
-    <p class="field-hint" style="margin-top:.5rem">${icon('info')}Estes números vêm dos endereços marcados em Visitas, não da unidade inteira. Moradores da mesma casa contam como um imóvel.</p>
-    ${gaps.length ? `<div class="integration-settings-note" style="margin-top:.8rem">${icon('alert-triangle')}<span>Falta configurar ${esc(gaps.join(' e '))}. O Jaci não começa o preenchimento sem esses dados. Complete em Configurações → Integrações.</span></div>` : ''}
-    <div class="plan-list">
-      ${plans.map(item => `
-        <article class="plan-card">
-          <header class="plan-card-head">
-            <div>
-              <strong>${esc(item.bairro || 'Bairro não informado')}</strong>
-              <span>${item.casas} ${item.casas === 1 ? 'imóvel' : 'imóveis'} • ${item.pessoas} pessoa${item.pessoas === 1 ? '' : 's'} • ${item.dias} dia${item.dias === 1 ? '' : 's'}</span>
-            </div>
-            <span class="shared-badge">${icon('map-pin')}${esc(item.plano.microarea ? 'Microárea ' + item.plano.microarea : 'Sem microárea')}</span>
-          </header>
-          <div class="plan-meta">
-            <span>${icon('building')} ${esc(item.plano.unidade || 'unidade não informada')}</span>
-            <span>${icon('user')} ${esc(item.plano.profissional || 'agente não informado')}</span>
-          </div>
-          <div class="plan-houses">
-            ${casas(item).map(casa => `<div class="plan-house">
-              <div class="plan-house-head"><strong>${esc(casa.rua || 'Rua não informada')}, ${esc(casa.numero || 's/n')}</strong><span>${esc(casa.data)}</span></div>
-              ${casa.pessoas.map(pessoa => `<div class="plan-person">
-                <span class="plan-person-name">${esc(pessoa.nome)}<span class="tiny muted">CNS ${esc(pessoa.cns || '—')}</span></span>
-                ${tag(pessoa.status === 'realizada' ? 'Trabalhado' : 'Fechado', pessoa.status === 'realizada' ? 'green' : 'gray')}
-              </div>`).join('')}
-            </div>`).join('')}
-          </div>
-        </article>`).join('')}
-    </div>
-    <div class="modal-section" style="margin-top:1rem">
-      <h3>Como o plano chega ao site</h3>
-      <div class="modal-list">
-        ${isArbo ? `<div class="modal-list-item">${icon('download')}<span><strong>Baixe o plano.json</strong> (ou copie) e abra o painel das Arboviroses no seu navegador.</span></div>
-        <div class="modal-list-item">${icon('upload')}<span><strong>O Jaci abre o painel das Arboviroses</strong> com as visitas preparadas. Confira os campos e toque em Iniciar, sem redigitar.</span></div>
-        <div class="modal-list-item">${icon('check-circle')}<span><strong>O site salva e você confirma.</strong> Realizada vira <strong>Trabalhado</strong> e não realizada vira <strong>Fechado</strong>; recusa e criadouros ficam manuais.</span></div>` : `<div class="modal-list-item">${icon('external')}<span><strong>O Jaci abre o SissOnline</strong> numa janela própria e injeta o motor de preenchimento.</span></div>
-        <div class="modal-list-item">${icon('link')}<span><strong>O Jaci entra com o login guardado</strong> e, se a sessão expirar, entre com cartão, senha e desafio nessa janela — o Jaci continua sozinho.</span></div>
-        <div class="modal-list-item">${icon('check-circle')}<span><strong>O site salva e você confirma.</strong> O resumo mostra as fichas salvas, exceções e falhas; o dia só é registrado depois da sua confirmação.</span></div>`}
-      </div>
-    </div>
-    <details class="tech-details">
-      <summary>${icon('wrench')}Detalhes técnicos do preenchimento</summary>
-      <div class="tech-list">
-        <div class="tech-row"><strong>Formato</strong><span>O Jaci monta internamente o mesmo contrato do <code>plano.json</code> v3, um plano por bairro, e o entrega à ponte do navegador. O arquivo só é gerado se você pedir.</span></div>
-        <div class="tech-row"><strong>Retaguarda</strong><span>Se a ponte automática não estiver disponível, o mesmo plano pode ser baixado e carregado na extensão, sem redigitar.</span></div>
-        <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.35rem">
-          <button class="btn btn-ghost btn-sm" data-action="plan-copy" data-channel="${channel}" type="button">${icon('copy')}Copiar plano</button>
-          <button class="btn btn-ghost btn-sm" data-action="plan-download" data-channel="${channel}" type="button">${icon('download')}Baixar .json</button>
-        </div>
-      </div>
-    </details>`,
-    foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Voltar</button>
-      <span class="spacer"></span>
-      <button class="btn btn-primary" data-action="visit-send-confirm" data-channel="${channel}" type="button">${icon('external')}${isArbo ? 'Preencher no site oficial' : (typeof sissLancamentoDisponivel === 'function' && sissLancamentoDisponivel() ? 'Lançar no SissOnline' : 'Gerar plano do dia')}</button>`
-  });
-}
-
-
 /* ---------- Entrega real ao SissOnline ---------- */
 
-/* O Jaci não tem a senha do SissOnline e não abre a sessão sozinho. Quando a
-   ponte nativa não está disponível, o caminho de conferência é baixar o
-   plano.json do dia e abrir o site; a versão instalada preenche direto na
-   sessão própria. Só registramos o dia depois que a pessoa confirma. */
+/* Na versão instalada o lançamento é da própria sessão WebView2. Na prévia
+   sem a ponte nativa, o Jaci baixa o plano do dia e abre o site, sem modal. */
 function openSissPlanHandoff(channel = 'siss') {
-  /* No Jaci instalado, o lançamento é da própria sessão WebView2 — não
-     precisa baixar arquivo nem carregar extensão. Na prévia sem a ponte
-     nativa, cai no caminho antigo do plano.json. */
   if (channel === 'siss' && typeof sissLancamentoDisponivel === 'function' && sissLancamentoDisponivel()) {
     const nativos = buildSissAutoPlans('siss');
     if (!nativos.length) {
@@ -767,39 +675,9 @@ function openSissPlanHandoff(channel = 'siss') {
     toast('Marque ao menos uma visita como realizada ou não realizada.', 'error');
     return;
   }
-  const { totals, plans } = built;
-  const totalDays = plans.reduce((sum, item) => sum + item.dias, 0);
-  const files = plans.map(item => sissAutoPlanFileName(item.plano, channel));
-  const isArbo = channel === 'arboviroses';
-  showModal({
-    title: isArbo ? 'Plano das Arboviroses pronto' : 'Plano do SissOnline pronto',
-    subtitle: isArbo
-      ? `${totals.pessoas} pessoa${totals.pessoas === 1 ? '' : 's'} • ${totals.casas} ${totals.casas === 1 ? 'imóvel' : 'imóveis'} • plano gerado`
-      : `${totals.pessoas} pessoa${totals.pessoas === 1 ? '' : 's'} • ${totals.casas} ${totals.casas === 1 ? 'imóvel' : 'imóveis'} • prévia sem a sessão do Jaci`,
-    size: 'modal-lg',
-    body: `<div class="import-summary">
-      <div class="summary-tile"><strong>${totals.casas}</strong><span>imóveis</span></div>
-      <div class="summary-tile"><strong>${totals.pessoas}</strong><span>pessoas</span></div>
-      <div class="summary-tile amber"><strong>${totalDays}</strong><span>dia${totalDays === 1 ? '' : 's'}</span></div>
-    </div>
-    <div class="modal-section" style="margin-top:1rem">
-      <h3>O que fazer agora</h3>
-      <div class="modal-list">
-        <div class="modal-list-item">${icon('download')}<span><strong>1. O download do arquivo foi iniciado.</strong> ${esc(files.join(', '))} — confira a pasta Downloads.</span></div>
-        <div class="modal-list-item">${icon('external')}<span><strong>2. Abra o ${isArbo ? 'painel das Arboviroses' : 'SissOnline'} no seu navegador</strong> e entre com o seu login.</span></div>
-        <div class="modal-list-item">${icon('upload')}<span><strong>3. Na versão instalada, o Jaci preenche o site.</strong> Na prévia sem a ponte do programa, o arquivo baixado fica para conferência.</span></div>
-        <div class="modal-list-item">${icon('check-circle')}<span><strong>4. Toque em Iniciar.</strong> O robô preenche as fichas e confirma o dia no site.</span></div>
-        <div class="modal-list-item">${icon('refresh')}<span><strong>5. Volte ao Jaci e registre o dia.</strong> Só então o dia fica marcado como enviado aqui.</span></div>
-        ${!isArbo ? `<div class="modal-list-item">${icon('info')}<span><strong>No Jaci instalado</strong> este passo não existe: o próprio programa abre a sessão do SissOnline e preenche as fichas.</span></div>` : ''}
-      </div>
-    </div>
-    <div class="integration-settings-note">${icon('shield')}<span>Nada é lançado sem você acompanhar. No Jaci instalado, a sessão do SissOnline é própria e o dia só é registrado depois da sua confirmação.</span></div>`,
-    foot: `<button class="btn btn-secondary" data-action="open-siss-site" type="button">${icon('external')}Abrir ${isArbo ? 'Arboviroses' : 'SissOnline'}</button>
-      <button class="btn btn-secondary" data-action="plan-download" data-channel="${channel}" type="button">${icon('download')}Baixar de novo</button>
-      <span class="spacer"></span>
-      <button class="btn btn-secondary" data-action="close-modal" type="button">Agora não</button>
-      <button class="btn btn-primary" data-action="visit-send-register" data-channel="${channel}" type="button">${icon('check')}Já lancei — registrar o dia</button>`
-  });
+  const { totals } = built;
+  try { window.open('https://pec.jundiai.sp.gov.br/start', '_blank', 'noopener'); } catch (error) { }
+  toast(`${totals.casas} imóve${totals.casas === 1 ? 'l' : 'is'} no plano. Abra o SissOnline e use o arquivo baixado na pasta Downloads.`);
 }
 
 

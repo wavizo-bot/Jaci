@@ -50,3 +50,6 @@ opencode.jsonc
 Thumbs.db
 desktop.ini
 .DS_Store
+
+MSIX/siss/bin/
+MSIX/siss/obj/

@@ -80,7 +80,7 @@ function openVisitsHelp() {
       <div class="field-note">${icon('calendar')}<span><strong>1. Escolha o dia</strong><br>Pode ser hoje ou uma data no passado.</span></div>
       <div class="field-note">${icon('map-pin')}<span><strong>2. Marque os endereços</strong><br>Realizada ou não realizada. O registro é por endereço, não por pessoa.</span></div>
       <div class="field-note">${icon('save')}<span><strong>3. Salve o dia</strong><br>O dia fica guardado neste computador, mesmo sem internet.</span></div>
-      <div class="field-note">${icon('upload')}<span><strong>4. Envie depois</strong><br>Selecione os dias salvos e escolha SISS, Arboviroses ou os dois.</span></div>
+      <div class="field-note">${icon('upload')}<span><strong>4. Envie depois</strong><br>Selecione os dias salvos e escolha SISS, Arboviroses ou os dois. O SISS trabalha em segundo plano e o andamento aparece na barra lateral.</span></div>
     </div>`,
     foot: `<button class="btn btn-primary" data-action="close-modal" type="button">Entendi</button>`
   });

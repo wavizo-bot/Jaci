@@ -834,7 +834,11 @@ function visitDayLabel(date) {
   return `${fmtDateShort(date)} • ${WEEKDAYS[parseISO(date).getDay()]}`;
 }
 function visitSentFor(date) {
-  return state.visitSent[date] || {};
+  const sent = state.visitSent[date] || {};
+  /* Versões antigas gravavam a chave "arbo"; aceitar as duas evita que o
+     selo volte a "pendente" em quem já enviou. */
+  if (sent.arbo && !sent.arboviroses) return Object.assign({}, sent, { arboviroses: sent.arbo });
+  return sent;
 }
 function savedVisitDayList() {
   const dates = [...new Set([...state.savedVisitDays, ...Object.keys(state.visitSent)])];
@@ -1364,7 +1368,7 @@ function savedVisitDaysPanel() {
         const counts = visitDayCounts(date);
         const sent = visitSentFor(date);
         const sissBadge = sent.siss === 'parcial' ? ['SISS parcial', 'amber'] : sent.siss ? ['SISS', 'green'] : ['SISS pendente', 'gray'];
-        const arboBadge = sent.arbo === 'parcial' ? ['Arboviroses parcial', 'amber'] : sent.arbo ? ['Arboviroses', 'clay'] : ['Arboviroses pendente', 'gray'];
+        const arboBadge = sent.arboviroses === 'parcial' ? ['Arboviroses parcial', 'amber'] : sent.arboviroses ? ['Arboviroses', 'clay'] : ['Arboviroses pendente', 'gray'];
         const checked = selected.includes(date);
         return `<label class="saved-day-row${checked ? ' is-selected' : ''}">
           <span class="saved-day-head">
@@ -1390,7 +1394,7 @@ function savedVisitDaysPanel() {
       <button class="btn btn-secondary btn-sm" data-action="visit-send-days" data-channel="siss" type="button" ${selected.length ? '' : 'disabled'} title="${selected.length ? 'Enviar os dias marcados ao SISS' : 'Marque pelo menos um dia salvo para enviar'}">${icon('upload')}Enviar ao SISS</button>
       <button class="btn btn-secondary btn-sm" data-action="visit-send-days" data-channel="arboviroses" type="button" ${selected.length ? '' : 'disabled'} title="${selected.length ? 'Enviar os dias marcados às Arboviroses' : 'Marque pelo menos um dia salvo para enviar'}">${icon('bug')}Enviar às Arboviroses</button>
     </div>
-    <p class="saved-days-note">O envio usa o login guardado em Configurações → Integrações. No SissOnline o Jaci lança e você confirma o dia; nas Arboviroses o painel abre preenchido para você revisar e enviar.</p>` : `<div class="visit-empty">${icon('archive')}<span><strong>Nenhum dia salvo ainda.</strong><span>Marque os endereços de um dia e clique em “Salvar o dia”.</span></span></div>`}
+    <p class="saved-days-note">O envio usa o login guardado em Configurações → Integrações. O SissOnline trabalha em segundo plano e o andamento aparece na barra lateral; as Arboviroses abrem o painel preenchido. Você pode enviar aos dois canais ao mesmo tempo e continuar usando o Jaci.</p>` : `<div class="visit-empty">${icon('archive')}<span><strong>Nenhum dia salvo ainda.</strong><span>Marque os endereços de um dia e clique em “Salvar o dia”.</span></span></div>`}
   </section>`;
 }
 function renderVisitas() {
@@ -1399,7 +1403,7 @@ function renderVisitas() {
   const pendingSend = saved.filter(date => {
     const sent = visitSentFor(date);
     const complete = value => value === 'completo' || value === true;
-    return !complete(sent.siss) || !complete(sent.arbo);
+    return !complete(sent.siss) || !complete(sent.arboviroses);
   }).length;
   return `<div class="page">
     ${pageHeader({

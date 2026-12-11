@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.11 (alfa) - 11/12/2026
+Versão 0.1.1.12 (alfa) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.11)
+2. ESTADO ATUAL (0.1.1.12)
 ======================================================================
 
 Pronto e validado:
@@ -42,8 +42,10 @@ Pronto e validado:
 - Cadastros com ficha em abas, histórico de atendimentos e marcações.
 - Agenda semanal e diária, compromissos, visitas por endereço, conferência,
   paginação de 60 endereços e envio ao SISS/Arboviroses. No SissOnline o
-  Jaci entra com o login guardado e abre a Visita Domiciliar pelo menu; nas
-  Arboviroses o painel oficial abre preenchido no mesmo clique.
+  Jaci entra com o login guardado e abre a Ficha de Visita Domiciliar pelo
+  menu; o preenchimento roda em segundo plano, com o andamento na barra
+  lateral. As Arboviroses abrem o painel oficial no mesmo clique, sem limpar
+  a seleção, e os dois envios podem ocorrer ao mesmo tempo.
 - Consultas: leitura de agenda, atendimentos e produção do SISS; filtros
   por período e profissional; relatórios por profissional, mês, situação e
   território; exportação e impressão.
@@ -74,7 +76,45 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.11):
+Nesta entrega (0.1.1.12):
+
+- Envio de visitas sem o primeiro modal. Ao clicar em "Enviar ao SISS" ou
+  "Enviar às Arboviroses", o Jaci começa na hora. O cartão da barra lateral
+  mostra a etapa ("Abrindo a sessão do SissOnline", "Preenchendo as fichas",
+  "Concluído"), a visita atual e o total ("visita 7 de 38") e o dia quando
+  há mais de um. O programa continua utilizável durante o envio.
+- Os botões "Janela", "Parar" e "Continuar" ficam no próprio cartão. Ao
+  parar, o cartão fica pausado com o percentual alcançado e o que já foi
+  salvo no site permanece; continuar retoma de onde parou.
+- SissOnline em segundo plano: a janela WebView2 abre oculta, fora da tela.
+  Ela só vem para a frente quando o site exige login manual, escolha de
+  unidade ou abertura da ficha. Quando o login guardado funciona, nada
+  aparece na frente da pessoa.
+- Envio simultâneo: SISS e Arboviroses podem rodar ao mesmo tempo. Abrir as
+  Arboviroses não limpa a seleção nem interrompe o SissOnline.
+- Conclusão automática: quando o site confirma o fim, o Jaci grava o
+  comprovante local do dia (completo ou parcial) sem exigir o botão
+  "Já lancei", registra no histórico e atualiza os selos. Um dia parcial
+  pode subir para completo quando a pessoa continua o envio.
+- Progresso com o total geral: o host passou a informar as pessoas por dia,
+  então "visita X de N" usa o total de todas as visitas da fila, mesmo
+  quando o site recarrega e o motor retoma do ponto salvo.
+- Selo das Arboviroses alinhado à chave realmente gravada ("arboviroses"),
+  com leitura de compatibilidade para o antigo "arbo".
+- Limpeza: saíram os modais de confirmação/progresso do envio, o registro
+  manual "Já lancei", os botões de prévia/download de plano na interface e
+  o CSS morto. O download do plano do dia permanece apenas como caminho
+  alternativo quando a versão web roda sem a ponte nativa.
+- Validação no app instalado via CDP: envio sem modal, cartão de progresso
+  na barra lateral, janela do SissOnline oculta durante o login automático,
+  conclusão automática com plano vazio, envio simultâneo aos dois canais,
+  seleção preservada, parada/retomada mantendo o percentual e nenhum erro
+  de script. O login real chegou à Ficha de Visita Domiciliar, abriu o menu
+  correto e iniciou o motor com "0 dias, 0 visitas na fila".
+- Pacote: entregas/windows/Jaci_0.1.1.12_x64.msix,
+  SHA256 8C10801B46CEFFF66008AF8884631DD4AFFFA1CE007C614D8255C51D1003F2C6.
+
+Nesta entrega anterior (0.1.1.11):
 
 - Corrigida a entrada do envio de visitas no menu do SissOnline. O Jaci
   buscava "Visita Domiciliar e Territorial" e podia clicar na entrada
@@ -89,6 +129,7 @@ Nesta entrega (0.1.1.11):
   lançamento concluiu com 0 fichas, sem erro. Nenhum erro de script.
 - Pacote: entregas/windows/Jaci_0.1.1.11_x64.msix,
   SHA256 E4677226E6795C62688792739F0FB6A67713403E5AB1C4F01058B4198701F792.
+
 Nesta entrega anterior (0.1.1.10):
 
 - Envio de visitas ao SissOnline: o Jaci passou a fazer o caminho inteiro
@@ -197,6 +238,10 @@ Limitações conhecidas nesta versão:
   aparece em Configurações; a chave é configurada pelo host, sem expor
   detalhes de OAuth à equipe.
 - A sessão do SISS depende do host C# e da instalação local do SissOnline.
+- O SissOnline bloqueia por alguns minutos tentativas de login seguidas
+  (o desafio responde "Dados inválidos"). Os testes repetidos desta rodada
+  acionaram esse bloqueio; no uso normal, uma tentativa por vez e a janela
+  só aparece quando o site realmente pede login.
 - PC0005 na conta de apoio pode falhar com "relatório PC0005 não apareceu
   na lista"; a carga principal segue funcionando.
 - A versão pública em docs/app não inclui base real, agenda real do SISS
@@ -244,7 +289,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.11_x64.msix  pacote vigente.
+  - Jaci_0.1.1.12_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -289,8 +334,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.11 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.11_x64.msix.
+- Versão atual: 0.1.1.12 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.12_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -334,7 +379,12 @@ Histórico resumido:
   intermediária de confirmação.
 - 0.1.1.11 (11/12/2026): entrada correta da Ficha de Visita Domiciliar no
   menu do SissOnline (sem a opção Territorial) e registro da entrada
-  clicada no log. A versão 0.1.1.11 é o artefato final desta rodada.
+  clicada no log.
+- 0.1.1.12 (11/12/2026): envio de visitas sem o primeiro modal, com etapa
+  e "visita X de N" na barra lateral, janela do SissOnline oculta, parada e
+  retomada pelo cartão, conclusão automática do dia, envio simultâneo ao
+  SISS e às Arboviroses e seleção preservada. A versão 0.1.1.12 é o
+  artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -405,6 +455,10 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   esconder os botões, aviso de PDF gerado e limpeza da folha em 30 segundos.
 - 11/12/2026: 0.1.1.11, entrada correta da Ficha de Visita Domiciliar no
   menu do SissOnline e registro da entrada clicada no log.
+- 11/12/2026: 0.1.1.12, envio de visitas sem modal, progresso com etapa e
+  visita atual na barra lateral, janela do SissOnline oculta, parada e
+  retomada pelo cartão, conclusão automática e envio simultâneo aos dois
+  canais.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
 
@@ -443,7 +497,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.11 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.12 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -451,7 +505,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.11).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.12).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
