@@ -1724,23 +1724,30 @@ internal static class SissCapture
             if (aviso != null) aviso("A página inicial do SissOnline não abriu.");
             return false;
         }
-        if (aviso != null) aviso("Procurando a Visita Domiciliar no menu do SissOnline.");
+        if (aviso != null) aviso("Procurando a Ficha de Visita Domiciliar no menu do SissOnline.");
+        ScriptSync(core, "(function(){try{sessionStorage.removeItem('jaciMenuFicha');}catch(e){}return 'ok';})()", 2000);
         string caminhoMenu;
         string clique = ScriptAssistido(core, ScriptClicarVisitaDomiciliar(), 30000,
             "/cds/fichavisitadomiciliar", out caminhoMenu);
-        if (aviso != null) aviso("Menu: " + LimparResposta(clique) + ".");
+        string entrada = ScriptSync(core,
+            "(function(){try{return sessionStorage.getItem('jaciMenuFicha')||'';}catch(e){return '';}})()", 3000);
+        if (aviso != null)
+        {
+            aviso("Menu: " + LimparResposta(clique)
+                + (string.IsNullOrWhiteSpace(entrada) ? "" : " | entrada: " + LimparResposta(entrada)) + ".");
+        }
         for (int i = 0; i < 30; i++)
         {
             string estado = EstadoFichas(core);
             if (estado.StartsWith("ok", StringComparison.Ordinal)) return true;
             if (estado.StartsWith("violado", StringComparison.Ordinal))
             {
-                if (aviso != null) aviso("O SISS recusou a sessão ao abrir a Visita Domiciliar.");
+                if (aviso != null) aviso("O SISS recusou a sessão ao abrir a Ficha de Visita Domiciliar.");
                 return false;
             }
             if (estado.StartsWith("login", StringComparison.Ordinal))
             {
-                if (aviso != null) aviso("A sessão caiu no login antes da Visita Domiciliar.");
+                if (aviso != null) aviso("A sessão caiu no login antes da Ficha de Visita Domiciliar.");
                 return false;
             }
             if ((i == 10 || i == 20) && aviso != null)
@@ -1783,38 +1790,42 @@ internal static class SissCapture
         return limpo.Length > 140 ? limpo.Substring(0, 140) + "…" : limpo;
     }
 
-    /* Busca "Visita Domiciliar" na BuscaRapida da página inicial e clica no
-       resultado. Reserva: entrada de menu/link que aponte para a ficha. */
+    /* Busca a entrada exata "Ficha de Visita Domiciliar" na BuscaRapida da
+       página inicial e clica nela. A entrada "Visita Domiciliar e Territorial"
+       é outra coisa e não serve. Reserva: menu/link com o mesmo texto exato. */
     private static string ScriptClicarVisitaDomiciliar()
     {
         return
             "(async function(){" +
             "function dorme(ms){return new Promise(function(r){setTimeout(r,ms);});}" +
+            "function limpa(s){return String(s||'').replace(/\\s+/g,' ').trim();}" +
+            "function certo(s){var t=limpa(s).toLowerCase();" +
+            "return t.indexOf('ficha de visita')===0&&t.indexOf('territorial')<0;}" +
+            "function marcar(s){try{sessionStorage.setItem('jaciMenuFicha',limpa(s));}catch(e){}}" +
+            "var buscaTexto='Ficha de Visita';" +
             "var busca=null;" +
             "for(var b=0;b<40&&!busca;b++){busca=document.querySelector('#BuscaRapida');if(!busca){await dorme(300);}}" +
             "if(busca){" +
-            "try{busca.value='Visita Domiciliar e Territorial';}catch(e){}" +
-            "try{if(window.jQuery){jQuery(busca).val('Visita Domiciliar e Territorial').trigger('keyup').trigger('input');}" +
+            "try{busca.value=buscaTexto;}catch(e){}" +
+            "try{if(window.jQuery){jQuery(busca).val(buscaTexto).trigger('keyup').trigger('input');}" +
             "else{busca.dispatchEvent(new Event('input',{bubbles:true}));" +
             "busca.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'a',keyCode:65,which:65}));}}catch(e){}" +
             "for(var t=0;t<40;t++){" +
             "var item=null;" +
             "[].slice.call(document.querySelectorAll('#ResultadoBusca li')).forEach(function(li){" +
-            "if(!item&&/visita domiciliar/i.test(li.innerText||'')){item=li;}});" +
-            "if(item){try{item.click();return 'OK;busca;'+String(item.innerText||'').replace(/\\s+/g,' ').slice(0,60);}" +
+            "if(!item&&certo(li.innerText)){item=li;}});" +
+            "if(item){try{marcar(item.innerText);item.click();return 'OK;busca;'+limpa(item.innerText).slice(0,60);}" +
             "catch(e){return 'FALHA;clique: '+String(e&&e.message||e).slice(0,60);}}" +
             "await dorme(300);" +
             "}" +
             "}" +
             "var alvo=null;" +
             "for(var t2=0;t2<20&&!alvo;t2++){" +
-            "[].slice.call(document.querySelectorAll('li')).forEach(function(l){if(!alvo){" +
-            "var a=(l.getAttribute('onclick')||'');if(a.indexOf('fichavisitadomiciliar')>=0){alvo=l;}}});" +
-            "if(!alvo){[].slice.call(document.querySelectorAll('a')).forEach(function(x){if(!alvo){" +
-            "var h=String(x.getAttribute('href')||'');if(h.indexOf('fichavisitadomiciliar')>=0){alvo=x;}}});}" +
+            "[].slice.call(document.querySelectorAll('li, a')).forEach(function(l){if(!alvo){" +
+            "if(certo(l.innerText)){alvo=l;}}});" +
             "if(!alvo){await dorme(600);}}" +
-            "if(!alvo){return 'FALHA;entrada Visita Domiciliar nao encontrada (lis: '+document.querySelectorAll('li').length+', busca: '+(busca?'sim':'nao')+')';}" +
-            "try{alvo.click();return 'OK;menu';}catch(e){return 'FALHA;'+String(e&&e.message||e).slice(0,60);}" +
+            "if(!alvo){return 'FALHA;entrada Ficha de Visita nao encontrada (lis: '+document.querySelectorAll('li').length+', busca: '+(busca?'sim':'nao')+')';}" +
+            "try{marcar(alvo.innerText);alvo.click();return 'OK;menu;'+limpa(alvo.innerText).slice(0,60);}catch(e){return 'FALHA;'+String(e&&e.message||e).slice(0,60);}" +
             "})()";
     }
 

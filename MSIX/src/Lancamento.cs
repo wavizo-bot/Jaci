@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -297,7 +297,7 @@ namespace Jaci
                 if (resposta == "ok" || resposta == "sem-unidade")
                 {
                     _cartao = _senha = _desafio = "";
-                    _host.RegistrarInfo("Login no SissOnline concluído. Abrindo as visitas.", "ok");
+                    _host.RegistrarInfo("Login no SissOnline concluído. Abrindo a Ficha de Visita Domiciliar.", "ok");
                     if (resposta == "sem-unidade")
                     {
                         _host.RegistrarInfo("A unidade não foi escolhida sozinha nesta sessão.", "aviso");
@@ -375,7 +375,7 @@ namespace Jaci
             if (_host == null || !_host.EmExecucao) return;
             if (_tentativasFichas >= 4)
             {
-                _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
                 return;
             }
             _tentativasFichas += 1;
@@ -386,7 +386,7 @@ namespace Jaci
             {
                 try
                 {
-                    _faixa.Text = "Abrindo a Visita Domiciliar pelo menu do SissOnline…";
+                    _faixa.Text = "Abrindo a Ficha de Visita Domiciliar pelo menu do SissOnline…";
                     bool abriu = AcompanhamentoConsultas.JaciSissBridge.AbrirFichasVisita(
                         _core, delegate(string passo)
                         {
@@ -395,19 +395,19 @@ namespace Jaci
                         });
                     if (!abriu)
                     {
-                        _host.RegistrarInfo("A Visita Domiciliar não abriu pelo menu do SissOnline.", "aviso");
-                        _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                        _host.RegistrarInfo("A Ficha de Visita Domiciliar não abriu pelo menu do SissOnline.", "aviso");
+                        _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
                     }
                     else if (_host.EmExecucao)
                     {
-                        _host.RegistrarInfo("Tela de Visita Domiciliar aberta. Começando o preenchimento.", "ok");
+                        _host.RegistrarInfo("Ficha de Visita Domiciliar aberta. Começando o preenchimento.", "ok");
                         TentarPreencher();
                     }
                 }
                 catch (Exception ex)
                 {
-                    _host.RegistrarInfo("A Visita Domiciliar não abriu: " + Limpar(ex.Message), "aviso");
-                    _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                    _host.RegistrarInfo("A Ficha de Visita Domiciliar não abriu: " + Limpar(ex.Message), "aviso");
+                    _faixa.Text = "Abra a Ficha de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
                 }
                 finally
                 {
