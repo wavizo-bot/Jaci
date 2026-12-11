@@ -849,7 +849,8 @@ function visitDayCounts(date) {
   const groups = visitAddressGroups(list);
   const done = groupListCount(groups, 'realizada');
   const missed = groupListCount(groups, 'nao');
-  return { addresses: groups.length, done, missed, pending: Math.max(0, groups.length - done - missed) };
+  const people = groups.reduce((total, group) => total + group.patients.length, 0);
+  return { addresses: groups.length, people, done, missed, pending: Math.max(0, groups.length - done - missed) };
 }
 function groupListCount(groups, outcome) {
   return groups.filter(group => addressOutcome(group) === outcome).length;
@@ -1376,8 +1377,7 @@ function savedVisitDaysPanel() {
             <strong>${fmtDate(date)}</strong>
           </span>
           <span class="saved-day-copy">
-            <span class="saved-day-addresses">${counts.addresses} endereço${counts.addresses === 1 ? '' : 's'}</span>
-            <span>${counts.done} realizada${counts.done === 1 ? '' : 's'} • ${counts.missed} não realizada${counts.missed === 1 ? '' : 's'}${counts.pending ? ` • ${counts.pending} sem marcação` : ''}</span>
+            <span>${counts.done} realizada${counts.done === 1 ? '' : 's'} • ${counts.missed} não realizada${counts.missed === 1 ? '' : 's'} • ${counts.people} morador${counts.people === 1 ? '' : 'es'}</span>
           </span>
           <span class="saved-day-badges">
             ${tag(sissBadge[0], sissBadge[1])}

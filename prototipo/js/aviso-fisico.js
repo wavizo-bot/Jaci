@@ -213,7 +213,12 @@ function afDateBr(value) {
   const iso = afDateIso(value);
   if (!iso) return String(value || '');
   const parts = iso.split('-');
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  return `${parts[2]}/${parts[1]}`;
+}
+/* Na ficha impressa e na fila o agente aparece pelo primeiro nome: "Maria
+   Aparecida da Silva" vira "Maria". */
+function afFirstName(value) {
+  return String(value || '').trim().split(/\s+/)[0] || '';
 }
 function afIsoToDate(iso) {
   return afDateIso(iso);
@@ -262,7 +267,7 @@ function afPickPatient(id) {
   afSetValue('af-name', patient.name || '');
   afSetValue('af-address', patient.address || '');
   afSetValue('af-team', patient.team || (typeof patientTerritory === 'function' && patientTerritory(patient) ? patientTerritory(patient).area : ''));
-  afSetValue('af-acs', afAcsFor(patient));
+  afSetValue('af-acs', afFirstName(afAcsFor(patient)));
   const event = afNextEvent(patient);
   if (event) {
     if (event.professional) afSetValue('af-professional', event.professional);
@@ -321,7 +326,7 @@ function afReadForm() {
     date: afDateIso(get('af-date')),
     time: afCompleteTime(get('af-time')),
     address: get('af-address'),
-    acs: get('af-acs'),
+    acs: afFirstName(get('af-acs')),
     team: get('af-team'),
     title: get('af-title').toUpperCase() || AF_TITLE_DEFAULT
   };
@@ -438,7 +443,7 @@ function afPrintHtml() {
       </div>
       <dl class="print-meta">
         <div><dt>CADASTRO</dt><dd>${esc(ficha.registration || '—')}</dd></div>
-        <div><dt>ACS</dt><dd>${esc(ficha.acs || '—')}</dd></div>
+        <div><dt>AGENTE</dt><dd>${esc(afFirstName(ficha.acs) || '—')}</dd></div>
         <div><dt>EQUIPE</dt><dd>${esc(ficha.team || '—')}</dd></div>
       </dl>
     </header>
@@ -547,7 +552,7 @@ function afQueueHtml() {
       <strong>${esc(ficha.name)}</strong>
       <span>${esc(ficha.registration || 'sem cadastro')} • ${esc(ficha.address || 'sem endereço')}</span>
       <span>${esc(afDateBr(ficha.date) || 'sem data')}${ficha.time ? ` às ${esc(ficha.time)}` : ''} • ${esc(ficha.professional || 'profissional não informado')}${ficha.specialty ? ` • ${esc(ficha.specialty)}` : ''}</span>
-      <span class="tiny muted">ACS: ${esc(ficha.acs || '—')} • Equipe: ${esc(ficha.team || '—')} • ${esc(ficha.title || AF_TITLE_DEFAULT)}</span>
+      <span class="tiny muted">Agente: ${esc(afFirstName(ficha.acs) || '—')} • Equipe: ${esc(ficha.team || '—')} • ${esc(ficha.title || AF_TITLE_DEFAULT)}</span>
     </div>
     <div class="af-queue-actions">
       <button class="btn btn-ghost btn-sm" data-af-action="edit" data-id="${esc(ficha.id)}" type="button">Editar</button>
@@ -578,16 +583,18 @@ function renderAvisoFisico() {
           <form data-af-form="ficha" autocomplete="off">
             <input type="hidden" id="af-patient-id" value="${esc(f.patientId || '')}">
             <div class="form-grid af-form-grid">
-              <label class="field"><span>Cadastro</span><input class="input input-block" id="af-registration" inputmode="numeric" placeholder="Ex.: 145056" value="${esc(f.registration || '')}"></label>
-              <label class="field span-2 af-name-field"><span>Nome da pessoa</span><input class="input input-block" id="af-name" placeholder="Digite para buscar na base do Jaci" value="${esc(f.name || '')}" autocomplete="off"></label>
+              <label class="field span-2"><span>Título da ficha</span><input class="input input-block" id="af-title" placeholder="AGENDAMENTO" value="${esc(f.title || AF_TITLE_DEFAULT)}"></label>
               <label class="field"><span>Profissional</span><input class="input input-block" id="af-professional" list="af-professionals" placeholder="Ex.: Dra. Mariana" value="${esc(f.professional || '')}"></label>
               <label class="field"><span>Especialidade</span><input class="input input-block" id="af-specialty" list="af-specialties" placeholder="Ex.: Cardiologia" value="${esc(f.specialty || '')}"></label>
-              <label class="field af-compact"><span>Data</span><input class="input input-block" id="af-date" type="date" value="${esc(afDateIso(f.date))}"></label>
-              <label class="field af-compact"><span>Hora</span><input class="input input-block" id="af-time" inputmode="numeric" placeholder="00h00" maxlength="5" value="${esc(f.time || '')}"></label>
-              <label class="field span-2"><span>Endereço</span><input class="input input-block" id="af-address" placeholder="Rua, número e complemento" value="${esc(f.address || '')}"></label>
-              <label class="field"><span>ACS</span><input class="input input-block" id="af-acs" placeholder="Agente comunitário de saúde" value="${esc(f.acs || '')}"></label>
+              <div class="af-date-row span-2">
+                <label class="field"><span>Data</span><input class="input input-block" id="af-date" type="date" value="${esc(afDateIso(f.date))}"></label>
+                <label class="field"><span>Hora</span><input class="input input-block" id="af-time" inputmode="numeric" placeholder="00h00" maxlength="5" value="${esc(f.time || '')}"></label>
+                <label class="field"><span>Cadastro</span><input class="input input-block" id="af-registration" inputmode="numeric" placeholder="Ex.: 145056" value="${esc(f.registration || '')}"></label>
+              </div>
+              <label class="field af-name-field"><span>Nome da pessoa</span><input class="input input-block" id="af-name" placeholder="Digite para buscar na base do Jaci" value="${esc(f.name || '')}" autocomplete="off"></label>
+              <label class="field af-address-field"><span>Endereço</span><input class="input input-block" id="af-address" placeholder="Rua, número e complemento" value="${esc(f.address || '')}"></label>
+              <label class="field"><span>Agente</span><input class="input input-block" id="af-acs" placeholder="Agente comunitário de saúde" value="${esc(f.acs || '')}"></label>
               <label class="field"><span>Equipe</span><input class="input input-block" id="af-team" placeholder="Ex.: Ipê" value="${esc(f.team || '')}"></label>
-              <label class="field span-2"><span>Título da ficha</span><input class="input input-block" id="af-title" placeholder="AGENDAMENTO" value="${esc(f.title || AF_TITLE_DEFAULT)}"></label>
             </div>
             <datalist id="af-professionals">${professionals.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist>
             <datalist id="af-specialties">${specialties.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist>

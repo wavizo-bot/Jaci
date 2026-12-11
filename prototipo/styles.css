@@ -2523,7 +2523,6 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 .saved-day-head strong { font-size: .74rem; font-variant-numeric: tabular-nums; }
 .saved-day-copy { display: flex; flex-direction: column; gap: .08rem; min-width: 0; }
 .saved-day-copy span { font-size: .62rem; color: var(--muted); line-height: 1.35; }
-.saved-day-addresses { color: var(--ink) !important; font-weight: 600; }
 .saved-day-badges { display: flex; flex-wrap: wrap; gap: .2rem; justify-content: flex-start; margin-top: .12rem; }
 .saved-day-badges .tag { font-size: .56rem; padding: .07rem .32rem; }
 .saved-day-selection { font-size: .64rem; color: var(--muted); font-weight: 600; }
@@ -3091,9 +3090,8 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 .af-page { display: flex; flex-direction: column; gap: 1rem; }
 .af-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(285px, .85fr); gap: 1rem; align-items: start; }
 .af-side { display: flex; flex-direction: column; gap: 1rem; }
-.af-form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.af-form-grid .af-compact { max-width: 9rem; }
 .af-form-grid .af-name-field input { font-weight: 600; }
+.af-date-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
 .af-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: 1rem; }
 .af-title-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; }
 .af-recurring { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .9rem; margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
@@ -3141,8 +3139,9 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 }
 @media (max-width: 760px) {
   .af-form-grid { grid-template-columns: 1fr 1fr; }
-  .af-form-grid .af-name-field, .af-form-grid .span-2 { grid-column: span 2; }
-  .af-form-grid .af-compact { max-width: none; }
+  .af-form-grid .af-name-field, .af-form-grid .af-address-field, .af-form-grid .span-2 { grid-column: span 2; }
+  .af-date-row { grid-template-columns: 1fr 1fr; }
+  .af-date-row .field:last-child { grid-column: span 2; }
   .af-queue-item { grid-template-columns: 2rem minmax(0, 1fr); }
   .af-queue-actions { grid-column: 2; justify-content: flex-start; }
   .af-queue-head-actions { width: 100%; flex-wrap: wrap; }

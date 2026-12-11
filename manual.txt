@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.12 (alfa) - 11/12/2026
+Versão 0.1.1.13 (alfa) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.12)
+2. ESTADO ATUAL (0.1.1.13)
 ======================================================================
 
 Pronto e validado:
@@ -76,7 +76,26 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.1.12):
+Nesta entrega (0.1.1.13):
+
+- Cartão do dia salvo em Visitas mais direto: mostra a data e, na mesma
+  linha, "2 realizadas • 0 não realizadas • 8 moradores", com os selos de
+  envio. A contagem de endereços e o "sem marcação" saíram do cartão; os
+  moradores são as pessoas do dia, não as casas.
+- Aviso físico reordenado: Título da ficha; Profissional e Especialidade;
+  Data, Hora e Cadastro; Nome da pessoa e Endereço; Agente e Equipe. Os
+  campos da mesma linha ficam juntos no formulário.
+- A data da ficha, da fila e da impressão passou a DD/MM.
+- O agente aparece pelo primeiro nome no preenchimento, na fila e na ficha
+  impressa; o nome completo continua guardado na base.
+- Validação no app instalado 0.1.1.13 (CDP): rodapé 0.1.1.13, 0 erros de
+  script, nenhum modal, cartão do dia sem "endereços"/"sem marcação" e com
+  os moradores na mesma linha, formulário na ordem nova, data 11/12 e agente
+  "Joana" no lugar do nome completo na ficha impressa.
+- Pacote: entregas/windows/Jaci_0.1.1.13_x64.msix,
+  SHA256 DF5CCC8D554C9F7F4250575960741F773415BE3AE4DB98985B173E431EA0F6EF.
+
+Nesta entrega anterior (0.1.1.12):
 
 - Envio de visitas sem o primeiro modal. Ao clicar em "Enviar ao SISS" ou
   "Enviar às Arboviroses", o Jaci começa na hora. O cartão da barra lateral
@@ -289,7 +308,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.12_x64.msix  pacote vigente.
+  - Jaci_0.1.1.13_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -334,8 +353,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.12 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.12_x64.msix.
+- Versão atual: 0.1.1.13 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.13_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -383,8 +402,10 @@ Histórico resumido:
 - 0.1.1.12 (11/12/2026): envio de visitas sem o primeiro modal, com etapa
   e "visita X de N" na barra lateral, janela do SissOnline oculta, parada e
   retomada pelo cartão, conclusão automática do dia, envio simultâneo ao
-  SISS e às Arboviroses e seleção preservada. A versão 0.1.1.12 é o
-  artefato final desta rodada.
+  SISS e às Arboviroses e seleção preservada.
+- 0.1.1.13 (11/12/2026): cartão do dia salvo com moradores em vez de
+  endereços, aviso físico reordenado, data em DD/MM e agente pelo primeiro
+  nome. A versão 0.1.1.13 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -459,6 +480,9 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   visita atual na barra lateral, janela do SissOnline oculta, parada e
   retomada pelo cartão, conclusão automática e envio simultâneo aos dois
   canais.
+- 11/12/2026: 0.1.1.13, cartão do dia salvo com "realizadas • não
+  realizadas • moradores", aviso físico reordenado, data em DD/MM e agente
+  pelo primeiro nome.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
 
@@ -497,7 +521,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.12 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.13 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -505,7 +529,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.12).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.13).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
