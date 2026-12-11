@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.2.0 (beta) - 11/12/2026
+Versão 0.1.3.0 (beta) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.2.0 — beta)
+2. ESTADO ATUAL (0.1.3.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,19 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.3.0 — beta):
+
+- Relatórios do dimensionamento mais diretos: saíram os avisos técnicos
+  fixos do rodapé e a explicação sobre feriados, na tela e na impressão.
+- O bloco de observações do responsável só aparece quando existe uma
+  observação escrita; sem observação, nada é mostrado.
+- O relatório "Produtividade por profissional" deixa de listar quem está
+  sem categoria de enfermagem ("Não classificado").
+- Validação: node --check nos scripts, build x64, pacote assinado e teste no
+  app instalado.
+- Pacote: entregas/windows/Jaci_0.1.3.0_x64.msix,
+  SHA256 D03E57114A5A71A85460989FC08B952B80DBA923C90EEF4E4CE6B332A25C7D9A.
 
 Nesta entrega (0.1.2.0 — beta):
 
@@ -364,7 +377,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.2.0_x64.msix  pacote vigente.
+  - Jaci_0.1.3.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -409,8 +422,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.2.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.2.0_x64.msix.
+- Versão atual: 0.1.3.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.3.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -549,6 +562,9 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
   grupos, envio e conferência em segundo plano e renovação silenciosa do
   acesso.
+- 11/12/2026: 0.1.3.0, relatórios do dimensionamento sem avisos técnicos
+  fixos, observações do responsável só quando existem e produtividade sem
+  profissionais não classificados.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
 
@@ -568,7 +584,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 - A Store exige justificativa para a capability runFullTrust.
 - A política de privacidade precisa estar pública em HTTPS antes do envio.
 - Reaproveitamento real de sessão do SISS depende do host C#.
-- Testes de Google Drive/OAuth estão fora desta entrega.
+- O login real do Google Drive depende do consentimento do usuário.
 
 ======================================================================
 10. PRIVACIDADE E DADOS
@@ -587,7 +603,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.2.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.3.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -595,7 +611,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.2.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.3.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

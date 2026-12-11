@@ -1223,14 +1223,13 @@ function dimSelectedReport() {
 function dimReportDefinition(id, project, result) {
   const res = result || dimCalc(project);
   const activities = dimActivityStats(project);
-  const professionalRows = dimProfessionalRows(project);
+  const professionalRows = dimProfessionalRows(project).filter(row => dimCatOfRole(row.role));
   const signature = {
     type: 'sign',
     name: project.responsibleName || 'Responsável técnico',
     coren: project.responsibleCoren || 'COREN',
     place: `${project.signatureCity || project.city || ''}${project.signatureDate ? `, ${fmtDate(project.signatureDate)}` : ''}`
   };
-  const baseNote = 'Documento de apoio ao planejamento. Os resultados dependem dos dados informados e devem ser analisados pelo responsável técnico. Não é sistema oficial, prontuário ou dispositivo médico.';
   if (id === 'memoria') {
     return {
       id,
@@ -1253,8 +1252,7 @@ function dimReportDefinition(id, project, result) {
           ['Quadro atual', String(res.enf.current), String(res.tec.current)],
           ['Saldo', dimFmt(res.enf.balance, 2), dimFmt(res.tec.balance, 2)]
         ] },
-        { type: 'note', text: 'Fórmula: cuidado direto ÷ TTD = fração de profissional necessária. Depois, divide-se por (1 − cuidados indiretos), porque o tempo indireto também consome jornada. O arredondamento para cima aparece no quadro sugerido.' },
-        { type: 'note', text: baseNote }
+        { type: 'note', text: 'Fórmula: cuidado direto ÷ TTD = fração de profissional necessária. Depois, divide-se por (1 − cuidados indiretos), porque o tempo indireto também consome jornada. O arredondamento para cima aparece no quadro sugerido.' }
       ]
     };
   }
@@ -1303,8 +1301,7 @@ function dimReportDefinition(id, project, result) {
           ['Outras licenças', dimFmt(res.enf.absences.otherLeave, 1), dimFmt(res.tec.absences.otherLeave, 1)],
           ['Dias trabalhados no ano', dimFmt(res.enf.daysWorked, 1), dimFmt(res.tec.daysWorked, 1)],
           ['TTD em horas', dimFmt(res.enf.ttdHours, 1), dimFmt(res.tec.ttdHours, 1)]
-        ] },
-        { type: 'note', text: 'Os feriados entram pelo total informado em Unidade e período, somando nacionais, estaduais e municipais. O Jaci não calcula feriados nem busca datas na internet; sem informação, considera zero.' }
+        ] }
       ]
     };
   }
@@ -1422,9 +1419,8 @@ function dimReportDefinition(id, project, result) {
         ['Cuidado direto (horas/ano)', dimFmt(res.enf.directHours, 1), dimFmt(res.tec.directHours, 1)],
         ['Cuidados indiretos', `${dimFmt(res.enf.indirectPct, 1)}%`, `${dimFmt(res.tec.indirectPct, 1)}%`]
       ] },
-      { type: 'note', text: project.notes || 'Sem observações do responsável.' },
-      signature,
-      { type: 'note', text: baseNote }
+      ...(project.notes ? [{ type: 'note', text: project.notes }] : []),
+      signature
     ]
   };
 }
