@@ -61,10 +61,17 @@ namespace Jaci
         private bool _iniciando;
         private bool _pronta;
         private string _motor;
+        private string _cartao = "";
+        private string _senha = "";
+        private string _desafio = "";
+        private bool _entradaEmCurso;
+        private bool _unidadeEmCurso;
+        private bool _indoParaFichas;
+        private int _tentativasFichas;
         private static LancamentoWindow _instancia;
         private static bool _forcarFechamento;
 
-        private const string UrlFichas = "https://pec.jundiai.sp.gov.br/cds/fichavisitadomiciliar";
+        private const string UrlInicio = "https://pec.jundiai.sp.gov.br/start";
 
         public static LancamentoWindow Garantir(LancamentoHost host)
         {
@@ -75,6 +82,20 @@ namespace Jaci
             }
             _instancia = new LancamentoWindow(host);
             return _instancia;
+        }
+
+        /* Recebe o acesso guardado no Jaci (cartão/senha/desafio) para entrar
+           sozinho no SissOnline. Fica só na memória; é apagado assim que o
+           site mostra a tela de visitas. */
+        internal void ReiniciarAcesso(string cartao, string senha, string desafio)
+        {
+            _cartao = cartao ?? "";
+            _senha = senha ?? "";
+            _desafio = desafio ?? "";
+            _entradaEmCurso = false;
+            _unidadeEmCurso = false;
+            _indoParaFichas = false;
+            _tentativasFichas = 0;
         }
 
         public static void FecharSeAberta()
@@ -126,9 +147,29 @@ namespace Jaci
                 string userData = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "wavizo", "Jaci", "siss-lancamento");
-                Directory.CreateDirectory(userData);
-
-                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, userData, null);
+                /* Primeiro tenta a MESMA pasta da captura do SissOnline: o
+                   login e a unidade que a pessoa já usou na agenda valem para
+                   as visitas, sem digitar tudo de novo. Se a pasta estiver
+                   presa por uma captura em andamento, cai para a pasta só da
+                   janela de lançamento (e o login guardado entra sozinho). */
+                string compartilhada = "";
+                try { compartilhada = AcompanhamentoConsultas.JaciSissBridge.PastaSessaoSiss(); }
+                catch { }
+                CoreWebView2Environment env = null;
+                if (!string.IsNullOrWhiteSpace(compartilhada))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(compartilhada);
+                        env = await CoreWebView2Environment.CreateAsync(null, compartilhada, null);
+                    }
+                    catch { env = null; }
+                }
+                if (env == null)
+                {
+                    Directory.CreateDirectory(userData);
+                    env = await CoreWebView2Environment.CreateAsync(null, userData, null);
+                }
                 await _web.EnsureCoreWebView2Async(env);
                 _core = _web.CoreWebView2;
 
@@ -149,7 +190,10 @@ namespace Jaci
                 _core.WebMessageReceived += AoReceberMensagem;
 
                 _pronta = true;
-                _core.Navigate(UrlFichas);
+                /* Nunca abrir /cds/fichavisitadomiciliar direto: o SISS
+                   finaliza a sessão ("acesso violado"). Entra pela página
+                   inicial, que é o caminho do menu. */
+                _core.Navigate(UrlInicio);
             }
             catch (Exception ex)
             {
@@ -180,7 +224,7 @@ namespace Jaci
             try { atual = _core.Source ?? ""; } catch { }
             if (atual.IndexOf("/cds/fichavisitadomiciliar", StringComparison.OrdinalIgnoreCase) < 0)
             {
-                _core.Navigate(UrlFichas);
+                NavegarFichas();
             }
             else if (_host != null && _host.EmExecucao)
             {
@@ -197,15 +241,205 @@ namespace Jaci
             if (url.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 _host.DefinirLogin();
-                _faixa.Text = "Entre no SissOnline com o seu cartão e o desafio. O Jaci continua sozinho depois do login.";
+                _faixa.Text = "Entrando no SissOnline com o login guardado neste computador…";
+                if (TemAcessoSalvo() && !_entradaEmCurso)
+                {
+                    _entradaEmCurso = true;
+                    BeginInvoke(new MethodInvoker(EntrarComAcessoSalvo));
+                }
+                else if (!TemAcessoSalvo() && !_entradaEmCurso)
+                {
+                    _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                }
                 return;
             }
             if (url.IndexOf("pec.jundiai.sp.gov.br", StringComparison.OrdinalIgnoreCase) < 0) return;
+            if (url.IndexOf("/unidades", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                AgendarUnidade();
+                return;
+            }
+            if (url.IndexOf("/start", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                AgendarFichas();
+                return;
+            }
             if (url.IndexOf("/cds/fichavisitadomiciliar", StringComparison.OrdinalIgnoreCase) < 0) return;
+            /* Enquanto o clique do menu está em curso, quem manda é o
+               AbrirFichasVisita: ele confere a tela e inicia o motor. */
+            if (_indoParaFichas) return;
             if (_host == null || !_host.EmExecucao) return;
 
+            /* Chegou na tela de visitas: o login já está valendo; os dados de
+               acesso não precisam continuar na memória. */
+            _cartao = _senha = _desafio = "";
             _faixa.Text = "Preenchendo as fichas de visita — não feche esta janela.";
             await EsperarTela();
+        }
+
+        private bool TemAcessoSalvo()
+        {
+            return !string.IsNullOrWhiteSpace(_cartao)
+                && !string.IsNullOrWhiteSpace(_senha)
+                && !string.IsNullOrWhiteSpace(_desafio);
+        }
+
+        /* Login feito na própria janela, com o cartão/senha/desafio que o
+           Jaci já usa para buscar a agenda. Roda fora do evento de navegação
+           para poder esperar as telas do site sem reentrar no evento. */
+        private void EntrarComAcessoSalvo()
+        {
+            if (_host == null || !_host.EmExecucao || !_pronta) { _entradaEmCurso = false; return; }
+            try
+            {
+                string resposta = AcompanhamentoConsultas.JaciSissBridge.EntrarSessao(
+                    _core, _cartao, _senha, _desafio);
+                if (resposta == "ok" || resposta == "sem-unidade")
+                {
+                    _cartao = _senha = _desafio = "";
+                    _host.RegistrarInfo("Login no SissOnline concluído. Abrindo as visitas.", "ok");
+                    if (resposta == "sem-unidade")
+                    {
+                        _host.RegistrarInfo("A unidade não foi escolhida sozinha nesta sessão.", "aviso");
+                    }
+                    _faixa.Text = "Login concluído. Abrindo a tela de visitas…";
+                    NavegarFichas();
+                }
+                else
+                {
+                    _host.RegistrarInfo("O login guardado não entrou sozinho: " + Motivo(resposta), "aviso");
+                    _host.DefinirLogin();
+                    _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+                }
+            }
+            catch (Exception ex)
+            {
+                _host.RegistrarInfo("Falha no login automático: " + Limpar(ex.Message), "aviso");
+                _host.DefinirLogin();
+                _faixa.Text = "Entre no SissOnline com o cartão e o desafio. O Jaci continua sozinho depois do login.";
+            }
+            finally
+            {
+                _entradaEmCurso = false;
+            }
+        }
+
+        /* O site pede a unidade depois do login (inclusive no login à mão).
+           Escolhe a primeira e volta para as visitas. */
+        private void AgendarUnidade()
+        {
+            if (_unidadeEmCurso || _entradaEmCurso) return;
+            if (_host == null || !_host.EmExecucao) return;
+            _unidadeEmCurso = true;
+            BeginInvoke(new MethodInvoker(delegate
+            {
+                try
+                {
+                    _host.RegistrarInfo("Escolhendo a unidade no SissOnline.", "info");
+                    string resposta = AcompanhamentoConsultas.JaciSissBridge.EscolherUnidade(_core);
+                    if (resposta != "ok")
+                    {
+                        _faixa.Text = "Escolha a unidade nesta janela. O Jaci continua sozinho depois.";
+                        return;
+                    }
+                    NavegarFichas();
+                }
+                catch (Exception ex)
+                {
+                    _host.RegistrarInfo("A unidade não abriu sozinha: " + Limpar(ex.Message), "aviso");
+                    _faixa.Text = "Escolha a unidade nesta janela. O Jaci continua sozinho depois.";
+                }
+                finally
+                {
+                    _unidadeEmCurso = false;
+                }
+            }));
+        }
+
+        /* /start é a página inicial; as visitas ficam em
+           /cds/fichavisitadomiciliar. Só navega quando o login/unidade já
+           terminou, para não atropelar a escolha de estabelecimento. */
+        private void AgendarFichas()
+        {
+            if (_entradaEmCurso || _unidadeEmCurso) return;
+            if (_host == null || !_host.EmExecucao || !_pronta) return;
+            NavegarFichas();
+        }
+
+        private void NavegarFichas()
+        {
+            if (_indoParaFichas || _core == null) return;
+            string atual = "";
+            try { atual = _core.Source ?? ""; } catch { }
+            if (atual.IndexOf("/cds/fichavisitadomiciliar", StringComparison.OrdinalIgnoreCase) >= 0) return;
+            if (_host == null || !_host.EmExecucao) return;
+            if (_tentativasFichas >= 4)
+            {
+                _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                return;
+            }
+            _tentativasFichas += 1;
+            _indoParaFichas = true;
+            /* O clique do menu é síncrono e bombeia eventos; roda fora do
+               evento de navegação para não reentrar nele. */
+            BeginInvoke(new MethodInvoker(delegate
+            {
+                try
+                {
+                    _faixa.Text = "Abrindo a Visita Domiciliar pelo menu do SissOnline…";
+                    bool abriu = AcompanhamentoConsultas.JaciSissBridge.AbrirFichasVisita(
+                        _core, delegate(string passo)
+                        {
+                            if (_host != null) _host.RegistrarInfo(passo, "info");
+                            _faixa.Text = passo;
+                        });
+                    if (!abriu)
+                    {
+                        _host.RegistrarInfo("A Visita Domiciliar não abriu pelo menu do SissOnline.", "aviso");
+                        _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                    }
+                    else if (_host.EmExecucao)
+                    {
+                        _host.RegistrarInfo("Tela de Visita Domiciliar aberta. Começando o preenchimento.", "ok");
+                        TentarPreencher();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _host.RegistrarInfo("A Visita Domiciliar não abriu: " + Limpar(ex.Message), "aviso");
+                    _faixa.Text = "Abra a tela de Visita Domiciliar nesta janela. O Jaci continua sozinho.";
+                }
+                finally
+                {
+                    _indoParaFichas = false;
+                }
+            }));
+        }
+
+        /* Mensagens do site nunca devem carregar dados de acesso. */
+        private static string Limpar(string texto)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return "sem detalhes";
+            string limpo = texto.Replace("\r", " ").Replace("\n", " ").Trim();
+            return limpo.Length > 160 ? limpo.Substring(0, 160) + "…" : limpo;
+        }
+
+        /* O bridge devolve {"ok":false,"erro":"..."}. A janela mostra só o
+           motivo, sem o embrulho JSON. */
+        private static string Motivo(string resposta)
+        {
+            if (string.IsNullOrWhiteSpace(resposta)) return "sem detalhes";
+            try
+            {
+                var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(resposta);
+                object erro;
+                if (dados != null && dados.TryGetValue("erro", out erro))
+                {
+                    return Limpar(Convert.ToString(erro));
+                }
+            }
+            catch { }
+            return Limpar(resposta);
         }
 
         /* A tela de fichas é montada por JavaScript depois do carregamento.
@@ -234,7 +468,35 @@ namespace Jaci
                 }
                 await Task.Delay(750);
             }
-            _host.DefinirErro("A tela de visitas do SissOnline não carregou nesta janela. Entre no site e use Continuar de onde parou.");
+            string diagnostico = await DiagnosticoTela();
+            _host.DefinirErro("A tela de visitas do SissOnline não carregou nesta janela"
+                + (diagnostico.Length > 0 ? " (" + diagnostico + ")" : "")
+                + ". Entre no site e use Continuar de onde parou.");
+        }
+
+        /* Retrato curto da página para o log. Só caminho, título e presença
+           dos controles: nunca o texto da página, que pode ter dado de
+           paciente. */
+        private async Task<string> DiagnosticoTela()
+        {
+            try
+            {
+                string r = await _core.ExecuteScriptAsync(
+                    "(function(){var t=document.body?document.body.innerText:'';" +
+                    "return 'caminho='+location.pathname+'|titulo='+document.title.slice(0,50)" +
+                    "+'|pronto='+document.readyState+'|texto='+t.replace(/\\s+/g,'').length" +
+                    "+'|login='+(document.getElementById('txtCartaoSUS')?1:0)" +
+                    "+'|lista='+(document.getElementById('grdFichaVisitaDomiciliar_Table_DataTableButtonAdd')?1:0)" +
+                    "+'|data='+(document.getElementById('txtFichaDataVisita')?1:0)" +
+                    "+'|grade='+(document.getElementById('grdVisitas')?1:0)" +
+                    "+'|quadros='+document.querySelectorAll('iframe').length" +
+                    "+'|aviso='+(t.length<220?t.replace(/\\s+/g,' ').slice(0,90):'longo');})()");
+                return (r ?? "").Trim('"');
+            }
+            catch
+            {
+                return "";
+            }
         }
 
         private async Task TentarPreencher()
@@ -247,6 +509,7 @@ namespace Jaci
             }
             string roteiro = _host.Roteiro();
             string script = _motor + "\n" + roteiro;
+            _host.RegistrarInfo("Injetando o motor na tela de visitas.", "info");
             try
             {
                 string resultado = await _core.ExecuteScriptAsync(script);
@@ -254,6 +517,10 @@ namespace Jaci
                 if (texto.StartsWith("erro:", StringComparison.OrdinalIgnoreCase))
                 {
                     _host.DefinirErro("O motor não iniciou: " + texto.Substring(5));
+                }
+                else
+                {
+                    _host.RegistrarInfo("Motor: " + Limpar(texto), "info");
                 }
             }
             catch (Exception ex)
@@ -278,7 +545,14 @@ namespace Jaci
         private void AoReceberMensagem(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             string texto = "";
+            /* O motor posta um objeto JSON; TryGetWebMessageAsString só
+               aceita mensagem de texto. Ler também o JSON evita perder
+               todos os eventos (o estado ficava preso em "login"). */
             try { texto = e.TryGetWebMessageAsString(); } catch { }
+            if (string.IsNullOrEmpty(texto))
+            {
+                try { texto = e.WebMessageAsJson; } catch { }
+            }
             if (string.IsNullOrEmpty(texto) || texto.IndexOf("jaciLancamento", StringComparison.Ordinal) < 0) return;
             try
             {
@@ -306,6 +580,7 @@ namespace Jaci
                 _host.MarcarParado();
                 Parar();
             }
+            _cartao = _senha = _desafio = "";
             _instancia = null;
         }
 
@@ -367,7 +642,7 @@ namespace Jaci
             catch { }
         }
 
-        public string Start(string planoJson)
+        public string Start(string planoJson, string cartao, string senha, string desafio)
         {
             if (string.IsNullOrWhiteSpace(planoJson)) return "erro: plano vazio";
             lock (_trava)
@@ -396,6 +671,7 @@ namespace Jaci
             try
             {
                 var janela = LancamentoWindow.Garantir(this);
+                janela.ReiniciarAcesso(cartao, senha, desafio);
                 janela.Abrir();
                 janela.NavegarParaFichas();
             }
@@ -530,6 +806,9 @@ namespace Jaci
 
         public string Close()
         {
+            /* Fechar a janela também encerra o estado de execução; senão o
+               host fica "ocupado" e o próximo lançamento não inicia. */
+            MarcarParado();
             LancamentoWindow.FecharSeAberta();
             return "ok";
         }
@@ -566,6 +845,13 @@ namespace Jaci
                 _ultimoErro = mensagem ?? "";
             }
             Registrar(mensagem ?? "Erro no lançamento.", "erro");
+            AvisarInterface();
+        }
+
+        /* Avisos do login e da navegação entram no mesmo log do painel. */
+        internal void RegistrarInfo(string texto, string tipo)
+        {
+            Registrar(texto, tipo);
             AvisarInterface();
         }
 

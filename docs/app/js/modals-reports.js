@@ -721,7 +721,7 @@ function openSissAutoPlan(channel = 'arboviroses') {
         ${isArbo ? `<div class="modal-list-item">${icon('download')}<span><strong>Baixe o plano.json</strong> (ou copie) e abra o painel das Arboviroses no seu navegador.</span></div>
         <div class="modal-list-item">${icon('upload')}<span><strong>O Jaci abre o painel das Arboviroses</strong> com as visitas preparadas. Confira os campos e toque em Iniciar, sem redigitar.</span></div>
         <div class="modal-list-item">${icon('check-circle')}<span><strong>O site salva e você confirma.</strong> Realizada vira <strong>Trabalhado</strong> e não realizada vira <strong>Fechado</strong>; recusa e criadouros ficam manuais.</span></div>` : `<div class="modal-list-item">${icon('external')}<span><strong>O Jaci abre o SissOnline</strong> numa janela própria e injeta o motor de preenchimento.</span></div>
-        <div class="modal-list-item">${icon('link')}<span><strong>Se o site pedir login</strong>, entre com cartão, senha e desafio nessa janela — o Jaci continua sozinho.</span></div>
+        <div class="modal-list-item">${icon('link')}<span><strong>O Jaci entra com o login guardado</strong> e, se a sessão expirar, entre com cartão, senha e desafio nessa janela — o Jaci continua sozinho.</span></div>
         <div class="modal-list-item">${icon('check-circle')}<span><strong>O site salva e você confirma.</strong> O resumo mostra as fichas salvas, exceções e falhas; o dia só é registrado depois da sua confirmação.</span></div>`}
       </div>
     </div>

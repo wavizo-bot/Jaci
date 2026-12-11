@@ -1838,28 +1838,24 @@ function dispatchAction(action, element) {
         openSissPlanHandoff('siss');
         break;
       }
-      startVisitSendProgress(channel, marked.length, () => {
-        const result = applyVisitOutcomes(selected.map(visit => visit.id), channel);
-        const sentDates = [...new Set(marked.map(visit => visit.date))];
-        sentDates.forEach(date => {
-          const dayGroups = visitAddressGroups(VISITS.filter(visit => visit.date === date));
-          const markedGroups = dayGroups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
-          const value = markedGroups.length < dayGroups.length ? 'parcial' : 'completo';
-          state.visitSent[date] = Object.assign({}, state.visitSent[date], { [channel]: value });
-        });
-        savePrefs();
-        /* As contagens precisam ser lidas antes de limpar a seleção. */
-        const arboTotals = channel === 'arboviroses' ? planTotals(buildSissAutoPlans('arboviroses')) : null;
-        state.visitSelection = [];
-        closeModal();
-        render(true);
-        if (channel === 'siss') {
-          toast(`${result.total} visita${result.total === 1 ? '' : 's'} registrada${result.total === 1 ? '' : 's'} e salva${result.total === 1 ? '' : 's'} na Ficha de Visita Domiciliar do SissOnline.`);
-        } else {
-          toast(`${result.total} visita${result.total === 1 ? '' : 's'} • ${arboTotals.casas} ${arboTotals.casas === 1 ? 'imóvel' : 'imóveis'} • ${arboTotals.planos} bairro${arboTotals.planos === 1 ? '' : 's'}. Abrindo o painel das Arboviroses com as visitas preparadas — confira e clique em Enviar.`);
-          setTimeout(() => openArboviroses(), 300);
-        }
+      /* Arboviroses: o painel oficial abre no próprio clique, com as visitas
+         já preparadas. Sem uma segunda tela de confirmação depois do envio. */
+      const result = applyVisitOutcomes(selected.map(visit => visit.id), channel);
+      const sentDates = [...new Set(marked.map(visit => visit.date))];
+      sentDates.forEach(date => {
+        const dayGroups = visitAddressGroups(VISITS.filter(visit => visit.date === date));
+        const markedGroups = dayGroups.filter(group => ['realizada', 'nao'].includes(addressOutcome(group)));
+        const value = markedGroups.length < dayGroups.length ? 'parcial' : 'completo';
+        state.visitSent[date] = Object.assign({}, state.visitSent[date], { [channel]: value });
       });
+      savePrefs();
+      /* As contagens precisam ser lidas antes de limpar a seleção. */
+      const arboTotals = planTotals(buildSissAutoPlans('arboviroses'));
+      state.visitSelection = [];
+      closeModal();
+      render(true);
+      toast(`${result.total} visita${result.total === 1 ? '' : 's'} • ${arboTotals.casas} ${arboTotals.casas === 1 ? 'imóvel' : 'imóveis'} • ${arboTotals.planos} bairro${arboTotals.planos === 1 ? '' : 's'}. Revise e salve no painel que abriu.`);
+      launchArboviroses();
       break;
     }
     case 'visit-send-register': {

@@ -388,11 +388,16 @@ function openVisitSync(channel = 'siss') {
       <h3>Preenchimento no site oficial</h3>
       <p class="field-hint">${icon('home')}${totals.casas} imóve${totals.casas === 1 ? 'l' : 'is'} • ${totals.pessoas} pessoa${totals.pessoas === 1 ? '' : 's'} • ${totals.planos} bairro${totals.planos === 1 ? '' : 's'}. Moradores da mesma casa viram um único envio.</p>
       <div class="modal-list" style="margin-top:.6rem">
+        ${isArbo ? `
+        <div class="modal-list-item">${icon('external')}<span><strong>1. O painel das Arboviroses abre em outra aba</strong>, com a sessão deste computador.</span></div>
+        <div class="modal-list-item">${icon('upload')}<span><strong>2. Os imóveis vão preenchidos.</strong> Moradores da mesma casa viram um único envio, sem duplicar.</span></div>
+        <div class="modal-list-item">${icon('check-circle')}<span><strong>3. Você revisa e envia.</strong> O botão Enviar do painel continua sendo seu.</span></div>
+        <div class="modal-list-item">${icon('file-text')}<span><strong>4. O comprovante fica no Jaci.</strong> Data, hora, endereços e canal usado.</span></div>` : `
         <div class="modal-list-item">${icon('external')}<span><strong>1. O Jaci abre a sessão do SissOnline.</strong> É uma janela própria, com os cookies deste computador.</span></div>
-        <div class="modal-list-item">${icon('link')}<span><strong>2. Se o site pedir login</strong>, entre com o seu cartão, senha e desafio nessa janela. O Jaci continua sozinho.</span></div>
+        <div class="modal-list-item">${icon('link')}<span><strong>2. O Jaci entra com o login guardado</strong> neste computador. Se a sessão tiver expirado, entre na janela com cartão e desafio; o Jaci continua sozinho.</span></div>
         <div class="modal-list-item">${icon('upload')}<span><strong>3. O preenchimento começa.</strong> O Jaci digita o CNS de cada pessoa, marca os padrões e salva a ficha.</span></div>
         <div class="modal-list-item">${icon('check-circle')}<span><strong>4. Confirme e registre o dia.</strong> O Jaci mostra o resumo; só depois disso o dia fica marcado como enviado.</span></div>
-        <div class="modal-list-item">${icon('home')}<span><strong>1 imóvel = 1 envio.</strong> Moradores da mesma casa não duplicam o imóvel.</span></div>
+        <div class="modal-list-item">${icon('home')}<span><strong>1 imóvel = 1 envio.</strong> Moradores da mesma casa não duplicam o imóvel.</span></div>`}
         ${planGaps.length ? `<div class="modal-list-item">${icon('alert-triangle')}<span><strong>Falta configurar:</strong> ${esc(planGaps.join(' e '))}. Complete em Configurações → Integrações.</span></div>` : ''}
       </div>
       <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">
@@ -423,64 +428,6 @@ function openVisitSync(channel = 'siss') {
       <button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
       <button class="btn btn-primary" data-action="visit-send-confirm" data-channel="${channel}" type="button" ${ready ? '' : 'disabled'}>${icon('external')}${isArbo ? 'Preencher e abrir Arboviroses' : (typeof sissLancamentoDisponivel === 'function' && sissLancamentoDisponivel() ? 'Lançar no SissOnline' : 'Gerar plano do dia')}</button>`
   });
-}
-
-/* Envio demorado: mostra etapa, relógio e barra para a pessoa saber que o
-   programa está trabalhando e não travou. */
-function startVisitSendProgress(channel, total, onDone) {
-  const isArbo = channel === 'arboviroses';
-  const body = document.querySelector('.modal-body');
-  const foot = document.querySelector('.modal-foot');
-  if (!body) { onDone(); return; }
-  const steps = [
-    { label: 'Conferindo os endereços marcados', detail: `${total} endereço${total === 1 ? '' : 's'} na conferência` },
-    { label: isArbo ? 'Abrindo o painel das Arboviroses' : 'Abrindo a sessão do SissOnline', detail: 'Usando o login guardado neste computador' },
-    { label: 'Preenchendo as fichas', detail: isArbo ? 'Um imóvel por envio, sem duplicar moradores' : 'Visitas realizadas e não realizadas no mesmo relatório' },
-    { label: 'Conferindo o comprovante', detail: 'Data, hora e canal de cada envio' },
-    { label: 'Salvando no histórico local', detail: 'O dia fica marcado como enviado' }
-  ];
-  body.innerHTML = `<div class="send-progress" role="status" aria-live="polite">
-    <div class="send-progress-head">
-      <span class="send-spinner" aria-hidden="true"></span>
-      <div class="send-progress-copy">
-        <strong data-send-step>${esc(steps[0].label)}</strong>
-        <span data-send-detail>${esc(steps[0].detail)}</span>
-      </div>
-      <span class="send-clock" data-send-clock>00:00</span>
-    </div>
-    <div class="send-track"><span class="send-bar" data-send-bar style="width:6%"></span></div>
-    <ol class="send-steps">
-      ${steps.map((step, index) => `<li data-send-step-item="${index}"><span class="send-step-dot"></span><span><strong>${esc(step.label)}</strong><small>${esc(step.detail)}</small></span></li>`).join('')}
-    </ol>
-    <p class="tiny muted">O envio pode levar alguns segundos. Se o site oficial estiver lento, o Jaci continua tentando e mostra cada etapa aqui.</p>
-  </div>`;
-  if (foot) foot.innerHTML = `<span class="tiny muted">Não feche o Jaci enquanto o envio termina.</span><span class="spacer"></span><button class="btn btn-secondary" data-action="close-modal" type="button" disabled>Enviando…</button>`;
-  const clock = body.querySelector('[data-send-clock]');
-  const bar = body.querySelector('[data-send-bar]');
-  const stepLabel = body.querySelector('[data-send-step]');
-  const stepDetail = body.querySelector('[data-send-detail]');
-  const started = Date.now();
-  const tick = setInterval(() => {
-    const seconds = Math.floor((Date.now() - started) / 1000);
-    if (clock) clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-  }, 250);
-  const timers = [];
-  steps.forEach((step, index) => {
-    timers.push(setTimeout(() => {
-      if (stepLabel) stepLabel.textContent = step.label;
-      if (stepDetail) stepDetail.textContent = step.detail;
-      if (bar) bar.style.width = `${Math.round(((index + 1) / steps.length) * 100)}%`;
-      body.querySelectorAll('[data-send-step-item]').forEach(item => {
-        const itemIndex = Number(item.dataset.sendStepItem);
-        item.classList.toggle('is-done', itemIndex < index);
-        item.classList.toggle('is-active', itemIndex === index);
-      });
-    }, 500 + index * 750));
-  });
-  timers.push(setTimeout(() => {
-    clearInterval(tick);
-    onDone();
-  }, 500 + steps.length * 750 + 500));
 }
 
 /* ---------- Vagas ---------- */

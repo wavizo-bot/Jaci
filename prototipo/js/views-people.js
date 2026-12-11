@@ -1390,7 +1390,7 @@ function savedVisitDaysPanel() {
       <button class="btn btn-secondary btn-sm" data-action="visit-send-days" data-channel="siss" type="button" ${selected.length ? '' : 'disabled'} title="${selected.length ? 'Enviar os dias marcados ao SISS' : 'Marque pelo menos um dia salvo para enviar'}">${icon('upload')}Enviar ao SISS</button>
       <button class="btn btn-secondary btn-sm" data-action="visit-send-days" data-channel="arboviroses" type="button" ${selected.length ? '' : 'disabled'} title="${selected.length ? 'Enviar os dias marcados às Arboviroses' : 'Marque pelo menos um dia salvo para enviar'}">${icon('bug')}Enviar às Arboviroses</button>
     </div>
-    <p class="saved-days-note">O envio usa o login guardado em Configurações → Integrações e só acontece depois da sua confirmação.</p>` : `<div class="visit-empty">${icon('archive')}<span><strong>Nenhum dia salvo ainda.</strong><span>Marque os endereços de um dia e clique em “Salvar o dia”.</span></span></div>`}
+    <p class="saved-days-note">O envio usa o login guardado em Configurações → Integrações. No SissOnline o Jaci lança e você confirma o dia; nas Arboviroses o painel abre preenchido para você revisar e enviar.</p>` : `<div class="visit-empty">${icon('archive')}<span><strong>Nenhum dia salvo ainda.</strong><span>Marque os endereços de um dia e clique em “Salvar o dia”.</span></span></div>`}
   </section>`;
 }
 function renderVisitas() {

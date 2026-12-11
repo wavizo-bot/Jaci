@@ -1039,6 +1039,13 @@ internal static class SissCapture
         return terminado && sucesso;
     }
 
+    /* Navegação síncrona usada pela janela de lançamento de visitas, que
+       reaproveita a MESMA sessão/login da captura. */
+    internal static bool NavegarSessao(CoreWebView2 core, string url)
+    {
+        return NavegarSync(core, url, 30000);
+    }
+
     private static string ScriptSync(CoreWebView2 core, string script, int timeoutMs)
     {
         /* O conversor já desfaz o embrulho JSON UMA vez. Desfazer de novo
@@ -1613,7 +1620,7 @@ internal static class SissCapture
     /* Abre /unidades e escolhe o estabelecimento; só considera pronto
        quando /start renderiza DE FATO. /unidades também tem texto (a lista),
        então "página não vazia" ali não prova nada. */
-    private static bool AbrirUnidadeEPaginaInicial(CoreWebView2 core, SissPedido pedido)
+    internal static bool AbrirUnidadeEPaginaInicial(CoreWebView2 core, SissPedido pedido)
     {
         for (int tentativa = 0; tentativa < 3; tentativa++)
         {
@@ -1701,6 +1708,114 @@ internal static class SissCapture
             }
         }
         return false;
+    }
+
+    /* A tela de Visita Domiciliar também é protegida: o GET direto em
+       /cds/fichavisitadomiciliar é tratado pelo SISS como "acesso violado"
+       e finaliza a sessão. O caminho certo é o do operador: estar em /start
+       e clicar na entrada do menu, que passa pelo MenuController. */
+    internal static bool AbrirFichasVisita(CoreWebView2 core, Action<string> aviso)
+    {
+        if (core == null) return false;
+        if (EstadoFichas(core).StartsWith("ok", StringComparison.Ordinal)) return true;
+        if (aviso != null) aviso("Escolhendo a unidade e a página inicial do SissOnline.");
+        if (!AbrirUnidadeEPaginaInicial(core, null))
+        {
+            if (aviso != null) aviso("A página inicial do SissOnline não abriu.");
+            return false;
+        }
+        if (aviso != null) aviso("Procurando a Visita Domiciliar no menu do SissOnline.");
+        string caminhoMenu;
+        string clique = ScriptAssistido(core, ScriptClicarVisitaDomiciliar(), 30000,
+            "/cds/fichavisitadomiciliar", out caminhoMenu);
+        if (aviso != null) aviso("Menu: " + LimparResposta(clique) + ".");
+        for (int i = 0; i < 30; i++)
+        {
+            string estado = EstadoFichas(core);
+            if (estado.StartsWith("ok", StringComparison.Ordinal)) return true;
+            if (estado.StartsWith("violado", StringComparison.Ordinal))
+            {
+                if (aviso != null) aviso("O SISS recusou a sessão ao abrir a Visita Domiciliar.");
+                return false;
+            }
+            if (estado.StartsWith("login", StringComparison.Ordinal))
+            {
+                if (aviso != null) aviso("A sessão caiu no login antes da Visita Domiciliar.");
+                return false;
+            }
+            if ((i == 10 || i == 20) && aviso != null)
+            {
+                aviso("Tela: " + LimparResposta(estado) + ".");
+            }
+            Application.DoEvents();
+            Thread.Sleep(700);
+        }
+        return false;
+    }
+
+    /* Uma única leitura decide o estado da tela: fichas prontas, sessão
+       recusada, login ou página ainda montando. Evita três scripts por
+       volta, que disputavam a mesma WebView com o evento de navegação. */
+    private static string EstadoFichas(CoreWebView2 core)
+    {
+        string r = ScriptSync(core,
+            "(function(){" +
+            "var d=document;" +
+            "if(d.getElementById('txtCartaoSUS')" +
+            "||d.getElementById('grdFichaVisitaDomiciliar_Table_DataTableButtonAdd')" +
+            "||d.getElementById('txtFichaDataVisita')" +
+            "||d.getElementById('grdVisitas'))return 'ok';" +
+            "var t=((d.body&&d.body.innerText)||'');var tl=t.toLowerCase();" +
+            "if(tl.indexOf('acesso violado')>=0||tl.indexOf('sessao finalizada')>=0" +
+            "||tl.indexOf('sessão finalizada')>=0)return 'violado';" +
+            "if((location.pathname||'').toLowerCase().indexOf('/login')>=0)return 'login';" +
+            "var t2=t.replace(/\\s+/g,' ').trim();" +
+            "return 'espera|'+(location.pathname||'')+'|'+d.readyState+'|'" +
+            "+t.replace(/\\s+/g,'').length+'|'+(t.length<220?(t2.slice(0,90)||'-'):'longo');" +
+            "})()", 2800);
+        return r;
+    }
+
+    private static string LimparResposta(string texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return "sem resposta";
+        string limpo = texto.Replace("\r", " ").Replace("\n", " ").Trim();
+        return limpo.Length > 140 ? limpo.Substring(0, 140) + "…" : limpo;
+    }
+
+    /* Busca "Visita Domiciliar" na BuscaRapida da página inicial e clica no
+       resultado. Reserva: entrada de menu/link que aponte para a ficha. */
+    private static string ScriptClicarVisitaDomiciliar()
+    {
+        return
+            "(async function(){" +
+            "function dorme(ms){return new Promise(function(r){setTimeout(r,ms);});}" +
+            "var busca=null;" +
+            "for(var b=0;b<40&&!busca;b++){busca=document.querySelector('#BuscaRapida');if(!busca){await dorme(300);}}" +
+            "if(busca){" +
+            "try{busca.value='Visita Domiciliar e Territorial';}catch(e){}" +
+            "try{if(window.jQuery){jQuery(busca).val('Visita Domiciliar e Territorial').trigger('keyup').trigger('input');}" +
+            "else{busca.dispatchEvent(new Event('input',{bubbles:true}));" +
+            "busca.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'a',keyCode:65,which:65}));}}catch(e){}" +
+            "for(var t=0;t<40;t++){" +
+            "var item=null;" +
+            "[].slice.call(document.querySelectorAll('#ResultadoBusca li')).forEach(function(li){" +
+            "if(!item&&/visita domiciliar/i.test(li.innerText||'')){item=li;}});" +
+            "if(item){try{item.click();return 'OK;busca;'+String(item.innerText||'').replace(/\\s+/g,' ').slice(0,60);}" +
+            "catch(e){return 'FALHA;clique: '+String(e&&e.message||e).slice(0,60);}}" +
+            "await dorme(300);" +
+            "}" +
+            "}" +
+            "var alvo=null;" +
+            "for(var t2=0;t2<20&&!alvo;t2++){" +
+            "[].slice.call(document.querySelectorAll('li')).forEach(function(l){if(!alvo){" +
+            "var a=(l.getAttribute('onclick')||'');if(a.indexOf('fichavisitadomiciliar')>=0){alvo=l;}}});" +
+            "if(!alvo){[].slice.call(document.querySelectorAll('a')).forEach(function(x){if(!alvo){" +
+            "var h=String(x.getAttribute('href')||'');if(h.indexOf('fichavisitadomiciliar')>=0){alvo=x;}}});}" +
+            "if(!alvo){await dorme(600);}}" +
+            "if(!alvo){return 'FALHA;entrada Visita Domiciliar nao encontrada (lis: '+document.querySelectorAll('li').length+', busca: '+(busca?'sim':'nao')+')';}" +
+            "try{alvo.click();return 'OK;menu';}catch(e){return 'FALHA;'+String(e&&e.message||e).slice(0,60);}" +
+            "})()";
     }
 
     /* Entrada do menu Relatorios fica na pagina /start (pos-login) e

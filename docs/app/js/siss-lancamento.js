@@ -62,6 +62,12 @@ function openJaciLancamento(plans) {
     return;
   }
   const total = sissLancamentoTotal(plano);
+  /* O mesmo cartão/senha/desafio que o Jaci usa para buscar a agenda entra
+     sozinho na janela de lançamento. Eles vão direto para o host (memória),
+     nunca para o plano, para o log ou para a tela. */
+  const acesso = (typeof sissAccessComplete === 'function' && sissAccessComplete() && typeof sissAccessLoad === 'function')
+    ? sissAccessLoad()
+    : null;
   SISS_LANC_LOG = 0;
   SISS_LANC_INICIO = Date.now();
   SISS_LANC_ULTIMO_ESTADO = '';
@@ -87,7 +93,7 @@ function openJaciLancamento(plans) {
         <div class="summary-tile blue"><strong data-lanc-pessoa>—</strong><span>pessoas</span></div>
       </div>
       <div class="note tiny" data-lanc-log style="margin-top:.8rem;max-height:150px;overflow:auto"></div>
-      <p class="tiny muted" style="margin-top:.6rem">Se o site pedir login, entre na janela do Jaci com o cartão e o desafio. O preenchimento começa sozinho e continua de onde parou se a página recarregar.</p>
+      <p class="tiny muted" style="margin-top:.6rem">O Jaci entra com o login guardado neste computador. Se a sessão tiver expirado, entre na janela com o cartão e o desafio: o preenchimento começa sozinho e continua de onde parou se a página recarregar.</p>
     </div>`,
     foot: `<button class="btn btn-secondary" data-action="lanc-show" type="button">${icon('external')}Abrir a janela do SissOnline</button>
       <button class="btn btn-secondary" data-action="lanc-stop" type="button">${icon('pause')}Parar</button>
@@ -97,7 +103,12 @@ function openJaciLancamento(plans) {
       <button class="btn btn-primary" data-action="visit-send-register" data-channel="siss" type="button">${icon('check')}Já lancei — registrar o dia</button>`
   });
   const host = sissLancamentoHost();
-  Promise.resolve(host.Start(JSON.stringify(plano)))
+  Promise.resolve(host.Start(
+    JSON.stringify(plano),
+    acesso ? acesso.user : '',
+    acesso ? acesso.password : '',
+    acesso ? acesso.challenge : ''
+  ))
     .then(resposta => {
       if (resposta === 'ocupado') toast('Já existe um lançamento em andamento. Acompanhe o progresso abaixo.');
     })
@@ -163,7 +174,7 @@ function sissLancamentoPintar(info) {
 
   const textos = {
     abrindo: ['Abrindo a sessão do SissOnline', 'Usando a sessão própria do Jaci, separada da captura.'],
-    login: ['Aguardando o login no SissOnline', 'Entre na janela do Jaci com o cartão e o desafio. O preenchimento começa sozinho.'],
+    login: ['Entrando no SissOnline', 'Usando o login guardado neste computador. Se a sessão expirou, entre na janela com o cartão e o desafio.'],
     rodando: ['Preenchendo as fichas de visita', 'O Jaci salva uma pessoa por vez e confirma o dia no fim.'],
     parado: ['Lançamento parado', 'O que já foi salvo no site permanece. Use Continuar de onde parou.'],
     erro: ['O lançamento parou', info.ultimoErro || 'Veja o log abaixo e use Continuar de onde parou depois de corrigir.'],
@@ -229,15 +240,6 @@ function sissLancamentoResume() {
   if (host) Promise.resolve(host.Resume()).catch(() => { });
   SISS_LANC_ULTIMO_ESTADO = '';
   sissLancamentoAcompanhar();
-}
-
-function sissLancamentoFechar() {
-  const host = sissLancamentoHost();
-  if (host) Promise.resolve(host.Close()).catch(() => { });
-  if (SISS_LANC_POLL) {
-    clearInterval(SISS_LANC_POLL);
-    SISS_LANC_POLL = null;
-  }
 }
 
 /* O host avisa quando o estado muda; o painel já consulta sozinho, isto

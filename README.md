@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.1.9 (alfa) — 10/12/2026**
+**Versão 0.1.1.10 (alfa) — 10/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -10,7 +10,7 @@ Programa local de cuidado no território para Windows. Reúne cadastros, agenda,
 
 - Nove áreas: Hoje, Agenda, Cadastros, Visitas, Grupos e listas, Avisos, Relatórios, Gestão e Configurações.
 - Busca por nome, cadastro, CPF, CNS ou data de nascimento.
-- Agenda semanal e diária, visitas por endereço, conferência, paginação de 60 endereços e envio ao SISS/Arboviroses com progresso.
+- Agenda semanal e diária, visitas por endereço, conferência, paginação de 60 endereços e envio ao SISS/Arboviroses. No SissOnline o Jaci entra com o login guardado e abre a Visita Domiciliar pelo menu; nas Arboviroses o painel oficial abre preenchido no mesmo clique.
 - Consultas: agenda, atendimentos e produção do SISS; filtros por período e profissional; relatórios por profissional, mês, situação e território.
 - Grupos e listas com edição, ícone, locais, busca de participantes e recorrência semanal, quinzenal ou mensal; presença, histórico e acompanhamento de quem está abaixo da média.
 - Páginas completas de Gestantes, Bebês e Domiciliados, com expectativas, agenda confirmada e regras por profissional; impressão de expectativas dos próximos 30 dias e da agenda confirmada.
@@ -28,10 +28,10 @@ Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. 
 
 ## Instalar (alfa)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.1.9_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.1.10_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.1.9_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.1.10_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

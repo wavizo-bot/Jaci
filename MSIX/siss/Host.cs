@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading;
+using Microsoft.Web.WebView2.Core;
 
 namespace AcompanhamentoConsultas
 {
@@ -70,6 +71,76 @@ namespace AcompanhamentoConsultas
             }
             return info.Substring(0, info.Length - 1)
                 + ",\"texto\":\"" + Json(texto) + "\"}";
+        }
+
+        /* Pasta de sessão do SissOnline já usada pela captura. A janela de
+           lançamento de visitas abre com ela, então aproveita o login e a
+           unidade que a captura já fez neste computador. */
+        public static string PastaSessaoSiss()
+        {
+            try { return SissLogin.PastaUsuario(); }
+            catch { return ""; }
+        }
+
+        /* Entra no SissOnline na MESMA sessão WebView2 informada, usando o
+           cartão/senha/desafio que o Jaci guarda neste computador, e escolhe
+           a unidade quando o site pede. É o mesmo login da captura de agenda.
+           Nunca registra cartão, senha nem desafio. */
+        public static string EntrarSessao(CoreWebView2 core, string cartao, string senha, string desafio)
+        {
+            try
+            {
+                if (core == null) return Erro("A janela do SissOnline ainda não está pronta.");
+                string mapa = SissCapture.MontarMapaDesafio(desafio);
+                if (mapa == null)
+                {
+                    return Erro("O desafio do cartão não está completo (16 células).");
+                }
+                JaciCadastroBridge.Entrar(core, cartao, senha, mapa);
+                try { Thread.Sleep(1400); } catch { }
+                bool unidade = SissCapture.AbrirUnidadeEPaginaInicial(core, null);
+                if (!unidade)
+                {
+                    /* Sem unidade a sessão fica vazia e a tela de visitas não
+                       abre: a janela mostra o aviso certo. */
+                    SissCapture.NavegarSessao(core, SissCapture.UrlStart);
+                    return "sem-unidade";
+                }
+                return "ok";
+            }
+            catch (Exception ex)
+            {
+                return Erro(ex.Message);
+            }
+        }
+
+        /* Escolhe a primeira unidade da página /unidades (quando o login foi
+           feito à mão na janela) e deixa a sessão na página inicial. */
+        public static string EscolherUnidade(CoreWebView2 core)
+        {
+            try
+            {
+                if (core == null) return Erro("A janela do SissOnline ainda não está pronta.");
+                return SissCapture.AbrirUnidadeEPaginaInicial(core, null) ? "ok" : Erro("A lista de unidades não abriu.");
+            }
+            catch (Exception ex)
+            {
+                return Erro(ex.Message);
+            }
+        }
+
+        /* Abre a ficha de visita pelo menu da página inicial (nunca pela URL
+           direta: o SISS trata como acesso violado e finaliza a sessão). */
+        public static bool AbrirFichasVisita(CoreWebView2 core)
+        {
+            try { return SissCapture.AbrirFichasVisita(core, null); }
+            catch { return false; }
+        }
+
+        public static bool AbrirFichasVisita(CoreWebView2 core, Action<string> aviso)
+        {
+            try { return SissCapture.AbrirFichasVisita(core, aviso); }
+            catch { return false; }
         }
 
         /// <summary>
