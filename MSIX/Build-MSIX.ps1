@@ -7,8 +7,8 @@ $msix    = Join-Path $root 'MSIX'
 $staging = Join-Path $msix 'staging'
 $www     = Join-Path $staging 'www'
 $sdkBin  = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64'
-$version = '0.1.1.14'
-$appVersion = '0.1.1.14'
+$version = '0.1.1.15'
+$appVersion = '0.1.1.15'
 $outDir  = Join-Path $root 'entregas\windows'
 $out     = Join-Path $outDir "Jaci_${version}_x64.msix"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -104,6 +104,56 @@ Copy-Item $gateway $staging -Force
 $wvData = Join-Path $staging 'Jaci.exe.WebView2'
 if (Test-Path $wvData) { Remove-Item $wvData -Recurse -Force }
 
+# ---------------------------------------------------------------- 7. Contas do Google
+# Cada parte do Jaci usa o cliente OAuth Desktop do programa que ja guarda
+# aquele conteudo. O arquivo gerado abaixo entra no pacote, mas nunca no Git.
+# Segredos nao aparecem no codigo, no manual nem na interface.
+$oauthDir = 'C:\APPS\ID.OAuth'
+$googleSpecs = @(
+  @{ id = 'agenda';    project = 'horizonte-de-cuidado';            file = 'C:\APPS\Horizonte de Cuidado\msix\google-client.json' },
+  @{ id = 'cadastros'; project = 'project-867de143-bc3d-4510-bc3';  file = '' },
+  @{ id = 'grupos';    project = 'cadernodecuidado';                file = 'C:\APPS\Caderno de Cuidado\MSIX\staging\google-client.json' },
+  @{ id = 'avisos';    project = 'avisadorcf2a-513720';             file = '' },
+  @{ id = 'guias';     project = 'project-867de143-bc3d-4510-bc3';  file = '' },
+  @{ id = 'gestao';    project = 'redimensionamento-enfermagem';    file = 'C:\APPS\Dimensionamento de enfemagem\msix\staging\google-client.json' }
+)
+function Read-GoogleClient([string]$path) {
+  $j = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+  $node = $j.installed
+  if (-not $node) { $node = $j.web }
+  if (-not $node) { return $null }
+  if (-not $node.client_id -or -not $node.client_secret) { return $null }
+  return @{ client_id = $node.client_id; client_secret = $node.client_secret }
+}
+$googleClients = @{}
+foreach ($spec in $googleSpecs) {
+  $found = $null
+  if ($spec.file -and (Test-Path $spec.file)) { $found = Read-GoogleClient $spec.file }
+  if (-not $found -and (Test-Path $oauthDir)) {
+    $candidates = Get-ChildItem -LiteralPath $oauthDir -File -Filter 'client_secret_*.json' -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending
+    foreach ($candidate in $candidates) {
+      try {
+        $j = Get-Content -LiteralPath $candidate.FullName -Raw | ConvertFrom-Json
+        $node = $j.installed
+        if (-not $node) { continue }
+        if ($node.project_id -ne $spec.project) { continue }
+        if (@($node.redirect_uris) -notcontains 'http://localhost') { continue }
+        if (-not $node.client_id -or -not $node.client_secret) { continue }
+        $found = @{ client_id = $node.client_id; client_secret = $node.client_secret }
+        break
+      } catch { }
+    }
+  }
+  if ($found) { $googleClients[$spec.id] = $found }
+  else { Write-Host "Google: cliente de $($spec.id) nao encontrado; a sessao fica sem login." -ForegroundColor Yellow }
+}
+if ($googleClients.Count -gt 0) {
+  $googleJson = $googleClients | ConvertTo-Json -Depth 4
+  [System.IO.File]::WriteAllText((Join-Path $staging 'google-clients.json'), $googleJson, $utf8)
+  Write-Host "Google: $($googleClients.Count) clientes OAuth incluiram o login por conta." -ForegroundColor Yellow
+}
+
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /target:winexe /platform:x64 `
   /out:"$staging\Jaci.exe" `
@@ -113,8 +163,9 @@ $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
   /reference:"$staging\Microsoft.Web.WebView2.Core.dll" `
   /reference:"$staging\JaciSiss.dll" `
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.dll `
+  /reference:System.Security.dll `
   /reference:System.Web.Extensions.dll `
-  "$msix\src\Launcher.cs" "$msix\src\Lancamento.cs"
+  "$msix\src\Launcher.cs" "$msix\src\Lancamento.cs" "$msix\src\GoogleSessions.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o Launcher.cs' }
 Copy-Item (Join-Path $msix 'src\Jaci.exe.config') (Join-Path $staging 'Jaci.exe.config') -Force
 

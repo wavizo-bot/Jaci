@@ -816,6 +816,8 @@ function settingsIntegracoes() {
       </div>
     </section>
 
+    ${typeof gsSettingsCardHtml === 'function' ? gsSettingsCardHtml() : ''}
+
     <section class="settings-card">
       <div class="settings-card-body">
         <div class="integration-settings-head">

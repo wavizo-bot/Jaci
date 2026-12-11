@@ -1266,6 +1266,13 @@ function dispatchAction(action, element) {
     case 'google-open':
       try { window.open('https://drive.google.com/', '_blank', 'noopener'); } catch (error) { /* bloqueado */ }
       break;
+    case 'google-session-login': if (typeof gsLogin === 'function') gsLogin(dataset.session); break;
+    case 'google-session-sync': if (typeof gsSync === 'function') gsSync(dataset.session); break;
+    case 'google-session-forget': if (typeof gsAskForget === 'function') gsAskForget(dataset.session); break;
+    case 'google-session-forget-confirm': if (typeof gsForget === 'function') gsForget(dataset.session); break;
+    case 'google-session-refresh':
+      if (typeof gsHydrate === 'function') gsHydrate(true).then(() => { if (typeof render === 'function') render(true); });
+      break;
     case 'google-account-connect': if (typeof gacctConnect === 'function') gacctConnect(); break;
     case 'google-account-switch':
       if (typeof gacctSetActive === 'function' && gacctSetActive(dataset.email)) {

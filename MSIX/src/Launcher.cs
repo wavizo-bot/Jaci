@@ -329,6 +329,7 @@ namespace Jaci
         private readonly AppHost _host = new AppHost();
         private JaciSissHost _siss;
         private LancamentoHost _lanc;
+        private GoogleSessionsHost _google;
         private SplashForm _splash;
         private System.Windows.Forms.Timer _splashFallback;
         private System.Windows.Forms.Timer _focusTimer;
@@ -691,6 +692,11 @@ namespace Jaci
                 _web.CoreWebView2.AddHostObjectToScript("jaciSiss", _siss);
                 _lanc = new LancamentoHost(_web.CoreWebView2);
                 _web.CoreWebView2.AddHostObjectToScript("jaciLancamento", _lanc);
+                /* Contas do Google por parte do Jaci. Os segredos dos clientes
+                   ficam no google-clients.json ao lado do executavel, gerado no
+                   build e fora do Git; os tokens ficam com DPAPI. */
+                _google = new GoogleSessionsHost();
+                _web.CoreWebView2.AddHostObjectToScript("jaciGoogle", _google);
                 /* A pÃ¡gina avisa quando a primeira tela estÃ¡ pronta; a tela de
                    abertura sÃ³ sai depois disso (ou pelo tempo limite). */
                 _web.CoreWebView2.WebMessageReceived += (ss, ee) =>

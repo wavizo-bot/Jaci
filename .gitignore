@@ -20,6 +20,7 @@ log.txt
 *.snk
 client_secret*.json
 google-client.json
+google-clients.json
 *client_secret*.json
 
 # Saídas de build, pacotes e cache

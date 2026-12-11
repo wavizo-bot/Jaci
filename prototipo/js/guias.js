@@ -63,6 +63,9 @@ function guiasGoogleState() {
 }
 
 function guiasGoogleConnected() {
+  const host = typeof gsCache === 'function' ? gsCache() : null;
+  const session = host && host.items ? host.items.guias : null;
+  if (session && session.connected) return true;
   const g = guiasGoogleState();
   return Boolean(g.refreshToken || (g.accessToken && Number(g.expiresAt) > Date.now()));
 }
@@ -179,6 +182,19 @@ function guiasGoogleEmailFromToken(idToken) {
 async function guiasDriveToken(force = false) {
   const g = guiasGoogleState();
   if (!force && g.accessToken && Number(g.expiresAt) > Date.now() + 60000) return g.accessToken;
+  /* No Jaci instalado o acesso fica no host, que renova com a
+     conta escolhida em Configuracoes > Integracoes. A pagina nunca
+     ve o segredo do cliente. */
+  const host = guiasGoogleHost();
+  if (host && typeof host.GetAccessToken === 'function') {
+    const raw = String(await host.GetAccessToken('guias') || '{}');
+    const result = JSON.parse(raw);
+    if (!result.ok || !result.token) throw new Error(result.error || 'Conecte o Google Drive primeiro.');
+    g.accessToken = result.token;
+    g.expiresAt = Date.now() + 3000000;
+    if (result.email) g.email = result.email;
+    return g.accessToken;
+  }
   if (!g.refreshToken) throw new Error('Conecte o Google Drive primeiro.');
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -231,7 +247,18 @@ function guiasHost() {
     : null;
 }
 
+function guiasGoogleHost() {
+  return window.chrome && window.chrome.webview && window.chrome.webview.hostObjects
+    ? window.chrome.webview.hostObjects.jaciGoogle
+    : null;
+}
+
 async function guiasGoogleLogin() {
+  const google = guiasGoogleHost();
+  if (google && typeof google.StartLogin === 'function' && typeof gsLogin === 'function') {
+    gsLogin('guias');
+    return;
+  }
   const host = guiasHost();
   if (!host || typeof host.StartGoogleLogin !== 'function') {
     toast('O login do Google Drive está disponível no Jaci instalado.', 'error');
@@ -260,9 +287,14 @@ async function guiasGoogleLogin() {
   }
 }
 
-function guiasGoogleDisconnect() {
+async function guiasGoogleDisconnect() {
+  const google = guiasGoogleHost();
+  if (google && typeof google.Forget === 'function') {
+    try { await google.Forget('guias'); } catch (error) { /* segue limpando a tela */ }
+  }
   state.guiasGoogle = { email: '', accessToken: '', refreshToken: '', expiresAt: 0 };
   savePrefs();
+  if (typeof gsHydrate === 'function') await gsHydrate(true).catch(() => null);
   render(true);
   toast('Google Drive desconectado. As guias já importadas continuam neste computador.');
 }
@@ -304,6 +336,11 @@ async function guiasDriveSync() {
     );
     const text = await response.text();
     const total = guiasImportText(text, { source: 'drive', fileName: file.name });
+    const google = guiasGoogleHost();
+    if (google && typeof google.MarkSync === 'function') {
+      try { await google.MarkSync('guias', new Date().toISOString()); } catch (error) { /* data local e suficiente */ }
+      if (typeof gsHydrate === 'function') await gsHydrate(true).catch(() => null);
+    }
     render(true);
     toast(`${total} guia${total === 1 ? '' : 's'} de exame atualizada${total === 1 ? '' : 's'} pelo Google Drive.`);
   } catch (error) {

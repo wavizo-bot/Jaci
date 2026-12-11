@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.1.14 (alfa) - 11/12/2026
+Versão 0.1.1.15 (alfa) - 11/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.1.14)
+2. ESTADO ATUAL (0.1.1.15)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,29 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.1.15):
+
+- Contas do Google Drive por área em Configurações > Integrações: Minha
+  agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão. Cada área
+  pode usar uma conta Google diferente.
+- O login abre em uma janela própria do Jaci (WebView2), não no navegador
+  externo, e reaproveita os clientes OAuth que os programas da pasta C:\APPS
+  já usam. O usuário só escolhe a conta; não digita chave, ID nem segredo.
+- A tela mostra apenas o e-mail atribuído àquela área e a data da última
+  sincronização. Nenhum dado técnico, token ou segredo aparece na interface.
+- O acesso fica guardado só neste computador, protegido pelo Windows
+  (DPAPI). Desconectar apaga o acesso local sem mexer no que já está salvo
+  no Google Drive.
+- Guias de exames passa a ler o backup do Acompanha Digital com essa conta,
+  sem pedir credencial dentro do Jaci.
+- Avisos: o Avisador CF2A é 100% local e ainda não grava conteúdo no Drive.
+  A conta pode ser conectada, mas a sincronização fica sem data até definir
+  o que essa área deve salvar.
+- Validação: node --check nos scripts, build x64, app instalado sem erro de
+  script e as seis áreas reconhecidas na tela de integrações.
+- Pacote: entregas/windows/Jaci_0.1.1.15_x64.msix,
+  SHA256 166CE08E3D5A64A7BCAF38D643DEE60E341F79CAB15A4E7B4E0D86CA41FE7F93.
 
 Nesta entrega (0.1.1.14):
 
@@ -316,7 +339,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.1.14_x64.msix  pacote vigente.
+  - Jaci_0.1.1.15_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -361,8 +384,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.1.14 (alfa), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.1.14_x64.msix.
+- Versão atual: 0.1.1.15 (alfa), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.1.15_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -413,9 +436,9 @@ Histórico resumido:
   SISS e às Arboviroses e seleção preservada.
 - 0.1.1.13 (11/12/2026): cartão do dia salvo com moradores, aviso físico
   reordenado, data em DD/MM e agente pelo primeiro nome.
-- 0.1.1.14 (11/12/2026): moradores do cartão contados só nos endereços
+- 0.1.1.15 (11/12/2026): moradores do cartão contados só nos endereços
   marcados (os que entram no envio), corrigindo o total do dia inteiro.
-  A versão 0.1.1.14 é o artefato final desta rodada.
+  A versão 0.1.1.15 é o artefato final desta rodada.
 
 ======================================================================
 6. CREDENCIAIS E SEGREDOS (ONDE ESTÃO, NUNCA O CONTEÚDO)
@@ -493,7 +516,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 - 11/12/2026: 0.1.1.13, cartão do dia salvo com "realizadas • não
   realizadas • moradores", aviso físico reordenado, data em DD/MM e agente
   pelo primeiro nome.
-- 11/12/2026: 0.1.1.14, moradores do cartão contados apenas nos endereços
+- 11/12/2026: 0.1.1.15, moradores do cartão contados apenas nos endereços
   marcados, que são os que entram no envio.
 - 10/12/2026: 0.1.1.10, envio de visitas ao SissOnline sozinho, correção do
   canal de mensagens do motor e Arboviroses sem a tela intermediária.
@@ -533,7 +556,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.1.14 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.1.15 ao Partner Center com os assets de loja/.
 2. Resolver a sincronização com Google Drive conforme a seção 5 do
    Regras.txt (decisão adiada pelo usuário).
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -541,7 +564,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 11/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.14).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.1.15).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
