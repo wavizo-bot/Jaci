@@ -52,7 +52,7 @@ const WA_RULE_EVENTS = [
   },
   {
     id: 'cadastros', group: 'base', title: 'Cadastro mudou',
-    hint: 'Envia um resumo de novos cadastros, saídas e alterações.',
+    hint: 'Envia um resumo das mudanças dentro do território escolhido.',
     icon: 'database', tone: 'amber'
   },
   {
@@ -264,7 +264,8 @@ function waRuleAudienceChips(rule) {
     const group = rule.groupId && typeof groupById === 'function' ? groupById(rule.groupId) : null;
     chips.push(group ? `Faltas do grupo ${group.name}` : 'Faltas de todos os grupos');
   } else if (rule.type === 'cadastros') {
-    chips.push('Base de cadastros');
+    chips.push(waRuleScopeLabel(rule));
+    chips.push('Resumo para a equipe');
   } else {
     chips.push(waRuleScopeLabel(rule));
     const source = waRuleSourceLabel(rule);
@@ -284,9 +285,10 @@ function waRuleAudienceChips(rule) {
    serve para a pessoa perceber o alcance antes de salvar. */
 function waRuleAudienceCount(rule) {
   const patients = typeof PATIENTS !== 'undefined' ? PATIENTS : [];
-  /* Encontro, falta no grupo e cadastros não usam território: o público
-     vem do próprio grupo ou da base inteira. */
-  const semTerritorio = ['grupos', 'grupos-siss', 'cadastros'].includes(rule.type);
+  /* Encontro e falta no grupo não usam território: o público vem do
+     próprio grupo. O "Cadastro mudou" usa o território para filtrar as
+     mudanças que entram no resumo. */
+  const semTerritorio = ['grupos', 'grupos-siss'].includes(rule.type);
   const effective = semTerritorio ? Object.assign({}, rule, { scope: { mode: 'all', value: '' } }) : rule;
   let total = 0;
   let comTelefone = 0;
@@ -748,36 +750,73 @@ function waCadastroDetail(patient) {
   return parts.join(' · ');
 }
 
+function waCadastroSnapshotEntry(patient) {
+  return {
+    name: patient.name || '',
+    area: String(patient.territoryArea || patient.team || '').trim(),
+    micro: String(patient.microarea || '').trim(),
+    team: String(patient.team || '').trim()
+  };
+}
+
 function waCadastroScan() {
   const wa = waRulesEnsure();
   const patients = typeof PATIENTS !== 'undefined' ? PATIENTS : [];
   const current = {};
   const byKey = {};
+  const areas = {};
   patients.forEach(patient => {
     const key = waDigits(patient.cadastro) || patient.id;
     const sig = waCadastroSignature(patient);
     current[key] = sig;
     byKey[key] = patient;
+    areas[key] = waCadastroSnapshotEntry(patient);
   });
   const before = wa.cadastroSnapshot;
-  wa.cadastroSnapshot = { at: new Date().toISOString(), map: current };
+  const beforeAreas = before && before.areas ? before.areas : {};
+  wa.cadastroSnapshot = { at: new Date().toISOString(), map: current, areas };
   if (!before || !before.map) return;
   const events = [];
   Object.keys(current).forEach(key => {
+    const patient = byKey[key];
+    const info = areas[key] || {};
     if (!before.map[key]) {
-      const patient = byKey[key];
-      events.push({ kind: 'novo', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) });
+      events.push(Object.assign({ kind: 'novo', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) }, info));
     } else if (before.map[key] !== current[key]) {
-      const patient = byKey[key];
-      events.push({ kind: 'alterado', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) });
+      events.push(Object.assign({ kind: 'alterado', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) }, info));
     }
   });
   Object.keys(before.map).forEach(key => {
-    if (!current[key]) events.push({ kind: 'removido', key, cadastro: key, name: '', detail: '' });
+    if (!current[key]) {
+      const info = beforeAreas[key] || {};
+      events.push(Object.assign({ kind: 'removido', key, cadastro: key, name: info.name || '', detail: '' }, info));
+    }
   });
   if (events.length) {
     wa.cadastroPending = wa.cadastroPending.concat(events.map(item => Object.assign({ at: new Date().toISOString() }, item)));
   }
+}
+
+/* O filtro de território do "Cadastro mudou": só entram no resumo as
+   mudanças da área ou microárea escolhida. Evento antigo, sem área gravada,
+   é resolvido pelo cadastro atual. */
+function waCadastroEventScopeInfo(event) {
+  if (event && (event.area || event.micro || event.team)) return event;
+  const patients = typeof PATIENTS !== 'undefined' ? PATIENTS : [];
+  const patient = patients.find(item => (waDigits(item.cadastro) || item.id) === String(event.key));
+  return patient ? Object.assign({}, event, waCadastroSnapshotEntry(patient)) : event;
+}
+
+function waRuleCadastroEventInScope(rule, event) {
+  const scope = rule.scope || { mode: 'all' };
+  if (scope.mode !== 'area' && scope.mode !== 'microarea') return true;
+  const info = waCadastroEventScopeInfo(event);
+  if (scope.mode === 'area') {
+    const value = normalize(scope.value || '');
+    return !value || normalize(info.area || info.team || '') === value;
+  }
+  const value = normalize(scope.value || '');
+  return !value || normalize(info.micro || '') === value;
 }
 
 function waCadastroEventLabel(event) {
@@ -853,7 +892,9 @@ function waRuleRender(rule, job) {
 
 async function waRuleProcessCadastros(rule, limit) {
   const wa = waRulesEnsure();
-  const events = wa.cadastroPending.slice();
+  /* Só as mudanças dentro do território escolhido entram no resumo. As
+     demais continuam na fila para outra programação ou outro momento. */
+  const events = wa.cadastroPending.filter(event => waRuleCadastroEventInScope(rule, event));
   if (!events.length) return { sent: 0, errors: 0 };
   if (!rule.notifyPhone) return { sent: 0, errors: 0, note: 'Informe o número que recebe os avisos.' };
   let sent = 0;
@@ -885,7 +926,8 @@ async function waRuleProcessCadastros(rule, limit) {
     .replace(/\{detalhes\}/gi, waCadastroDigestText(events));
   try {
     await waDeliver(alias, null, rule.notifyPhone, text, 'cadastros');
-    wa.cadastroPending = [];
+    /* Remove apenas o que foi resumido; o que está fora do filtro fica. */
+    wa.cadastroPending = wa.cadastroPending.filter(item => !events.includes(item));
     sent = 1;
   } catch (error) {
     errors = 1;
@@ -903,6 +945,7 @@ async function waRunRule(id, maxSend) {
     return;
   }
   wa.ruleRunning = true;
+  const startedAt = new Date().toISOString();
   if (typeof jaciJobStart === 'function') jaciJobStart('whatsapp', 'Avisos por WhatsApp');
   let sent = 0;
   let errors = 0;
@@ -966,6 +1009,11 @@ async function waRunRule(id, maxSend) {
     if (typeof jaciJobFinish === 'function') jaciJobFinish('whatsapp', `${sent} enviada(s), ${errors} falha(s)`, errors === 0);
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof render === 'function' && state.page === 'avisos') render(true);
+    /* Relatório pedido pela equipe: só nas rodadas manuais, para não
+       transformar a conferência automática em enxurrada de mensagens. */
+    if (maxSend && (sent || errors) && typeof waReportSend === 'function') {
+      waReportSend(rule.title || 'Avisos', startedAt, null).catch(() => {});
+    }
   }
 }
 
@@ -1306,8 +1354,8 @@ function waRuleScopeFields(rule) {
         <option value="unit"${mode === 'unit' ? ' selected' : ''}>Toda a unidade</option>
         <option value="area"${mode === 'area' ? ' selected' : ''}>Área do território</option>
         <option value="microarea"${mode === 'microarea' ? ' selected' : ''}>Microárea</option>
-        <option value="queue"${mode === 'queue' ? ' selected' : ''}>Fila da Minha agenda</option>
-        <option value="group"${mode === 'group' ? ' selected' : ''}>Grupo do Jaci</option>
+        <option value="queue" data-wa-scope-option="queue"${mode === 'queue' ? ' selected' : ''}>Fila da Minha agenda</option>
+        <option value="group" data-wa-scope-option="group"${mode === 'group' ? ' selected' : ''}>Grupo do Jaci</option>
       </select>
     </label>
     <label class="field" data-wa-scope-field="area"${mode === 'area' ? '' : ' hidden'}><span>Qual área</span>
@@ -1608,8 +1656,12 @@ function waSyncRuleForm(form) {
   const audience = form.querySelector('[data-wa-audience-section]');
   if (audience) audience.hidden = type === 'cadastros' || type === 'grupos-siss';
   const scopeSection = form.querySelector('[data-wa-scope-section]');
-  if (scopeSection) scopeSection.hidden = type === 'grupos' || type === 'grupos-siss' || type === 'cadastros';
+  if (scopeSection) scopeSection.hidden = type === 'grupos' || type === 'grupos-siss';
   const scope = form.querySelector('[data-wa-rule-scope]');
+  form.querySelectorAll('[data-wa-scope-option="queue"], [data-wa-scope-option="group"]').forEach(option => {
+    option.hidden = type === 'cadastros';
+  });
+  if (scope && type === 'cadastros' && ['queue', 'group'].includes(scope.value)) scope.value = 'all';
   const mode = scope ? scope.value : 'all';
   form.querySelectorAll('[data-wa-scope-field]').forEach(field => {
     field.hidden = field.dataset.waScopeField !== mode;
@@ -1786,9 +1838,10 @@ document.addEventListener('submit', event => {
   const previousSource = existing ? (existing.source || 'ambas') : '';
   Object.assign(rule, values);
   rule.type = type;
-  /* Grupos escolhem o público pela própria lista de participantes. Para
-     os avisos enviados à equipe, o território não entra. */
-  if (type === 'grupos' || type === 'grupos-siss' || type === 'cadastros') {
+  /* Grupos escolhem o público pela própria lista de participantes. O
+     "Cadastro mudou" mantém o território escolhido para filtrar as
+     mudanças que entram no resumo. */
+  if (type === 'grupos' || type === 'grupos-siss') {
     rule.scope = { mode: 'all', value: '' };
   }
   /* "Só o que aparecer a partir de agora" só existe onde faz sentido. */

@@ -448,13 +448,65 @@ function teamLabel(team) {
 function unitHoursRaw() {
   return String((state.settings && state.settings.unitHours) || '').trim();
 }
+/* O horário da unidade deixou de ser só um texto decorativo: abertura e
+   fechamento ficam em campos próprios e alimentam a janela de mensagens e
+   o limite de "chegar antes". O texto antigo continua sendo lido para quem
+   já tinha um horário salvo. */
+function unitHoursParse(text) {
+  const out = { open: '', close: '' };
+  const matches = String(text || '').match(/(\d{1,2})(?::|h)(\d{2})?/gi) || [];
+  const times = matches.map(item => {
+    const parts = String(item).match(/(\d{1,2})(?::|h)(\d{2})?/i);
+    if (!parts) return '';
+    const hour = Math.min(23, Math.max(0, Number(parts[1])));
+    const minute = Math.min(59, Math.max(0, Number(parts[2] || 0)));
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }).filter(Boolean);
+  if (times[0]) out.open = times[0];
+  if (times[1]) out.close = times[1];
+  return out;
+}
+function unitHoursOpen() {
+  const settings = state.settings || {};
+  if (/^\d{2}:\d{2}$/.test(settings.unitHoursOpen || '')) return settings.unitHoursOpen;
+  return unitHoursParse(settings.unitHours).open;
+}
+function unitHoursClose() {
+  const settings = state.settings || {};
+  if (/^\d{2}:\d{2}$/.test(settings.unitHoursClose || '')) return settings.unitHoursClose;
+  return unitHoursParse(settings.unitHours).close;
+}
+function unitHoursDays() {
+  const settings = state.settings || {};
+  const days = Array.isArray(settings.unitHoursDays)
+    ? settings.unitHoursDays.map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6)
+    : [];
+  return days.length ? Array.from(new Set(days)) : [1, 2, 3, 4, 5];
+}
+function unitHoursDaysLabel(days) {
+  const list = Array.isArray(days) ? Array.from(new Set(days.map(Number))).sort((a, b) => a - b) : [];
+  const key = list.join(',');
+  if (!list.length) return 'Todos os dias';
+  if (key === '0,1,2,3,4,5,6') return 'Todos os dias';
+  if (key === '1,2,3,4,5') return 'Segunda a sexta';
+  if (key === '1,2,3,4,5,6') return 'Segunda a sábado';
+  if (key === '0,6') return 'Fim de semana';
+  const names = { 0: 'Dom', 1: 'Seg', 2: 'Ter', 3: 'Qua', 4: 'Qui', 5: 'Sex', 6: 'Sáb' };
+  return list.map(day => names[day] || '').filter(Boolean).join(', ');
+}
+function unitHoursLabel(open, close, days) {
+  if (!/^\d{2}:\d{2}$/.test(open || '') || !/^\d{2}:\d{2}$/.test(close || '')) return '';
+  return `${unitHoursDaysLabel(days || unitHoursDays())}, ${commsTimeLabel(open)} às ${commsTimeLabel(close)}`;
+}
 function unitHours() {
-  return unitHoursRaw() || 'Horário não informado';
+  const label = unitHoursLabel(unitHoursOpen(), unitHoursClose(), unitHoursDays());
+  return label || unitHoursRaw() || 'Horário não informado';
 }
 function commsWindow() {
   const settings = state.settings || {};
-  const start = /^\d{2}:\d{2}$/.test(settings.commsStart || '') ? settings.commsStart : '08:00';
-  const end = /^\d{2}:\d{2}$/.test(settings.commsEnd || '') ? settings.commsEnd : '19:00';
+  const start = /^\d{2}:\d{2}$/.test(settings.commsStart || '') ? settings.commsStart : (unitHoursOpen() || '08:00');
+  let end = /^\d{2}:\d{2}$/.test(settings.commsEnd || '') ? settings.commsEnd : (unitHoursClose() || '19:00');
+  if (end <= start) end = '19:00';
   return { start, end };
 }
 function commsTimeLabel(value) {

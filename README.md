@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.3.0 (beta) — 11/12/2026**
+**Versão 0.1.4.0 (beta) — 12/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -12,11 +12,11 @@ Programa local de cuidado no território para Windows. Reúne cadastros, agenda,
 - Busca por nome, cadastro, CPF, CNS ou data de nascimento.
 - Agenda semanal e diária, compromissos, visitas por endereço, conferência, paginação de 60 endereços e envio ao SISS/Arboviroses. No SissOnline o Jaci entra com o login guardado e abre a Ficha de Visita Domiciliar pelo menu, preenchendo as fichas em segundo plano com o andamento na barra lateral; nas Arboviroses o painel oficial abre preenchido no mesmo clique, sem limpar a seleção, e os dois envios podem rodar ao mesmo tempo.
 - Consultas: agenda, atendimentos e produção do SISS; filtros por período e profissional; relatórios por profissional, mês, situação e território.
-- Grupos e listas com edição, ícone, locais, busca de participantes e recorrência semanal, quinzenal ou mensal; presença, histórico e acompanhamento de quem está abaixo da média.
+- Grupos e listas com edição, ícone, locais, busca de participantes, marcação em lote pelo filtro de área/busca/prioridade e recorrência semanal, quinzenal ou mensal; presença, histórico e acompanhamento de quem está abaixo da média.
 - Páginas completas de Gestantes, Bebês e Domiciliados, com expectativas, agenda confirmada e regras por profissional; impressão de expectativas dos próximos 30 dias e da agenda confirmada.
 - Ficha de gestante com data teórica pela primeira consulta após a DUM, últimos atendimentos de médica/enfermeira e fases M, M/E e E.
 - Visitas com os endereços da base local, agrupadas por casa, com busca por rua, número ou morador.
-- WhatsApp com sessões persistentes, leitura periódica, respostas automáticas desligadas por padrão, campanhas, cotas e histórico.
+- WhatsApp com sessões persistentes, leitura periódica, respostas automáticas desligadas por padrão, campanhas, cotas e histórico. Cada conta tem uma apresentação enviada uma única vez por número antes do primeiro contato, minutos de adiantamento configuráveis e um relatório por WhatsApp com os enviados e quem não recebeu.
 - Relatórios automáticos na primeira carga: cadastros, agenda (−2 a +1 mês), atendimentos (3 meses anteriores) e dimensionamento, evitando múltiplos logins no SISS.
 - Dimensionamento WISN/WPSN com produção do SISS, PEC, Power BI, tempos, ausências, feriados manuais e capacidade.
 - Configurações na ordem Perfil, Equipe, Comunicação, Integrações, Aparência, Períodos, Segurança, Dados e Registro.
@@ -29,10 +29,10 @@ Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. 
 
 ## Instalar (beta)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.3.0_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.4.0_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.3.0_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.4.0_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

@@ -207,8 +207,15 @@ function groupMemberScope() {
   return String(state.groupMemberScope || '').trim();
 }
 function groupMemberPatientArea(patient) {
+  if (!patient) return '';
   const direct = String(patient.territoryArea || '').trim();
   if (direct) return direct;
+  /* A área real vem do endereço na planilha do território. Sem isso, quem
+     foi importado sem o campo preenchido ficava de fora do filtro da área. */
+  if (typeof patientTerritory === 'function') {
+    const match = patientTerritory(patient);
+    if (match && match.area) return match.area;
+  }
   const team = String(patient.team || '').trim();
   if (!team) return '';
   const knownArea = typeof isTerritoryArea === 'function' && isTerritoryArea(team);
@@ -289,6 +296,10 @@ function groupMemberNoteHtml() {
   return '';
 }
 function groupMemberMatchesPriority(patient) {
+  const kind = state.groupMemberPriorityKind || '';
+  /* Fora das listas de cuidado não existe filtro de prioridade: o grupo
+     comum mostra todos os cadastros. */
+  if (kind !== 'gestante' && kind !== 'crianca' && kind !== 'domicilio') return true;
   const priority = groupMemberPriority();
   const active = ['gestante', 'crianca', 'domicilio'].filter(key => priority[key]);
   if (!active.length) return true;
@@ -298,38 +309,98 @@ function groupMemberMatchesPriority(patient) {
     return patient.conditions.includes('domiciliado') || patient.conditions.includes('acamado');
   });
 }
-function groupMemberOptionsHtml(query, selectedIds) {
-  const selected = new Set(selectedIds || []);
+function groupMemberMatchesFilters(patient, q, scopeArea) {
+  if (!patient) return false;
+  if (scopeArea && groupMemberPatientArea(patient) !== scopeArea) return false;
+  if (!groupMemberMatchesPriority(patient)) return false;
+  if (q && !patientQuickMatch(patient, q)) return false;
+  return true;
+}
+/* A seleção vive no estado da tela, não só nos 20 resultados desenhados.
+   Assim "Marcar todos" alcança o filtro inteiro, e salvar leva junto quem
+   está marcado mesmo sem aparecer na lista no momento. */
+function groupMemberSelection() {
+  if (!(state.groupMemberSelection instanceof Set)) state.groupMemberSelection = new Set();
+  return state.groupMemberSelection;
+}
+function groupMemberSelectionIds() {
+  return [...groupMemberSelection()];
+}
+function groupMemberInputsHtml() {
+  return groupMemberSelectionIds()
+    .map(id => `<input type="hidden" name="memberIds" value="${esc(id)}">`)
+    .join('');
+}
+function groupMemberSelectedPeople() {
+  return groupMemberSelectionIds()
+    .map(id => patientById(id))
+    .filter(Boolean)
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+}
+function groupMemberCountText(total) {
+  return `${total} selecionado${total === 1 ? '' : 's'}`;
+}
+function groupMemberOptionsHtml(query) {
   const q = searchNormalize(query);
   const scopeArea = groupMemberScope();
-  const chosen = PATIENTS.filter(patient => selected.has(patient.id));
+  const selection = groupMemberSelection();
+  const selected = groupMemberSelectedPeople();
+  const selectedHits = q ? selected.filter(patient => patientQuickMatch(patient, q)) : [];
   const matches = [];
   const source = sortedPatients();
   for (let index = 0; index < source.length && matches.length < 20; index += 1) {
     const patient = source[index];
-    if (selected.has(patient.id)) continue;
-    if (scopeArea && groupMemberPatientArea(patient) !== scopeArea) continue;
-    if (!groupMemberMatchesPriority(patient)) continue;
-    if (q && !patientQuickMatch(patient, q)) continue;
+    if (selection.has(patient.id)) continue;
+    if (!groupMemberMatchesFilters(patient, q, scopeArea)) continue;
     matches.push(patient);
   }
-  const rows = [];
-  chosen.forEach(patient => rows.push(groupMemberRow(patient, true)));
-  matches.forEach(patient => rows.push(groupMemberRow(patient, false)));
-  if (!rows.length) return `<div class="list-empty">Nenhum cadastro encontrado com esses filtros. Tente outro nome ou desmarque uma prioridade.</div>`;
   const priority = groupMemberPriority();
   const activeKeys = ['gestante', 'crianca', 'domicilio'].filter(key => priority[key]);
   const scopeLabel = scopeArea ? ` na área ${scopeArea}` : ' em toda a unidade';
-  const hint = q
-    ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}${scopeLabel} para “${esc(query)}”${matches.length === 20 ? ' • refine a busca' : ''}`
-    : state.largeBase
-      ? `Mostrando ${matches.length} de ${PATIENTS.length.toLocaleString('pt-BR')} cadastros${scopeLabel}. Digite para buscar.`
-      : `${matches.length} cadastro${matches.length === 1 ? '' : 's'} disponível${matches.length === 1 ? '' : 's'}${scopeLabel}`;
   const priorityLabels = { gestante: 'gestantes', crianca: 'menores de 2 anos', domicilio: 'domiciliados ou acamados' };
   const priorityHint = activeKeys.length
     ? ` • prioridade${activeKeys.length === 1 ? '' : 's'}: ${activeKeys.map(key => priorityLabels[key]).join(', ')}`
     : ' • sem filtro de prioridade: aparecem todos os cadastros';
-  return rows.join('') + `<div class="group-member-hint">${hint}${priorityHint}</div>`;
+  const selectedSection = (open, hitList) => {
+    const people = hitList || selected;
+    if (!people.length) return '';
+    const title = hitList ? 'Já na lista — resultado da busca' : `Já na lista (${selected.length})`;
+    return `<details class="group-member-selected" ${open ? 'open' : ''}>
+      <summary>${esc(title)}<span>abrir para revisar</span></summary>
+      ${people.map(patient => groupMemberRow(patient, true, Boolean(hitList))).join('')}
+    </details>`;
+  };
+  const suggestions = matches.length
+    ? `<div class="group-member-section">
+        <div class="group-member-section-head">Sugestões<span>${matches.length === 20 ? 'primeiros 20 — refine a busca' : `${matches.length} encontrado${matches.length === 1 ? '' : 's'}`}</span></div>
+        ${matches.map(patient => groupMemberRow(patient, false)).join('')}
+      </div>`
+    : '';
+  let hint;
+  if (q) {
+    if (selectedHits.length || matches.length) {
+      hint = matches.length
+        ? `${matches.length} sugestão${matches.length === 1 ? '' : 'ões'}${scopeLabel} para “${esc(query)}”`
+        : `Nenhuma sugestão nova${scopeLabel} para “${esc(query)}”`;
+      if (selectedHits.length) hint += ` • ${selectedHits.length} já está${selectedHits.length === 1 ? '' : 'ão'} na lista, no topo`;
+    } else if (selected.length) {
+      hint = `Nenhum resultado novo para “${esc(query)}”${scopeLabel}. A lista marcada continua em “Já na lista”, logo abaixo.`;
+    } else {
+      return `<div class="list-empty">Nenhum cadastro encontrado para “${esc(query)}”${scopeLabel}. Confira o nome, o cadastro ou desmarque uma prioridade.</div>`;
+    }
+  } else {
+    hint = state.largeBase
+      ? `Mostrando ${matches.length} sugestões de ${PATIENTS.length.toLocaleString('pt-BR')} cadastros${scopeLabel}. Digite para buscar.`
+      : `${matches.length} sugestão${matches.length === 1 ? '' : 'ões'}${scopeLabel}`;
+  }
+  let selectedBlock = '';
+  if (q) selectedBlock = selectedSection(selectedHits.length > 0, selectedHits.length ? selectedHits : null);
+  else selectedBlock = selectedSection(selected.length <= 12, null);
+  const body = q && selectedHits.length
+    ? `${selectedBlock}${suggestions}`
+    : `${suggestions}${selectedBlock}`;
+  if (!body) return `<div class="list-empty">Nenhum cadastro encontrado com esses filtros. Tente outro nome ou desmarque uma prioridade.</div>`;
+  return body + `<div class="group-member-hint">${hint}${priorityHint}<br>“Marcar todos” vale para o filtro inteiro — unidade ou área, busca e prioridade —, não só para as sugestões visíveis.</div>`;
 }
 function archivedSpecialGroups() {
   return (state.deletedGroups || [])
@@ -338,45 +409,99 @@ function archivedSpecialGroups() {
     .map(id => (typeof groupSeedById === 'function' ? groupSeedById(id) : null))
     .filter(Boolean);
 }
-function groupMemberRow(patient, checked) {
-  const meta = `${patient.cadastro} • ${getAge(patient.birth)}`;
-  return `<label class="group-member-option ${checked ? 'is-selected' : ''}">
-    <input type="checkbox" name="memberIds" value="${patient.id}" ${checked ? 'checked' : ''}>
+function groupMemberRow(patient, checked, highlight) {
+  const area = groupMemberPatientArea(patient);
+  const meta = [patient.cadastro, getAge(patient.birth), area].filter(Boolean).join(' • ');
+  return `<label class="group-member-option ${checked ? 'is-selected' : ''}${highlight ? ' is-hit' : ''}">
+    <input type="checkbox" data-group-member-option value="${esc(patient.id)}" ${checked ? 'checked' : ''}>
     <span class="check-box">${icon('check')}</span>
     <span class="group-member-copy"><strong>${esc(patient.name)}</strong><span>${esc(meta)}</span></span>
+    ${highlight ? '<span class="tag tag-green group-member-hit">já na lista</span>' : ''}
   </label>`;
+}
+function groupMemberMatching(query) {
+  const q = searchNormalize(query);
+  const scopeArea = groupMemberScope();
+  return PATIENTS.filter(patient => groupMemberMatchesFilters(patient, q, scopeArea));
+}
+function groupMemberFilterActive(container) {
+  const search = container.querySelector('[data-group-member-search]');
+  if (search && String(search.value || '').trim()) return true;
+  if (groupMemberScope()) return true;
+  const priority = groupMemberPriority();
+  return ['gestante', 'crianca', 'domicilio'].some(key => priority[key]);
 }
 function groupMemberToggleLabel(container) {
   const toggle = container.querySelector('[data-action="group-members-toggle"]');
   if (!toggle) return;
-  const total = container.querySelectorAll('input[name="memberIds"]:checked').length;
-  toggle.textContent = total > 0 ? 'Desmarcar todos' : 'Marcar todos';
+  const selection = groupMemberSelection();
+  /* Sem filtro, o botão limpa a lista inteira. Com filtro, ele marca ou
+     desmarca só o que o filtro alcança — inclusive quem não está na tela. */
+  if (!groupMemberFilterActive(container)) {
+    toggle.textContent = selection.size > 0 ? 'Desmarcar todos' : 'Marcar todos';
+    return;
+  }
+  const search = container.querySelector('[data-group-member-search]');
+  const matching = groupMemberMatching(search ? search.value : '');
+  const allMarked = matching.length > 0 && matching.every(patient => selection.has(patient.id));
+  toggle.textContent = allMarked ? 'Desmarcar filtro' : 'Marcar todos';
 }
 function groupMembersToggle(button) {
   const picker = button.closest('#group-member-picker') || document.getElementById('group-member-picker');
   if (!picker) return;
-  const inputs = [...picker.querySelectorAll('input[name="memberIds"]')];
-  const anyChecked = inputs.some(input => input.checked);
-  inputs.forEach(input => {
-    input.checked = !anyChecked;
-    const option = input.closest('.group-member-option');
-    if (option) option.classList.toggle('is-selected', !anyChecked);
-  });
-  const count = picker.querySelector('[data-group-member-count]') || document.querySelector('[data-group-member-count]');
-  const total = anyChecked ? 0 : inputs.length;
-  if (count) count.textContent = `${total} selecionado${total === 1 ? '' : 's'}`;
-  groupMemberToggleLabel(picker);
+  const search = picker.querySelector('[data-group-member-search]');
+  const query = search ? search.value : '';
+  const selection = groupMemberSelection();
+  if (!groupMemberFilterActive(picker)) {
+    if (!selection.size) {
+      toast('Escolha uma área, uma busca ou uma prioridade para marcar em lote.', 'error');
+      return;
+    }
+    const removed = selection.size;
+    selection.clear();
+    refreshGroupMemberPicker(picker, query);
+    toast(`${removed} cadastro${removed === 1 ? '' : 's'} foram desmarcados.`);
+    return;
+  }
+  const matching = groupMemberMatching(query);
+  const allMarked = matching.length > 0 && matching.every(patient => selection.has(patient.id));
+  /* "Desmarcar filtro" desfaz só o filtro atual: quem está fora da área ou
+     da busca continua marcado. */
+  if (allMarked) {
+    matching.forEach(patient => selection.delete(patient.id));
+    refreshGroupMemberPicker(picker, query);
+    toast(`${matching.length} cadastro${matching.length === 1 ? '' : 's'} do filtro foram desmarcados.`);
+    return;
+  }
+  if (!matching.length) {
+    toast('Nenhum cadastro combina com o filtro atual. Ajuste a busca, a área ou a prioridade.', 'error');
+    return;
+  }
+  const before = selection.size;
+  matching.forEach(patient => selection.add(patient.id));
+  refreshGroupMemberPicker(picker, query);
+  const added = selection.size - before;
+  toast(added
+    ? `${matching.length} cadastro${matching.length === 1 ? '' : 's'} do filtro foram marcados.`
+    : 'Todos os cadastros deste filtro já estavam marcados.');
 }
 function groupMemberResultIds(container) {
-  return [...container.querySelectorAll('input[name="memberIds"]:checked')].map(input => input.value);
+  return groupMemberSelectionIds();
+}
+function groupMemberSyncInputs(container) {
+  const box = container.querySelector('[data-group-member-inputs]');
+  if (box) box.innerHTML = groupMemberInputsHtml();
 }
 function refreshGroupMemberPicker(container, query) {
   const results = container.querySelector('[data-group-member-results]');
   const count = container.querySelector('[data-group-member-count]') || document.querySelector('[data-group-member-count]');
   if (!results) return;
-  const ids = groupMemberResultIds(container);
-  results.innerHTML = groupMemberOptionsHtml(query, ids);
-  if (count) count.textContent = `${ids.length} selecionado${ids.length === 1 ? '' : 's'}`;
+  const search = container.querySelector('[data-group-member-search]');
+  const text = query !== undefined ? query : (search ? search.value : '');
+  results.innerHTML = groupMemberOptionsHtml(text);
+  groupMemberSyncInputs(container);
+  if (count) count.textContent = groupMemberCountText(groupMemberSelection().size);
+  groupMemberToggleLabel(container);
 }
 function groupMembersCycleScope(button) {
   const picker = button.closest('#group-member-picker') || document.getElementById('group-member-picker');
@@ -420,6 +545,7 @@ function openGroupForm(groupId = null) {
   state.groupMemberPriorityKind = memberKind;
   state.groupMemberPriority = groupMemberPriorityDefaults(memberKind);
   state.groupMemberScope = '';
+  state.groupMemberSelection = new Set(selectedIds);
 
   /* Nas listas de cuidado, "Editar lista" só inclui ou retira pessoas.
      Nome, cadastro, endereço e os demais dados continuam vindo do SISS. */
@@ -444,7 +570,8 @@ function openGroupForm(groupId = null) {
               ${groupMemberToggleHtml(selectedIds.length)}
             </div>
             ${groupMemberPriorityHtml()}
-            <div class="group-member-options" data-group-member-results>${groupMemberOptionsHtml('', selectedIds)}</div>
+            <div data-group-member-inputs hidden>${groupMemberInputsHtml()}</div>
+            <div class="group-member-options" data-group-member-results>${groupMemberOptionsHtml('')}</div>
           </div>
           <span class="field-hint">A busca filtra no computador e mostra os primeiros resultados. Nada é inventado: só entram cadastros que existem no SISS.</span>
         </div>
@@ -453,6 +580,8 @@ function openGroupForm(groupId = null) {
       foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
         <button class="btn btn-primary" type="submit" form="group-form">${icon('save')}Salvar lista</button>`
     });
+    const picker = document.getElementById('group-member-picker');
+    if (picker) refreshGroupMemberPicker(picker, '');
     return;
   }
 
@@ -539,8 +668,9 @@ function openGroupForm(groupId = null) {
             ${groupMemberToggleHtml(selectedIds.length)}
           </div>
           ${groupMemberPriorityHtml()}
+          <div data-group-member-inputs hidden>${groupMemberInputsHtml()}</div>
           ${selectedNames.length ? `<div class="note tiny">${icon('info')} ${selectedNames.length} participante${selectedNames.length === 1 ? '' : 's'} do grupo não tem ficha vinculada: ${esc(selectedNames.join(', '))}. A ficha continua no cadastro de cada pessoa.</div>` : ''}
-          <div class="group-member-options" data-group-member-results>${groupMemberOptionsHtml('', selectedIds)}</div>
+          <div class="group-member-options" data-group-member-results>${groupMemberOptionsHtml('')}</div>
         </div>
         <span class="field-hint">A lista aceita milhares de cadastros: a busca filtra no computador e só mostra os primeiros resultados.</span>
       </div>

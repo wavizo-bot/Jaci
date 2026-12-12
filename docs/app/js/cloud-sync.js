@@ -225,6 +225,13 @@ function cloudBuildAvisos() {
       intervalMin: Number(auto.intervalMin) || 3,
       cooldownHours: Number(auto.cooldownHours) || 6,
       history: cloudClone((auto.history || []).slice(0, 100))
+    },
+    earlyMinutes: Math.max(0, Math.min(180, Number(wa.earlyMinutes) || 0)),
+    report: {
+      phone: String((wa.report && wa.report.phone) || ''),
+      enabled: !wa.report || wa.report.enabled !== false,
+      lastAt: String((wa.report && wa.report.lastAt) || ''),
+      lastError: String((wa.report && wa.report.lastError) || '')
     }
   };
 }
@@ -319,6 +326,16 @@ function cloudApplyAvisos(data) {
       if (data.autoReply[key] !== undefined) auto[key] = data.autoReply[key];
     });
     if (Array.isArray(data.autoReply.history)) auto.history = data.autoReply.history.slice(0, 200);
+  }
+  if (data.earlyMinutes !== undefined) {
+    wa.earlyMinutes = Math.max(0, Math.min(180, Number(data.earlyMinutes) || 0));
+  }
+  if (data.report && typeof data.report === 'object') {
+    const report = wa.report || (wa.report = {});
+    if (typeof data.report.phone === 'string') report.phone = data.report.phone;
+    if (typeof data.report.enabled === 'boolean') report.enabled = data.report.enabled;
+    if (typeof data.report.lastAt === 'string') report.lastAt = data.report.lastAt;
+    if (typeof data.report.lastError === 'string') report.lastError = data.report.lastError;
   }
   wa.seq = Math.max(Number(wa.seq) || 0, Number(data.seq) || 0);
   const mergedLog = Array.isArray(data.log) ? data.log : (Array.isArray(wa.log) ? wa.log : []);

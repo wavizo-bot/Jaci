@@ -66,6 +66,7 @@ const WA_RUN_STATUS = {
 
 const WA_AUTO_KEYWORDS = 'consulta, consultas, agendamento, agendada';
 const WA_AUTO_TEXT = 'Olá, {primeiro}! Estas são as consultas agendadas para este número:\n{lista}\n\nSe precisar remarcar, responda esta mensagem.';
+const WA_PRESENTATION_DEFAULT = 'Olá, {primeiro}! Aqui é a equipe de saúde da {unidade}. Este é o nosso canal de avisos por WhatsApp. Se precisar falar com a equipe, responda esta mensagem.';
 
 const WA_DEFAULT_TEXT = {
   'consultas-dia': 'Olá, {primeiro}! Lembrando sua consulta hoje às {hora} na {unidade}. Se não puder comparecer, avise a equipe.',
@@ -94,6 +95,17 @@ function waEnsureState() {
   if (!Array.isArray(wa.deletedRules)) wa.deletedRules = [];
   if (typeof wa.seq !== 'number') wa.seq = 0;
   if (typeof wa.running !== 'string') wa.running = '';
+  /* Minutos de adiantamento no horário informado. 0 desliga a ferramenta. */
+  if (!Number.isFinite(Number(wa.earlyMinutes))) wa.earlyMinutes = 0;
+  wa.earlyMinutes = Math.max(0, Math.min(180, Number(wa.earlyMinutes) || 0));
+  /* Relatório por WhatsApp: número escolhido pela equipe, com a contagem
+     de enviadas e a lista de quem não recebeu. */
+  if (!wa.report || typeof wa.report !== 'object') wa.report = {};
+  if (typeof wa.report.phone !== 'string') wa.report.phone = '';
+  if (typeof wa.report.enabled !== 'boolean') wa.report.enabled = true;
+  if (typeof wa.report.lastAt !== 'string') wa.report.lastAt = '';
+  if (typeof wa.report.lastError !== 'string') wa.report.lastError = '';
+  if (typeof wa.report.sending !== 'boolean') wa.report.sending = false;
   if (!wa.ui || typeof wa.ui !== 'object') wa.ui = {};
   if (typeof wa.ui.tab !== 'string') wa.ui.tab = 'contas';
   if (typeof wa.ui.search !== 'string') wa.ui.search = '';
@@ -186,6 +198,12 @@ function waAccountCfg(alias) {
   const cfg = wa.accounts[alias];
   if (!Array.isArray(cfg.usos)) cfg.usos = [];
   if (typeof cfg.cota !== 'number' || cfg.cota <= 0) cfg.cota = WA_COTA_PADRAO;
+  /* Apresentação: mensagem enviada uma única vez para cada número que
+     ainda não recebeu nada desta conta. */
+  if (!cfg.presentation || typeof cfg.presentation !== 'object') cfg.presentation = { text: '', updatedAt: '' };
+  if (typeof cfg.presentation.text !== 'string') cfg.presentation.text = '';
+  if (typeof cfg.presentation.updatedAt !== 'string') cfg.presentation.updatedAt = '';
+  if (!cfg.presented || typeof cfg.presented !== 'object') cfg.presented = {};
   return cfg;
 }
 
@@ -237,6 +255,64 @@ function waEscolherConta(preferida) {
 function waContaLabel(alias) {
   const cfg = waAccountCfg(alias);
   return cfg.label || alias;
+}
+
+/* ---------- Apresentação por conta ---------- */
+
+function waPresentationCfg(alias) {
+  return waAccountCfg(alias).presentation || { text: '', updatedAt: '' };
+}
+
+function waPresentationText(alias) {
+  return String(waPresentationCfg(alias).text || '').trim();
+}
+
+function waPresentationPhone(to) {
+  return waPhone(to);
+}
+
+/* A apresentação vale por número, não por cadastro: se mãe e filhos usam o
+   mesmo telefone, a primeira mensagem já apresenta a conta uma vez. */
+function waPresentationNeeded(alias, to) {
+  if (!alias || !to) return false;
+  if (!waPresentationText(alias)) return false;
+  const cfg = waAccountCfg(alias);
+  const phone = waPresentationPhone(to);
+  return Boolean(phone) && !cfg.presented[phone];
+}
+
+function waPresentationMark(alias, to) {
+  const cfg = waAccountCfg(alias);
+  const phone = waPresentationPhone(to);
+  if (!phone) return;
+  cfg.presented[phone] = new Date().toISOString();
+  /* Guarda só os números recentes para o registro não crescer sem limite. */
+  const entries = Object.entries(cfg.presented);
+  if (entries.length > 5000) {
+    entries.sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+    cfg.presented = Object.fromEntries(entries.slice(0, 5000));
+  }
+  if (typeof savePrefs === 'function') savePrefs();
+}
+
+/* ---------- Adiantamento do horário ---------- */
+
+function waEarlyMinutes() {
+  const wa = waEnsureState();
+  return Math.max(0, Math.min(180, Number(wa.earlyMinutes) || 0));
+}
+
+/* ---------- Relatório por WhatsApp ---------- */
+
+function waReportCfg() {
+  const wa = waEnsureState();
+  if (!wa.report || typeof wa.report !== 'object') wa.report = {};
+  if (typeof wa.report.phone !== 'string') wa.report.phone = '';
+  if (typeof wa.report.enabled !== 'boolean') wa.report.enabled = true;
+  if (typeof wa.report.lastAt !== 'string') wa.report.lastAt = '';
+  if (typeof wa.report.lastError !== 'string') wa.report.lastError = '';
+  if (typeof wa.report.sending !== 'boolean') wa.report.sending = false;
+  return wa.report;
 }
 
 /* ---------- Ponte com o motor ---------- */
@@ -505,9 +581,33 @@ function waLog(entry) {
   if (typeof savePrefs === 'function') savePrefs();
 }
 
-async function waDeliver(alias, patient, to, text, kind) {
+async function waDeliver(alias, patient, to, text, kind, options) {
+  const opts = options || {};
+  /* Antes da primeira mensagem para um número que esta conta nunca
+     contatou, sai a apresentação. Uma vez por número, mesmo que vários
+     cadastros usem o mesmo telefone. */
+  if (patient && !opts.skipPresentation && waPresentationNeeded(alias, to)) {
+    const presentation = waRenderText(waPresentationText(alias), patient, null, null).trim();
+    if (presentation) {
+      try {
+        await waSendOne(alias, to, presentation);
+        waPresentationMark(alias, to);
+        waLog({ alias, kind: 'apresentacao', status: 'ok', to: waPhone(to), name: patient ? patient.name : '', cadastro: patient ? patient.cadastro : '', text: presentation.slice(0, 280) });
+        waRegisterContact(patient, { kind: 'apresentacao', status: 'ok', alias, to: waPhone(to), text: presentation.slice(0, 280) });
+      } catch (error) {
+        const semWhats = waFalhaSemWhats(error.message);
+        waLog({ alias, kind: 'apresentacao', status: 'erro', to: waPhone(to), name: patient ? patient.name : '', cadastro: patient ? patient.cadastro : '', text: presentation.slice(0, 280), error: error.message, semWhats });
+        waRegisterContact(patient, { kind: 'apresentacao', status: 'erro', alias, to: waPhone(to), text: presentation.slice(0, 280), error: error.message, semWhats });
+        throw error;
+      }
+    }
+  }
   try {
     const data = await waSendOne(alias, to, text);
+    /* Qualquer mensagem enviada já apresenta a conta para esse número.
+       Se a apresentação for configurada depois, quem já recebeu algo não
+       recebe a mensagem de apresentação fora de hora. */
+    waPresentationMark(alias, to);
     waLog({ alias, kind, status: 'ok', to: waPhone(to), name: patient ? patient.name : '', cadastro: patient ? patient.cadastro : '', text: text.slice(0, 280) });
     waRegisterContact(patient, { kind, status: 'ok', alias, to: waPhone(to), text: text.slice(0, 280) });
     return { ok: true, alias, id: data.id };
@@ -519,7 +619,7 @@ async function waDeliver(alias, patient, to, text, kind) {
   }
 }
 
-async function waSendTo(patient, to, text, kind, preferred) {
+async function waSendTo(patient, to, text, kind, preferred, options) {
   const alias = waEscolherConta(preferred);
   if (!alias) {
     const wa = waEnsureState();
@@ -527,28 +627,103 @@ async function waSendTo(patient, to, text, kind, preferred) {
     const reason = conectadas ? 'Todas as contas atingiram a cota de 24 h ou estão bloqueadas.' : 'Nenhuma conta de WhatsApp conectada.';
     throw new Error(reason);
   }
-  return waDeliver(alias, patient, to, text, kind);
+  return waDeliver(alias, patient, to, text, kind, options);
 }
 
-/* Horário de chegada pedido pelo "Antecipar": minutos antes do SISS,
-   nunca antes da abertura informada da unidade. */
+/* ---------- Relatório dos envios ---------- */
+
+function waReportText(title, sinceIso, extra) {
+  const since = new Date(sinceIso || (Date.now() - WA_JANELA_MS)).getTime();
+  const entries = (waEnsureState().log || [])
+    .filter(entry => entry && entry.at && new Date(entry.at).getTime() >= since)
+    .filter(entry => entry.kind !== 'relatorio');
+  const sent = entries.filter(entry => entry.status === 'ok' && entry.kind !== 'apresentacao');
+  const presentations = entries.filter(entry => entry.status === 'ok' && entry.kind === 'apresentacao');
+  const failures = entries.filter(entry => entry.status === 'erro');
+  const lines = [];
+  lines.push(`Resumo do Jaci${title ? ` — ${title}` : ''}`);
+  lines.push(`${fmtDate(TODAY)} às ${fmtClock(new Date())}`);
+  lines.push(`Enviadas: ${sent.length}`);
+  if (presentations.length) lines.push(`Apresentações enviadas: ${presentations.length}`);
+  lines.push(`Não enviadas: ${failures.length}`);
+  if (extra && Number(extra.pending) > 0) lines.push(`Na fila: ${Number(extra.pending)}`);
+  if (failures.length) {
+    lines.push('');
+    lines.push('Não receberam:');
+    failures.slice(0, 30).forEach(entry => {
+      const who = entry.name || entry.to || 'Número';
+      const phone = entry.to && entry.to !== who ? ` (${entry.to})` : '';
+      lines.push(`• ${who}${phone} — ${entry.error || 'falha no envio'}`);
+    });
+    if (failures.length > 30) lines.push(`… e mais ${failures.length - 30} falha(s).`);
+  } else {
+    lines.push('');
+    lines.push('Nenhuma falha registrada nesta rodada.');
+  }
+  return lines.join('\n');
+}
+
+async function waReportSend(title, sinceIso, extra, force) {
+  const cfg = waReportCfg();
+  if (!cfg.phone) return false;
+  if (!force && !cfg.enabled) return false;
+  /* Relatório nunca disputa a fila: se um já está saindo, o próximo espera. */
+  if (cfg.sending) return false;
+  cfg.sending = true;
+  try {
+    await waSendTo(null, cfg.phone, waReportText(title, sinceIso, extra), 'relatorio', '', { skipPresentation: true });
+    cfg.lastAt = new Date().toISOString();
+    cfg.lastError = '';
+    if (typeof savePrefs === 'function') savePrefs();
+    return true;
+  } catch (error) {
+    cfg.lastAt = new Date().toISOString();
+    cfg.lastError = error.message || 'falha ao enviar o relatório';
+    if (typeof savePrefs === 'function') savePrefs();
+    return false;
+  } finally {
+    cfg.sending = false;
+  }
+}
+
+/* Minutos antes do SISS. Usado pelo "Antecipar" antigo e pelo erro global
+   definido em Enviar. Nunca antes da abertura informada da unidade. */
 function waEarlyTime(start, earlyMinutes) {
   const match = String(start || '').match(/^(\d{1,2}):(\d{2})/);
   if (!match) return '';
-  let minutes = Number(match[1]) * 60 + Number(match[2]) - (Number(earlyMinutes) || 30);
-  const raw = typeof unitHoursRaw === 'function' ? unitHoursRaw() : '';
-  const open = String(raw || '').match(/(\d{1,2}):(\d{2})/);
-  if (open) minutes = Math.max(minutes, Number(open[1]) * 60 + Number(open[2]));
+  const shift = Math.max(0, Math.min(180, Number(earlyMinutes) || 0));
+  let minutes = Number(match[1]) * 60 + Number(match[2]);
+  if (shift > 0) {
+    minutes -= shift;
+    const open = typeof unitHoursOpen === 'function' ? unitHoursOpen() : '';
+    const openMatch = String(open || '').match(/^(\d{1,2}):(\d{2})/);
+    if (openMatch) minutes = Math.max(minutes, Number(openMatch[1]) * 60 + Number(openMatch[2]));
+  }
   minutes = Math.max(0, minutes);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+function waConsultationMessage(schedule) {
+  if (!schedule) return false;
+  const kind = String(schedule.type || schedule.source || '');
+  return ['consultas', 'consultas-dia', 'antecipado'].includes(kind);
+}
+
 function waRenderText(template, patient, event, schedule) {
   const data = event && event.date ? fmtDateLong(event.date) : '';
-  const hora = event && event.start ? fmtTime(event.start) : (event && event.hora ? fmtTime(event.hora) : '');
+  const startRaw = event && event.start ? event.start : (event && event.hora ? event.hora : '');
+  const horaReal = startRaw ? fmtTime(startRaw) : '';
   const place = event && event.place ? event.place : '';
   const prof = event && event.professional ? event.professional : '';
-  const chegar = schedule && schedule.antecipar && event && event.start ? waEarlyTime(event.start, schedule.earlyMinutes) : '';
+  /* No "Antecipar" por aviso, o texto mostra o horário real e acrescenta o
+     pedido de chegar antes. O erro global, ao contrário, informa
+     diretamente o horário adiantado — é o que evita atrasos no início. */
+  const perSchedule = schedule && schedule.antecipar
+    ? Math.max(0, Number(schedule.earlyMinutes) > 0 ? Number(schedule.earlyMinutes) : 30)
+    : 0;
+  const displayEarly = !perSchedule && waConsultationMessage(schedule) ? waEarlyMinutes() : 0;
+  const hora = displayEarly > 0 && startRaw ? waEarlyTime(startRaw, displayEarly) : horaReal;
+  const chegar = perSchedule > 0 && startRaw ? waEarlyTime(startRaw, perSchedule) : (displayEarly > 0 ? hora : '');
   let texto = String(template || '')
     .replace(/\{nome\}/gi, patient ? patient.name || '' : '')
     .replace(/\{primeiro\}/gi, patient ? firstName(patient.name || '') : '')
@@ -559,7 +734,7 @@ function waRenderText(template, patient, event, schedule) {
     .replace(/\{local\}/gi, place)
     .replace(/\{profissional\}/gi, prof)
     .replace(/\{unidade\}/gi, (state.integrations && state.integrations.siss && state.integrations.siss.unit) || 'unidade de saúde');
-  if (schedule && schedule.antecipar && chegar && !/\{chegar\}/i.test(String(template || ''))) {
+  if (perSchedule > 0 && chegar && !/\{chegar\}/i.test(String(template || ''))) {
     texto += ` Pedimos que chegue às ${fmtTime(chegar)}.`;
   }
   return texto;
@@ -807,6 +982,10 @@ async function waRunSchedule(id) {
     if (typeof render === 'function') render(true);
     if (schedule.status === 'concluido') toast(`Aviso concluído: ${schedule.sent} enviados, ${schedule.failures} falhas.`);
     if (schedule.status === 'aguardando-cota') toast('Cota esgotada. O Jaci continua amanhã automaticamente.');
+    if (schedule.status === 'concluido' || schedule.status === 'falhou' || schedule.status === 'parado') {
+      const pendingCount = Math.max(0, Number(schedule.total || 0) - (Number(schedule.sent || 0) + Number(schedule.failures || 0)));
+      waReportSend(schedule.label || 'Aviso concluído', schedule.lastRun || new Date(Date.now() - WA_JANELA_MS).toISOString(), { pending: pendingCount }).catch(() => {});
+    }
   }
 }
 
@@ -1033,6 +1212,7 @@ function waAccountCard(alias) {
   const used = waUsos(alias).length;
   const phone = session && session.device_jid ? String(session.device_jid).split('@')[0] : '';
   const banida = waBanida(alias);
+  const presentation = waPresentationText(alias);
   return `<article class="wa-account" data-wa-account="${esc(alias)}">
     <div class="wa-account-head">
       ${avatar(cfg.label || alias, 'avatar-sm')}
@@ -1048,12 +1228,14 @@ function waAccountCard(alias) {
         <span class="small">${used} de ${cfg.cota} nas últimas 24 h</span>
       </div>
       ${banida ? `<span class="tag tag-red">Bloqueio de 24 h até ${fmtStamp(Number(cfg.banDesde) + WA_JANELA_MS)}</span>` : ''}
+      ${presentation ? `<span class="tag tag-green">Apresentação pronta</span>` : `<span class="tag tag-gray">Sem apresentação</span>`}
       ${session && session.detail ? `<span class="tiny muted">${esc(session.detail)}</span>` : ''}
     </div>
     <div class="wa-account-actions">
       ${session && session.connected
         ? `<button class="btn btn-ghost btn-sm" data-wa-action="disconnect" data-alias="${esc(alias)}" type="button">Desconectar</button>`
         : `<button class="btn btn-primary btn-sm" data-wa-action="connect" data-alias="${esc(alias)}" type="button">${icon('qr-code')}Conectar</button>`}
+      <button class="btn btn-ghost btn-sm" data-wa-action="presentation" data-alias="${esc(alias)}" type="button">${icon('message')}Apresentação</button>
       <button class="btn btn-ghost btn-sm" data-wa-action="remove" data-alias="${esc(alias)}" type="button">Remover</button>
     </div>
     <div class="wa-account-edit">
@@ -1061,6 +1243,54 @@ function waAccountCard(alias) {
       <label class="field"><span>Cota em 24 h</span><input class="input" type="number" min="1" max="999" data-wa-field="cota" data-alias="${esc(alias)}" value="${cfg.cota}"></label>
     </div>
   </article>`;
+}
+
+function waPresentationSample() {
+  const patients = typeof PATIENTS !== 'undefined' ? PATIENTS : [];
+  return patients.find(patient => patient && patient.phone && patient.name) || { name: 'Maria da Silva', cadastro: '0000', phone: '' };
+}
+
+function waPresentationPreviewInner(text) {
+  const rendered = waRenderText(text, waPresentationSample(), null, null).trim();
+  return `<div class="wa-msg-preview-head"><span class="wa-msg-dot"></span>Prévia da mensagem</div>
+    <div class="wa-msg-bubble">${rendered ? esc(rendered).replace(/\n/g, '<br>') : '<span class="muted">Escreva a apresentação para ver a prévia.</span>'}</div>`;
+}
+
+function waPresentationPreviewHtml(text) {
+  return `<div class="wa-msg-preview" data-wa-presentation-preview>${waPresentationPreviewInner(text)}</div>`;
+}
+
+function waOpenPresentationModal(alias) {
+  const cfg = waAccountCfg(alias);
+  const hasPresentation = Boolean(waPresentationText(alias));
+  const text = hasPresentation ? cfg.presentation.text : WA_PRESENTATION_DEFAULT;
+  const presented = Object.keys(cfg.presented || {}).length;
+  showModal({
+    title: `Apresentação de ${waContaLabel(alias)}`,
+    subtitle: 'Uma mensagem curta enviada antes do primeiro contato com cada número.',
+    size: 'modal-lg',
+    body: `<form class="form-stack" data-wa-form="presentation" data-alias="${esc(alias)}" id="wa-presentation-form">
+      <label class="field"><span>Texto que a pessoa recebe</span>
+        <textarea class="input input-block" name="text" rows="6" required>${esc(text)}</textarea>
+        <span class="field-hint">Variáveis: {primeiro}, {nome}, {cadastro} e {unidade}. A apresentação sai uma única vez por número; se vários cadastros usam o mesmo telefone, ela não se repete.</span>
+      </label>
+      <div class="wa-var-chips">
+        ${['{primeiro}', '{nome}', '{cadastro}', '{unidade}'].map(variable => `<button class="wa-var-chip" data-wa-action="presentation-insert-var" data-var="${esc(variable)}" type="button">${esc(variable)}</button>`).join('')}
+      </div>
+      ${waPresentationPreviewHtml(text)}
+      <p class="small muted">${presented ? `${presented} número(s) desta conta já receberam a apresentação.` : 'Nenhum número desta conta recebeu a apresentação ainda.'} Ela é enviada imediatamente antes da primeira mensagem de cada número.</p>
+    </form>`,
+    foot: `${hasPresentation ? `<button class="btn btn-ghost" data-wa-action="presentation-clear" data-alias="${esc(alias)}" type="button">Remover apresentação</button>` : ''}
+      <button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
+      <button class="btn btn-primary" type="submit" form="wa-presentation-form">${hasPresentation ? 'Salvar apresentação' : 'Criar apresentação'}</button>`
+  });
+}
+
+function waUpdatePresentationPreview(form) {
+  if (!form) return;
+  const box = form.querySelector('[data-wa-presentation-preview]');
+  const field = form.querySelector('textarea[name="text"]');
+  if (box && field) box.innerHTML = waPresentationPreviewInner(field.value);
 }
 
 function waEngineCard() {
@@ -1136,6 +1366,7 @@ function waResultsHtml(query) {
 
 function waSendView() {
   const wa = waEnsureState();
+  const report = waReportCfg();
   const target = wa.ui.target;
   const aliases = Object.keys(wa.accounts);
   return `<div class="wa-layout">
@@ -1169,10 +1400,43 @@ function waSendView() {
     </section>
     <aside class="comms-side">
       <section class="rail-card">
-        <div class="rail-card-head"><div><h2>Antes de enviar</h2><p>Horário da unidade</p></div></div>
+        <div class="rail-card-head"><div><h2>Antes de enviar</h2><p>Horário e adiantamento</p></div></div>
         <div class="rail-card-body stack">
-          <div class="row-between"><span class="small">Abertura informada</span><strong class="small">${esc(unitHours())}</strong></div>
-          <p class="small muted">O botão “Antecipar” pede para a pessoa chegar antes do horário do SISS, mas nunca antes da unidade abrir.</p>
+          <div class="row-between"><span class="small">Funcionamento da unidade</span><strong class="small">${esc(unitHours())}</strong></div>
+          <form class="form-stack" data-wa-form="early" id="wa-early-form">
+            <label class="field"><span>Informar a consulta com quantos minutos de antecedência</span>
+              <div class="row" style="gap:.4rem;align-items:center">
+                <input class="input" type="number" min="0" max="180" step="1" name="earlyMinutes" value="${waEarlyMinutes()}">
+                <span class="small muted">minutos</span>
+              </div>
+            </label>
+            <p class="small muted"><strong>0 desliga.</strong> Com 10, por exemplo, a mensagem informa a consulta 10 minutos antes do horário real, nunca antes da unidade abrir. O horário no SISS não muda.</p>
+            <div class="row" style="gap:.5rem;flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" type="submit">${icon('save')}Salvar</button>
+              <button class="btn btn-ghost btn-sm" data-action="unit-hours-edit" type="button">${icon('edit')}Editar horário</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <section class="rail-card">
+        <div class="rail-card-head"><div><h2>Relatório por WhatsApp</h2><p>Enviados e não enviados</p></div></div>
+        <div class="rail-card-body stack">
+          <form class="form-stack" data-wa-form="report" id="wa-report-form">
+            <label class="field"><span>Número que recebe o relatório</span>
+              <input class="input input-block" type="tel" inputmode="tel" name="phone" value="${esc(report.phone || '')}" placeholder="DDD e número">
+            </label>
+            <label class="group-member-priority" style="font-size:.72rem">
+              <input type="checkbox" name="enabled" ${report.enabled ? 'checked' : ''}>
+              <span class="check-box">${icon('check')}</span>
+              <span>Enviar sozinho ao terminar cada aviso</span>
+            </label>
+            <div class="row" style="gap:.5rem;flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" type="submit">${icon('save')}Salvar</button>
+              ${report.phone ? `<button class="btn btn-ghost btn-sm" data-wa-action="report-send" type="button">${icon('send')}Enviar agora</button>` : ''}
+            </div>
+            <p class="small muted">O resumo informa quantos avisos foram enviados e quem não recebeu, com o motivo. O número do relatório não recebe a apresentação automática.</p>
+            ${report.lastAt ? `<p class="tiny muted">Último relatório: ${esc(fmtStamp(report.lastAt))}${report.lastError ? ` • ${esc(report.lastError)}` : ''}</p>` : ''}
+          </form>
         </div>
       </section>
       <section class="rail-card">
@@ -1627,6 +1891,41 @@ async function waHandleAction(action, dataset) {
     case 'remove':
       await waRemoveAccount(dataset.alias);
       break;
+    case 'presentation':
+      waOpenPresentationModal(dataset.alias);
+      break;
+    case 'report-send': {
+      const report = waReportCfg();
+      if (!report.phone) { toast('Escolha o número que recebe o relatório.', 'error'); break; }
+      toast('Enviando o relatório...');
+      const ok = await waReportSend('Relatório pedido pela equipe', new Date(Date.now() - WA_JANELA_MS).toISOString(), null, true);
+      toast(ok ? 'Relatório enviado.' : (report.lastError || 'Não foi possível enviar o relatório.'), ok ? 'success' : 'error');
+      if (typeof render === 'function') render(true);
+      break;
+    }
+    case 'presentation-insert-var': {
+      const form = document.getElementById('wa-presentation-form');
+      const field = form ? form.querySelector('textarea[name="text"]') : null;
+      if (field && dataset.var) {
+        const start = field.selectionStart == null ? field.value.length : field.selectionStart;
+        const end = field.selectionEnd == null ? start : field.selectionEnd;
+        field.value = `${field.value.slice(0, start)}${dataset.var}${field.value.slice(end)}`;
+        field.focus();
+        field.setSelectionRange(start + dataset.var.length, start + dataset.var.length);
+        waUpdatePresentationPreview(form);
+      }
+      break;
+    }
+    case 'presentation-clear': {
+      if (!confirm('Remover a apresentação desta conta? Os números já apresentados continuam registrados.')) break;
+      const cfg = waAccountCfg(dataset.alias);
+      cfg.presentation = { text: '', updatedAt: new Date().toISOString() };
+      if (typeof savePrefs === 'function') savePrefs();
+      closeModal();
+      if (typeof render === 'function') render(true);
+      toast('Apresentação removida.');
+      break;
+    }
     case 'pair':
       await waPairCode(dataset.alias);
       break;
@@ -1715,6 +2014,11 @@ document.addEventListener('input', event => {
     if (box) box.innerHTML = waResultsHtml(query);
     return;
   }
+  const presentationForm = event.target.closest('[data-wa-form="presentation"]');
+  if (presentationForm) {
+    if (event.target.matches('textarea[name="text"]')) waUpdatePresentationPreview(presentationForm);
+    return;
+  }
   const source = event.target.closest('[data-wa-source]');
   if (source) {
     const form = source.closest('form');
@@ -1763,6 +2067,43 @@ document.addEventListener('submit', async event => {
   if (kind === 'add-account') {
     const data = new FormData(form);
     await waAddAccount(String(data.get('label') || '').trim(), String(data.get('alias') || '').trim());
+    return;
+  }
+  if (kind === 'early') {
+    const data = new FormData(form);
+    const value = Math.max(0, Math.min(180, Math.round(Number(data.get('earlyMinutes')) || 0)));
+    wa.earlyMinutes = value;
+    if (typeof savePrefs === 'function') savePrefs();
+    if (typeof render === 'function') render(true);
+    toast(value
+      ? `A partir de agora, as consultas são informadas ${value} minuto${value === 1 ? '' : 's'} antes do horário real.`
+      : 'Adiantamento desligado: a mensagem usa o horário real da consulta.');
+    return;
+  }
+  if (kind === 'report') {
+    const data = new FormData(form);
+    const cfg = waReportCfg();
+    cfg.phone = waPhone(String(data.get('phone') || '').trim());
+    cfg.enabled = Boolean(data.get('enabled'));
+    cfg.lastError = '';
+    if (typeof savePrefs === 'function') savePrefs();
+    if (typeof render === 'function') render(true);
+    toast(cfg.phone
+      ? `Relatório configurado para ${cfg.phone}. ${cfg.enabled ? 'Ele sai sozinho ao terminar cada aviso.' : 'O envio automático está desligado.'}`
+      : 'Nenhum número escolhido: o relatório por WhatsApp fica desligado.');
+    return;
+  }
+  if (kind === 'presentation') {
+    const data = new FormData(form);
+    const text = String(data.get('text') || '').trim();
+    const alias = form.dataset.alias;
+    if (!text) { toast('Escreva a mensagem de apresentação.', 'error'); return; }
+    const cfg = waAccountCfg(alias);
+    cfg.presentation = { text, updatedAt: new Date().toISOString() };
+    if (typeof savePrefs === 'function') savePrefs();
+    closeModal();
+    if (typeof render === 'function') render(true);
+    toast('Apresentação salva. Ela sai antes da primeira mensagem para cada número.');
     return;
   }
   if (kind === 'auto-reply') {

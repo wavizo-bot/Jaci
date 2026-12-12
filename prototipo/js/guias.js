@@ -533,6 +533,10 @@ function guiasChipsHtml() {
 
 function renderGuias() {
   guiasEnsureState();
+  /* A tela de Guias usa a mesma conta de Configurações > Integrações.
+     Ao abrir a página, confere as contas do computador para o botão já
+     nascer certo — conectado ou pedindo login. */
+  if (typeof gsMaybeHydrate === 'function') gsMaybeHydrate();
   const ui = state.guiasUi;
   const list = guiasFiltered();
   const total = state.examGuides.length;
@@ -555,10 +559,10 @@ function renderGuias() {
       <div class="registry-empty-state is-base-empty" style="padding:2.5rem 1rem">
         ${icon('clipboard')}
         <strong>Nenhuma guia de exame guardada neste computador</strong>
-        <span>Adicione a primeira à mão, importe o JSON exportado pelo Acompanha Digital ou conecte o Google Drive para ler o backup.</span>
+        <span>${guiasGoogleConnected() ? 'A conta do Google Drive já está conectada. Sincronize para ler o backup do Acompanha Digital, ou adicione a primeira guia à mão.' : 'Adicione a primeira à mão, importe o JSON exportado pelo Acompanha Digital ou conecte o Google Drive para ler o backup.'}</span>
         <button class="btn btn-primary btn-sm" data-guias-action="add-guide" type="button">${icon('plus')}Adicionar guia</button>
         <button class="btn btn-secondary btn-sm" data-guias-action="import-file" type="button">${icon('upload')}Importar arquivo</button>
-        <button class="btn btn-secondary btn-sm" data-guias-action="google-login" type="button">${icon('cloud')}Conectar Google Drive</button>
+        <button class="btn btn-secondary btn-sm" data-guias-action="${guiasGoogleConnected() ? 'drive-sync' : 'google-login'}" type="button">${icon('cloud')}${guiasGoogleConnected() ? 'Sincronizar Drive' : 'Conectar Google Drive'}</button>
       </div>
       ${guiasGoogleConnected() ? '<p class="tiny muted" style="text-align:center">A conta conectada não tem um backup do Acompanha Digital. Importe o arquivo manualmente ou gere o backup no celular.</p>' : ''}
     </div>`;

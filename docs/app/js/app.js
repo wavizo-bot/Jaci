@@ -3234,8 +3234,14 @@ document.addEventListener('submit', event => {
     savePrefs();
     addLog('Maycon Marques dos Reis Mello', `${editing ? 'Atualizou' : 'Criou'} o grupo ${group.name}`, 'Grupos');
     closeModal();
-    navigate('grupos', { groupFocus: '' });
-    openGroupDrawer(group.id);
+    /* Lista de cuidado salva volta para o próprio grupo, sem gaveta e sem
+       perder o foco na tela que a pessoa estava editando. */
+    if (groupCareKind(group) && editing) {
+      navigate('grupos', { groupFocus: group.id });
+    } else {
+      navigate('grupos', { groupFocus: '' });
+      openGroupDrawer(group.id);
+    }
     toast(editing
       ? `Grupo atualizado. ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'} na lista.`
       : `Grupo criado com ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'}${careMode === 'lista' ? ' e lista de acompanhamento' : ', agenda e presença'}.`);
@@ -3389,12 +3395,26 @@ document.addEventListener('submit', event => {
   }
 
   if (kind === 'unit-hours-save') {
-    const hours = String(values.hours || '').trim();
-    if (!hours) {
-      toast('Descreva o horário de funcionamento da unidade.', 'error');
+    const open = String(values.open || '').trim();
+    const close = String(values.close || '').trim();
+    if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) {
+      toast('Informe a abertura e o fechamento da unidade.', 'error');
       return;
     }
-    state.settings.unitHours = hours;
+    if (close <= open) {
+      toast('O fechamento precisa ser depois da abertura.', 'error');
+      return;
+    }
+    const rawDays = Array.isArray(values.days) ? values.days : values.days ? [values.days] : [];
+    const days = Array.from(new Set(rawDays.map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6)));
+    if (!days.length) {
+      toast('Marque pelo menos um dia de funcionamento.', 'error');
+      return;
+    }
+    state.settings.unitHoursOpen = open;
+    state.settings.unitHoursClose = close;
+    state.settings.unitHoursDays = days;
+    state.settings.unitHours = unitHoursLabel(open, close, days);
     savePrefs();
     addLog('Maycon Marques dos Reis Mello', 'Atualizou o horário de funcionamento da unidade', 'Configurações');
     closeModal();
@@ -3868,16 +3888,18 @@ document.addEventListener('change', event => {
     if (list) list.querySelectorAll('.care-posture').forEach(item => item.classList.toggle('is-on', item.contains(target)));
     return;
   }
-  if (target.matches('#group-member-picker input[name="memberIds"]')) {
+  if (target.matches('#group-member-picker input[data-group-member-option]')) {
     const picker = target.closest('#group-member-picker');
+    const id = target.value;
+    if (!picker || !id) return;
+    const selection = groupMemberSelection();
+    if (target.checked) selection.add(id); else selection.delete(id);
     const option = target.closest('.group-member-option');
     if (option) option.classList.toggle('is-selected', target.checked);
-    const count = picker ? picker.querySelector('[data-group-member-count]') || document.querySelector('[data-group-member-count]') : null;
-    if (count && picker) {
-      const total = picker.querySelectorAll('input[name="memberIds"]:checked').length;
-      count.textContent = `${total} selecionado${total === 1 ? '' : 's'}`;
-    }
-    if (picker && typeof groupMemberToggleLabel === 'function') groupMemberToggleLabel(picker);
+    const count = picker.querySelector('[data-group-member-count]') || document.querySelector('[data-group-member-count]');
+    if (count) count.textContent = groupMemberCountText(selection.size);
+    if (typeof groupMemberSyncInputs === 'function') groupMemberSyncInputs(picker);
+    if (typeof groupMemberToggleLabel === 'function') groupMemberToggleLabel(picker);
     return;
   }
   if (target.closest('#group-form') && ['type', 'frequency', 'monthMode'].includes(target.name)) {

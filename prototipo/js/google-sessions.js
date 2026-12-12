@@ -157,7 +157,9 @@ function gsMaybeHydrate() {
   cache.loading = true;
   gsHydrate().then(() => {
     cache.loading = false;
-    if (state.page === 'config' && state.settingsTab === 'integracoes' && typeof render === 'function') render(true);
+    if (typeof render !== 'function') return;
+    const naConfig = state.page === 'config' && state.settingsTab === 'integracoes';
+    if (naConfig || state.page === 'guias') render(true);
   }).catch(() => {
     cache.loading = false;
   });

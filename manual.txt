@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.3.0 (beta) - 11/12/2026
+Versão 0.1.4.0 (beta) - 12/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.3.0 — beta)
+2. ESTADO ATUAL (0.1.4.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,55 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.4.0 — beta):
+
+- Contas do Google por área com login persistente no Jaci instalado: seis
+  sessões (Minha agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão),
+  cada uma com o próprio consentimento. A tela mostra só o e-mail e a data da
+  última sincronização; nenhuma chave, cliente ou segredo aparece.
+- A tela de Guias usa a mesma conta de Configurações > Integrações > Guias de
+  exames. Ao abrir, ela confere as contas do computador e o botão já nasce
+  como "Sincronizar Drive" quando a conta está conectada, inclusive na tela
+  vazia.
+- Envio, recebimento e conferência da nuvem continuam em segundo plano, com
+  mesclagem aditiva: nada é apagado por ausência, a edição mais recente vence
+  e exclusões viram lápides. Avisos sincroniza contas, envios, programações,
+  respostas, histórico e problemas.
+- Avisos: cada conta de WhatsApp tem uma Apresentação ao lado de
+  Desconectar/Remover, com texto, variáveis e prévia. A apresentação sai uma
+  única vez por número, imediatamente antes da primeira mensagem daquela
+  conta; vários cadastros no mesmo telefone não repetem a mensagem.
+- Avisos: campo de minutos de adiantamento (erro de horário), padrão 0
+  desligado. Com 10, a mensagem informa a consulta 10 minutos antes do
+  horário real, sem nunca começar antes da abertura da unidade e sem alterar
+  o horário do SISS.
+- Horário de funcionamento da unidade passou a ser estruturado (abertura,
+  fechamento e dias), usado pela janela de mensagens e pelo adiantamento,
+  além do texto exibido nas telas.
+- Relatório por WhatsApp: número de destino, envio automático ao terminar
+  cada aviso e botão "Enviar agora". O resumo informa quantos avisos foram
+  enviados, apresentações, falhas e quem não recebeu, com o motivo. O número
+  do relatório não recebe a apresentação automática e o envio não bloqueia a
+  janela.
+- "Cadastro mudou" ganhou filtro por unidade, área ou microárea. O resumo
+  envia só os eventos do território escolhido e mantém os demais na fila,
+  em vez de avisar a unidade inteira.
+- Grupos: "Marcar todos" passou a marcar o filtro inteiro (unidade ou área,
+  busca e prioridade), inclusive quem não cabe nas sugestões visíveis — caso
+  da criança de 21 meses da equipe Ipê que ficava de fora. A lista de edição
+  mostra "Já na lista" em ordem alfabética, a busca destaca quem já está
+  marcado no topo e salvar a lista de cuidado permanece no grupo, sem abrir a
+  gaveta e sem voltar à seleção de grupos.
+- Validação: node --check nos scripts alterados, testes no navegador embutido
+  e no app instalado 0.1.4.0 via CDP. Conferido: rodapé 0.1.4.0, seis contas
+  Google conectadas e refletidas em Guias, cinco áreas com sincronização
+  concluída no Drive, apresentação por conta, relatório por WhatsApp, minutos
+  de adiantamento, horário estruturado, filtro do "Cadastro mudou" e
+  "Marcar todos" no grupo Bebês da área Ipê incluindo a criança de 21 meses.
+  Nenhum segredo, token ou dado de paciente apareceu na tela.
+- Pacote: entregas/windows/Jaci_0.1.4.0_x64.msix,
+  SHA256 2C9F4646FA30AEE2AD022BDEF6CB70BBDF624817BA5DF2DE3982D0A576DF7CC7.
 
 Nesta entrega (0.1.3.0 — beta):
 
@@ -377,7 +426,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.3.0_x64.msix  pacote vigente.
+  - Jaci_0.1.4.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -422,8 +471,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.3.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.3.0_x64.msix.
+- Versão atual: 0.1.4.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.4.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -562,6 +611,10 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
   grupos, envio e conferência em segundo plano e renovação silenciosa do
   acesso.
+- 12/12/2026: 0.1.4.0, contas Google refletidas em Guias, apresentação por
+  conta no WhatsApp, minutos de adiantamento, horário da unidade
+  estruturado, relatório por WhatsApp, filtro territorial no "Cadastro
+  mudou" e correções de "Marcar todos" nos grupos.
 - 11/12/2026: 0.1.3.0, relatórios do dimensionamento sem avisos técnicos
   fixos, observações do responsável só quando existem e produtividade sem
   profissionais não classificados.
@@ -603,15 +656,15 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.3.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.4.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
 4. Continuar a validação com a equipe real e registrar cada correção aqui.
 
-Publicado em 11/12/2026:
+Publicado em 12/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.3.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.4.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

@@ -86,15 +86,29 @@ function openMemberForm(memberId = null) {
   });
 }
 function openUnitHours() {
+  const days = unitHoursDays();
+  const dayOptions = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb'], [0, 'Dom']];
   showModal({
     title: 'Horário da unidade',
-    subtitle: 'O texto aparece em Configurações, na agenda e nos relatórios.',
+    subtitle: 'A abertura e o fechamento valem para os avisos e para a janela de mensagens.',
     body: `<form class="form-stack" data-form="unit-hours-save" id="unit-hours-form">
-      <label class="field">
-        <span>Funcionamento</span>
-        <input class="input input-block" type="text" name="hours" value="${esc(unitHoursRaw())}" placeholder="Ex.: Segunda a sexta, 07h às 19h">
+      <div class="form-grid">
+        <label class="field">
+          <span>Abre às</span>
+          <input class="input input-block" type="time" name="open" value="${esc(unitHoursOpen() || '07:00')}">
+        </label>
+        <label class="field">
+          <span>Fecha às</span>
+          <input class="input input-block" type="time" name="close" value="${esc(unitHoursClose() || '19:00')}">
+        </label>
+      </div>
+      <label class="field"><span>Dias de funcionamento</span>
+        <div class="wa-day-chips">${dayOptions.map(([value, label]) => `<label class="wa-day-chip">
+          <input type="checkbox" name="days" value="${value}"${days.includes(value) ? ' checked' : ''}>
+          <span>${label}</span>
+        </label>`).join('')}</div>
       </label>
-      <div class="field-hint">Você define este texto. Se deixar vazio, o Jaci mostra “Horário não informado”.</div>
+      <div class="field-hint">Esses horários são usados de verdade: o Jaci não pede para a pessoa chegar antes da abertura e a janela de mensagens começa com esse horário. O fechamento também aparece na agenda e nos relatórios.</div>
     </form>`,
     foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
       <button class="btn btn-primary" type="submit" form="unit-hours-form">${icon('save')}Salvar horário</button>`
