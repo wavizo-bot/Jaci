@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.7.0 (beta) - 12/12/2026
+Versão 0.1.8.0 (beta) - 12/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.7.0 — beta)
+2. ESTADO ATUAL (0.1.8.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,26 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.8.0 — beta):
+
+- A planilha da equipe passou a ser a única fonte de área e microárea em
+  todo o programa. Quem não é alcançado por uma rua e faixa de casas do
+  arquivo fica "Sem área", sem microárea — a microárea do SISS não volta mais
+  emprestada. Era isso que fazia aparecerem microáreas 19 e 20, que não
+  existem no arquivo da unidade.
+- Visitas: a lista de endereços e o filtro "Todas as ruas" mostram somente
+  ruas citadas no arquivo. Ruas como Amapá, Ozias Vieira Ramos, José Belesso,
+  Araré, União e Itirapina não entram em nenhuma abrangência quando não estão
+  na planilha.
+- A busca da Minha agenda, a ficha, os relatórios e a Faxina usam a mesma
+  regra: área e microárea somente do território importado.
+- Teste no navegador embutido com 16.000 cadastros: microáreas da planilha
+  01 a 18, nenhuma 19/20 nas opções; "silva" + cada microárea retornou lista;
+  as seis ruas citadas acima ficaram fora das opções de rua e da lista de
+  endereços, mesmo existindo na base do SISS.
+- Pacote: entregas/windows/Jaci_0.1.8.0_x64.msix, SHA256
+  6F04ED6C6A8115BFB13FD4A42540A8B15496203766A14BDED1572E4687A1A4B8.
 
 Nesta entrega (0.1.7.0 — beta):
 
@@ -489,7 +509,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.7.0_x64.msix  pacote vigente.
+  - Jaci_0.1.8.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -534,8 +554,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.7.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.7.0_x64.msix.
+- Versão atual: 0.1.8.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.8.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -674,6 +694,9 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
   grupos, envio e conferência em segundo plano e renovação silenciosa do
   acesso.
+- 12/12/2026: 0.1.8.0, território é a única fonte de área e microárea:
+  microáreas do SISS não aparecem mais nos filtros nem na busca, e Visitas
+  só mostra ruas e endereços citados no arquivo da unidade.
 - 12/12/2026: 0.1.7.0, áreas e microáreas do território no filtro de
   Cadastros, na busca da Minha agenda, em Visitas e na Faxina; criação e
   remoção de filas; alternância Minha agenda/SISS nos relatórios.
@@ -726,7 +749,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.7.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.8.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -734,7 +757,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 12/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.7.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.8.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 

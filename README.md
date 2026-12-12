@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.7.0 (beta) — 12/12/2026**
+**Versão 0.1.8.0 (beta) — 12/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -15,7 +15,7 @@ Programa local de cuidado no território para Windows. Reúne cadastros, agenda,
 - Grupos e listas com edição, ícone, locais, busca de participantes, marcação em lote pelo filtro de área/busca/prioridade e recorrência semanal, quinzenal ou mensal; presença, histórico e acompanhamento de quem está abaixo da média.
 - Páginas completas de Gestantes, Bebês e Domiciliados, com expectativas, agenda confirmada e regras por profissional; impressão de expectativas dos próximos 30 dias e da agenda confirmada.
 - Ficha de gestante com data teórica pela primeira consulta após a DUM, últimos atendimentos de médica/enfermeira e fases M, M/E e E.
-- Visitas com os endereços da base local, agrupadas por casa, com busca por rua, número ou morador.
+- Visitas com os endereços da base local, agrupadas por casa, com busca por rua, número ou morador. Com a planilha da equipe importada, só entram ruas e endereços citados nela — área e microárea nunca vêm do SISS.
 - WhatsApp com sessões persistentes, leitura periódica, respostas automáticas desligadas por padrão, campanhas, cotas e histórico. Cada conta tem uma apresentação enviada uma única vez por número antes do primeiro contato, minutos de adiantamento configuráveis e um relatório por WhatsApp com os enviados e quem não recebeu. O aviso de "Cadastro mudou" tem o filtro "Onde vale" (toda a unidade, área ou microárea), número de destino próprio e escolha entre uma mensagem com todos os eventos ou uma por evento.
 - Relatórios automáticos na primeira carga: cadastros, agenda (−2 a +1 mês), atendimentos (3 meses anteriores) e dimensionamento, evitando múltiplos logins no SISS.
 - Dimensionamento WISN/WPSN com produção do SISS, PEC, Power BI, tempos, ausências, feriados manuais e capacidade.
@@ -29,10 +29,10 @@ Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. 
 
 ## Instalar (beta)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.7.0_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.8.0_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.7.0_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.8.0_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

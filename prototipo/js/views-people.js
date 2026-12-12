@@ -743,12 +743,25 @@ function realVisitDay(date) {
   if (!state.largeBase) return null;
   const scope = typeof visitScope === 'function' ? visitScope() : 'unidade';
   const ref = typeof visitScopeReference === 'function' ? visitScopeReference() : { team: '', microarea: '' };
-  const key = `${date}|${PATIENTS.length}|${scope}|${ref.team}|${ref.microarea}`;
+  const hasTerritory = typeof TERRITORY !== 'undefined' && TERRITORY.length > 0;
+  const territoryKey = typeof TERRITORY !== 'undefined'
+    ? `${TERRITORY.length}:${typeof TERRITORY_META !== 'undefined' ? (TERRITORY_META.version || '') : ''}`
+    : '0';
+  const key = `${date}|${PATIENTS.length}|${territoryKey}|${scope}|${ref.team}|${ref.microarea}`;
   if (realVisitCache.key === key) return realVisitCache.flat;
+  const areaOf = patient => typeof patientAreaLabel === 'function'
+    ? patientAreaLabel(patient)
+    : String(patient.team || '').trim();
+  const microOf = patient => typeof patientTerritoryMicroarea === 'function'
+    ? patientTerritoryMicroarea(patient)
+    : String(patient.microarea || '').trim();
   const inScope = patient => {
+    /* Com a planilha da unidade importada, visita é só endereço que a
+       planilha reconhece. Rua fora dela não entra em nenhuma abrangência. */
+    if (hasTerritory && !areaOf(patient)) return false;
     if (scope === 'unidade') return true;
-    if (scope === 'area') return !ref.team || String(patient.team || '').trim() === ref.team;
-    return !ref.microarea || String(patient.microarea || '').trim() === ref.microarea;
+    if (scope === 'area') return !ref.team || normalize(areaOf(patient)) === normalize(ref.team);
+    return !ref.microarea || microOf(patient) === String(ref.microarea).trim();
   };
   const grouped = new Map();
   PATIENTS.forEach(patient => {

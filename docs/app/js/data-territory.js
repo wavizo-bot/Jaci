@@ -458,11 +458,14 @@ function patientAreaLabel(patient) {
   return String((patient && patient.territoryArea) || '').trim();
 }
 
-/* Microárea da planilha do território quando a rua foi reconhecida. Sem
-   correspondência, mantém a microárea que veio do SISS. */
+/* Microárea da planilha do território. Com território importado, só vale o
+   que está nele: a microárea do SISS não pode reaparecer em quem a planilha
+   não alcança. Sem território, a microárea do cadastro continua valendo. */
 function patientTerritoryMicroarea(patient) {
+  const hasTerritory = typeof TERRITORY !== 'undefined' && TERRITORY.length > 0;
   const territory = patientTerritory(patient);
   if (territory && territory.microarea) return String(territory.microarea).trim();
+  if (hasTerritory) return '';
   return String((patient && patient.microarea) || '').trim();
 }
 function territorySpan(row) {
@@ -522,12 +525,18 @@ function applyTerritoryToPatients() {
   PATIENTS.forEach(patient => {
     if (!patient.sissTeam) patient.sissTeam = patient.team;
     if (!patient.sissMicroarea) patient.sissMicroarea = patient.microarea;
+    /* A busca da planilha usa a microárea do SISS só como desempate entre
+       faixas da mesma rua; ela não pode ficar gravada no cadastro. */
+    patient.microarea = patient.sissMicroarea;
     const row = territoryMatch(patient);
     patient.territoryArea = row ? row.area : '';
     patient.territoryColor = row ? row.colorHex : '';
     /* Nomes de equipe do SISS não são usados: vale a área da planilha da equipe. */
     patient.team = row ? row.area : 'Sem área';
-    patient.microarea = row && row.microarea ? row.microarea : patient.sissMicroarea;
+    /* Com território importado, microárea também é só a da planilha. Antes,
+       quem não batia com a planilha herdava a microárea do SISS e aparecia
+       em filtros e visitas de microáreas que não existem na unidade. */
+    patient.microarea = row && row.microarea ? row.microarea : '';
   });
   /* As opções de área/microárea e a busca dos cadastros foram montadas com a
      base anterior. Sem limpar, escolher uma área nova filtrava contra os
