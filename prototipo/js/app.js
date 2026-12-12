@@ -585,6 +585,7 @@ function applyPrefs() {
   document.documentElement.dataset.motion = state.settings['reduce-motion'] ? 'reduce' : 'full';
   const app = document.getElementById('app');
   if (app) app.classList.toggle('is-collapsed', state.sidebarCollapsed);
+  if (typeof syncNavKnob === 'function') requestAnimationFrame(syncNavKnob);
   if (typeof lockIdleArm === 'function') lockIdleArm();
   const collapse = document.querySelector('.collapse-btn');
   if (collapse) {
@@ -647,6 +648,7 @@ function render(preserveScroll = false) {
   document.querySelectorAll('.nav-item[data-nav]').forEach(button => {
     button.classList.toggle('is-active', button.dataset.nav === state.page);
   });
+  requestAnimationFrame(syncNavKnob);
   applySettingsToDom();
   if (preserveScroll) {
     requestAnimationFrame(() => window.scrollTo(0, scroll));
@@ -666,6 +668,28 @@ function revealSelectedPatient() {
   if (activeBox.top >= listBox.top + 8 && activeBox.bottom <= listBox.bottom - 8) return;
   list.scrollTop += activeBox.top - listBox.top - 8;
 }
+/* O destaque da barra lateral desliza até o item ativo, como o seletor do
+   cuidado. A posição é medida no DOM porque cada item tem a própria altura. */
+function syncNavKnob() {
+  const nav = document.querySelector('.nav');
+  const knob = nav ? nav.querySelector('.nav-knob') : null;
+  if (!nav || !knob) return;
+  const active = nav.querySelector('.nav-item.is-active');
+  if (!active) {
+    knob.style.opacity = '0';
+    return;
+  }
+  const navBox = nav.getBoundingClientRect();
+  const itemBox = active.getBoundingClientRect();
+  if (!itemBox.height) {
+    knob.style.opacity = '0';
+    return;
+  }
+  knob.style.opacity = '1';
+  knob.style.top = `${itemBox.top - navBox.top}px`;
+  knob.style.height = `${itemBox.height}px`;
+}
+window.addEventListener('resize', () => requestAnimationFrame(syncNavKnob));
 /* ---------- Voltar e avançar do navegador ----------
    O Jaci é uma página só. Para os botões do navegador (e os gestos de
    voltar/avançar) funcionarem, cada troca de tela registra um estado com o

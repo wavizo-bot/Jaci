@@ -1228,30 +1228,17 @@ function renderAgendaSiss() {
                 .filter(date => !(state.settings.hideSaturday && parseISO(date).getDay() === 6))
                 .map(date => {
                 const d = parseISO(date);
-                /* A capacidade vem da agenda própria quando ela tem blocos
-                   configurados naquele dia. Sem blocos próprios, a barra usa a
-                   agenda real do SISS: compromissos que ocupam a vaga, o que
-                   ficou impedido (cancelado, faltou, bloqueio) e as vagas ainda
-                   livres do relatório de agendas. Nunca um limite inventado. */
-                const ownSlots = typeof apSlotsForDate === 'function' ? apSlotsForDate(date) : [];
-                const ownLimit = ownSlots.reduce((sum, slot) => sum + (Number(slot.capacity) || 0), 0);
-                const ownUsed = typeof apActiveAppointments === 'function' ? apActiveAppointments(date).length : 0;
+                /* Esta é a Agenda do SISS: a barra reflete a agenda real que
+                   está na tela. A capacidade da Minha agenda tem a própria
+                   tela e não pode sobrescrever os números do SISS — era isso
+                   que deixava a semana com os mesmos totais e sem movimento. */
                 const dayEvents = filtered.filter(e => e.date === date);
-                /* As vagas livres vêm do relatório de agendas de TODA a
-                   unidade. A barra é da equipe selecionada na agenda: só contam
-                   as vagas dos mesmos profissionais dos compromissos acima. */
                 const profissionalVisivel = nome => agendaProfessionalMatches(nome);
                 const impedimento = /CANCELAD|FALTOU|FALTA\b|TRANSFERID|N.O REALIZAD|IMPEDIMENT|BLOQUE|MANUTEN/i;
-                const used = ownLimit > 0
-                  ? ownUsed
-                  : dayEvents.filter(e => !impedimento.test(String(e.sissStatus || ''))).length;
-                const blockedEvents = ownLimit > 0 ? 0 : dayEvents.filter(e => impedimento.test(String(e.sissStatus || ''))).length;
-                const freeSlots = ownLimit > 0
-                  ? Math.max(0, ownLimit - ownUsed)
-                  : (typeof sissAgendaSlots === 'function' ? (sissAgendaSlots(date) || []).filter(vaga => profissionalVisivel(vaga.professional)).length : 0);
-                const blockedSlots = ownLimit > 0
-                  ? 0
-                  : (typeof sissAgendaImpediments === 'function' ? (sissAgendaImpediments(date) || []).filter(vaga => profissionalVisivel(vaga.professional)).length : 0);
+                const used = dayEvents.filter(e => !impedimento.test(String(e.sissStatus || ''))).length;
+                const blockedEvents = dayEvents.filter(e => impedimento.test(String(e.sissStatus || ''))).length;
+                const freeSlots = typeof sissAgendaSlots === 'function' ? (sissAgendaSlots(date) || []).filter(vaga => profissionalVisivel(vaga.professional)).length : 0;
+                const blockedSlots = typeof sissAgendaImpediments === 'function' ? (sissAgendaImpediments(date) || []).filter(vaga => profissionalVisivel(vaga.professional)).length : 0;
                 const blocked = blockedEvents + blockedSlots;
                 const total = used + blocked + freeSlots;
                 const pct = n => (total > 0 ? Math.round((n / total) * 100) : 0);
