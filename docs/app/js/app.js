@@ -21,6 +21,16 @@ function applyLargeBase(enabled) {
   } else if (!large) {
     for (let index = 0; index < SMALL_BASE_PATIENTS.length; index += 1) PATIENTS.push(SMALL_BASE_PATIENTS[index]);
   }
+  /* A base grande pode ser remontada depois da planilha do território já
+     estar carregada (troca de modo ou nova importação). Sem reaplicar, os
+     cadastros voltavam a exibir o nome de equipe do SISS e os filtros por
+     área ficavam vazios. */
+  if (large && state.dataMode === 'siss' && typeof TERRITORY !== 'undefined' && TERRITORY.length
+      && typeof applyTerritoryToPatients === 'function') {
+    applyTerritoryToPatients();
+  } else if (typeof registryCachesInvalidate === 'function') {
+    registryCachesInvalidate();
+  }
   patientIndexLength = -1;
   patientIndexMap = new Map();
   state.registryLimit = 60;
@@ -1333,6 +1343,7 @@ function dispatchAction(action, element) {
       if (typeof agendaRulesApplyNow === 'function') agendaRulesApplyNow();
       break;
     case 'open-agenda-reports': if (typeof openAgendaReportsModal === 'function') openAgendaReportsModal(); break;
+    case 'agenda-reports-source': if (typeof openAgendaReportsModal === 'function') openAgendaReportsModal(dataset.source); break;
     case 'open-territory-reports': if (typeof openTerritoryReportsModal === 'function') openTerritoryReportsModal(); break;
     case 'reports-category': if (typeof reportsCategory === 'function') reportsCategory(dataset.category || ''); break;
     case 'siss-import': openSissImport(); break;

@@ -7,7 +7,12 @@
 let sortedPatientsCache = { key: '', list: [] };
 let registryMicroCache = { key: '', values: [] };
 let registryAreaCache = { key: '', values: [] };
-const patientSearchCache = new WeakMap();
+let patientSearchCache = new WeakMap();
+function registryCachesInvalidate() {
+  registryAreaCache = { key: '', values: [] };
+  registryMicroCache = { key: '', values: [] };
+  patientSearchCache = new WeakMap();
+}
 
 function sortedPatients() {
   const key = `${PATIENTS.length}:${state.largeBase ? 'g' : 'p'}`;
@@ -25,6 +30,7 @@ function patientHaystack(patient) {
     value = searchNormalize([
       patient.name, patient.cadastro, patient.cpf, patient.cns,
       fmtDate(patient.birth), patient.microarea, patient.address, patient.team,
+      typeof patientAreaLabel === 'function' ? patientAreaLabel(patient) : '',
       patient.tags.map(t => t[0]).join(' ')
     ].join(' '));
     patientSearchCache.set(patient, value);
@@ -58,11 +64,16 @@ function registryIsFiltered() {
   return Boolean(normalize(state.registryQuery)) || Boolean(registryMicroarea()) || Boolean(registryArea()) || registryFilters().length > 0;
 }
 function registryAreaOptions() {
-  const key = `${PATIENTS.length}:${state.largeBase ? 'g' : 'p'}`;
+  const key = `${PATIENTS.length}:${state.largeBase ? 'g' : 'p'}:${typeof TERRITORY !== 'undefined' ? TERRITORY.length : 0}:${typeof TERRITORY_META !== 'undefined' ? (TERRITORY_META.version || '') : ''}`;
   if (registryAreaCache.key !== key) {
     const values = new Set();
+    if (typeof territoryAreas === 'function') {
+      territoryAreas().forEach(area => { if (area) values.add(area); });
+    }
     PATIENTS.forEach(patient => {
-      const area = String(patient.territoryArea || '').trim();
+      const area = typeof patientAreaLabel === 'function'
+        ? patientAreaLabel(patient)
+        : String(patient.territoryArea || '').trim();
       if (area) values.add(area);
     });
     registryAreaCache = {
@@ -73,11 +84,14 @@ function registryAreaOptions() {
   return registryAreaCache.values;
 }
 function registryMicroareaOptions() {
-  const key = `${PATIENTS.length}:${state.largeBase ? 'g' : 'p'}`;
+  const key = `${PATIENTS.length}:${state.largeBase ? 'g' : 'p'}:${typeof TERRITORY !== 'undefined' ? TERRITORY.length : 0}`;
   if (registryMicroCache.key !== key) {
     const values = new Set();
     PATIENTS.forEach(patient => {
-      if (hasMicroarea(patient)) values.add(String(patient.microarea));
+      const micro = typeof patientTerritoryMicroarea === 'function'
+        ? patientTerritoryMicroarea(patient)
+        : String(patient.microarea || '').trim();
+      if (micro && micro !== '00') values.add(micro);
     });
     registryMicroCache = {
       key,
@@ -106,8 +120,18 @@ function filteredPatients() {
   /* Base grande só lista depois de um recorte: evitar "lista telefônica" de milhares de linhas. */
   if (!registryIsFiltered() && state.largeBase) return [];
   const base = sortedPatients().filter(patient => {
-    if (micro && String(patient.microarea || '') !== micro) return false;
-    if (area && String(patient.territoryArea || '') !== area) return false;
+    if (micro) {
+      const patientMicro = typeof patientTerritoryMicroarea === 'function'
+        ? patientTerritoryMicroarea(patient)
+        : String(patient.microarea || '').trim();
+      if (patientMicro !== micro) return false;
+    }
+    if (area) {
+      const patientArea = typeof patientAreaLabel === 'function'
+        ? patientAreaLabel(patient)
+        : String(patient.territoryArea || '').trim();
+      if (normalize(patientArea) !== normalize(area)) return false;
+    }
     /* As condições somam: marcar HAS e Diabetes mostra quem tem qualquer uma
        delas, em vez de obrigar a escolher uma só. */
     if (filters.length && !filters.some(filter => registryFilterMatch(patient, filter))) return false;
@@ -812,8 +836,15 @@ function visitAddressGroups(list = conferenceVisits()) {
     if (visit.time < group.time) group.time = visit.time;
   });
   map.forEach(group => {
-    group.teams = [...new Set(group.patients.map(patient => String(patient.team || '').trim()).filter(Boolean))];
-    group.microareas = [...new Set(group.patients.map(patient => String(patient.microarea || '').trim()).filter(Boolean))];
+    /* A área vem da planilha do território da unidade. Nomes de equipe do
+       SISS continuam guardados no cadastro, mas não entram no filtro por
+       área: eram eles que faziam "Área" voltar vazia. */
+    group.teams = [...new Set(group.patients
+      .map(patient => typeof patientAreaLabel === 'function' ? patientAreaLabel(patient) : String(patient.territoryArea || '').trim())
+      .filter(Boolean))];
+    group.microareas = [...new Set(group.patients
+      .map(patient => typeof patientTerritoryMicroarea === 'function' ? patientTerritoryMicroarea(patient) : String(patient.microarea || '').trim())
+      .filter(Boolean))];
   });
   /* Rua em ordem alfabética e, dentro dela, número em ordem numérica: "8"
      vem antes de "100" e os zeros à esquerda não mudam o lugar. */
@@ -890,7 +921,17 @@ function visitScopeReference() {
   /* A abrangência é a de quem está usando o programa. O plano do SissAuto
      (campos do formulário oficial) não manda na identidade da equipe. */
   const microarea = String((me && hasMicroarea(me) ? me.microarea : '') || '').trim();
-  const team = String((me && me.team) || '').trim();
+  let team = String((me && me.team) || '').trim();
+  /* Identidade antiga podia guardar o nome de equipe do SISS. Com território
+     importado, vale a área da planilha; sem correspondência, a abrangência
+     cai para a unidade em vez de filtrar por um nome que ninguém tem. */
+  if (typeof TERRITORY !== 'undefined' && TERRITORY.length) {
+    const valid = typeof isTerritoryArea === 'function' && isTerritoryArea(team);
+    if (!valid) {
+      const area = me && typeof professionalArea === 'function' ? professionalArea(me.name) : '';
+      team = area && (!isTerritoryArea || isTerritoryArea(area)) ? area : '';
+    }
+  }
   return { microarea, team };
 }
 /* Sem equipe escolhida, a área mostrada é a maior equipe da base real. */
@@ -926,8 +967,14 @@ function visitScopeMatches(group) {
   const scope = visitScope();
   if (scope === 'unidade') return true;
   const ref = visitScopeReference();
-  if (scope === 'area') return !ref.team || group.teams.includes(ref.team);
-  return !ref.microarea || group.microareas.includes(ref.microarea);
+  if (scope === 'area') {
+    if (!ref.team) return true;
+    const target = normalize(ref.team);
+    return group.teams.some(team => normalize(team) === target);
+  }
+  if (!ref.microarea) return true;
+  const micro = String(ref.microarea).trim();
+  return group.microareas.some(value => String(value).trim() === micro);
 }
 function visibleVisitScopeGroups() {
   return visitAddressGroups().filter(visitScopeMatches);

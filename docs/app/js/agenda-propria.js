@@ -742,14 +742,17 @@ function apConfigModal() {
       </div>
 
       <div class="ap-config-section">
-        <div class="ap-config-head"><div><h3>Regras das filas</h3><p>A espera é contada em dias de trabalho com atendimento configurado. Matriciamento e geral precisam de 3 dias para o administrativo avisar.</p></div></div>
+        <div class="ap-config-head"><div><h3>Regras das filas</h3><p>A espera é contada em dias de trabalho com atendimento configurado. Matriciamento e geral precisam de 3 dias para o administrativo avisar.</p></div>
+          <button class="btn btn-secondary btn-sm" data-action="ap-queue-new" type="button">${icon('plus')}Nova fila</button></div>
         <div class="ap-queue-grid">
-          ${AP.queues.map(queue => `<label class="ap-queue-config">
-            <span class="ap-queue-config-title"><span class="ap-queue-dot ${esc(queue.tone)}"></span><strong>${esc(queue.name)}</strong></span>
+          ${AP.queues.map(queue => `<div class="ap-queue-config">
+            <span class="ap-queue-config-title"><span class="ap-queue-dot ${esc(queue.tone)}"></span><strong>${esc(queue.name)}</strong>
+              <button class="icon-btn icon-btn-sm is-danger" data-action="ap-queue-remove" data-id="${esc(queue.id)}" type="button" aria-label="Remover a fila ${esc(queue.name)}" title="Remover fila">${icon('trash')}</button>
+            </span>
             <span class="field"><span>Espera mínima (dias de trabalho)</span><input class="input input-block" type="number" min="0" max="30" id="ap-q-wait-${esc(queue.id)}" value="${Number(queue.minWait) || 0}"></span>
             <span class="field"><span>Pessoas por horário</span><input class="input input-block" type="number" min="1" max="30" id="ap-q-cap-${esc(queue.id)}" value="${Number(queue.capacity) || 1}" ${queue.id === 'matriciamento' ? '' : ''}></span>
-            ${queue.priorities ? '<span class="tiny muted">A fila Geral separa P1 e P2. P1 passa na frente de P2 ainda não confirmado.</span>' : ''}
-          </label>`).join('')}
+            ${queue.priorities ? '<span class="tiny muted">A fila separa P1 e P2. P1 passa na frente de P2 ainda não confirmado.</span>' : ''}
+          </div>`).join('')}
         </div>
       </div>
 
@@ -766,6 +769,49 @@ function apConfigModal() {
       <button class="btn btn-primary" data-action="ap-config-save" type="button">${icon('save')}Salvar configuração</button>`
   });
 }
+
+function apQueueNewModal() {
+  const kinds = ['matriciamento', 'retorno', 'individual'];
+  showModal({
+    title: 'Nova fila',
+    subtitle: 'A fila aparece ao colocar uma pessoa na agenda e nas regras de espera.',
+    size: 'modal-sm',
+    body: `<div class="stack">
+      <label class="field"><span>Nome da fila</span><input class="input input-block" type="text" id="ap-newqueue-name" maxlength="40" placeholder="Ex.: Pré-natal, Hipertensão, Retorno de enfermagem"></label>
+      <label class="field"><span>Tipo de atendimento</span><select class="select input-block" id="ap-newqueue-kind">
+        ${kinds.map(kind => `<option value="${kind}" ${kind === 'individual' ? 'selected' : ''}>${esc(apKindLabel(kind))}</option>`).join('')}
+      </select></label>
+      <div class="ap-form-row">
+        <label class="field"><span>Espera mínima (dias)</span><input class="input input-block" type="number" min="0" max="30" id="ap-newqueue-wait" value="0"></label>
+        <label class="field"><span>Pessoas por horário</span><input class="input input-block" type="number" min="1" max="30" id="ap-newqueue-cap" value="1"></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="ap-newqueue-priority"><span>Separar prioridade P1 e P2 nesta fila</span></label>
+      <div class="field-hint">Remover uma fila não apaga pessoas nem atendimentos: por segurança, só é possível remover uma fila que não tenha ninguém aguardando.</div>
+    </div>`,
+    foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
+      <button class="btn btn-primary" data-action="ap-queue-new-save" type="button">${icon('plus')}Criar fila</button>`
+  });
+}
+
+function apQueueRemoveModal(id) {
+  const queue = apQueueById(id);
+  if (!queue) return;
+  const waiting = AP.patients.filter(patient => patient.queueId === queue.id && !['encerrado', 'encaminhado'].includes(patient.status)).length;
+  const appointments = AP.appointments.filter(item => item.queueId === queue.id).length;
+  if (waiting || appointments) {
+    toast(`A fila ${queue.name} ainda tem ${waiting ? `${waiting} pessoa${waiting === 1 ? '' : 's'}` : ''}${waiting && appointments ? ' e ' : ''}${appointments ? `${appointments} vaga${appointments === 1 ? '' : 's'}` : ''}. Mova ou conclua antes de remover.`, 'error');
+    return;
+  }
+  showModal({
+    title: `Remover a fila ${queue.name}?`,
+    subtitle: 'A fila some das regras e do seletor de pessoas. Nenhum cadastro é apagado.',
+    size: 'modal-sm',
+    body: '<p class="small muted" style="margin:0">Essa ação não pode ser desfeita. Você pode criar outra fila com o mesmo nome quando quiser.</p>',
+    foot: `<button class="btn btn-secondary" data-action="ap-config" type="button">Cancelar</button>
+      <button class="btn btn-danger" data-action="ap-queue-remove-confirm" data-id="${esc(queue.id)}" type="button">${icon('trash')}Remover fila</button>`
+  });
+}
+
 
 function apBlockModal(blockId) {
   const block = blockId ? AP.blocks.find(item => item.id === blockId) : null;
@@ -858,7 +904,11 @@ function apBaseResultsHtml(prefix, query) {
   const lista = apBaseMatches(query);
   if (!lista.length) return '<div class="ap-base-empty">Nenhum cadastro encontrado com esse nome ou número.</div>';
   return lista.map(patient => `<button class="ap-base-person" data-action="ap-base-pick" data-target="${esc(prefix)}" data-id="${esc(patient.id)}" type="button">
-    <span class="ap-base-copy"><strong>${esc(patient.name)}</strong><small>${esc(patient.cadastro ? `Cadastro ${patient.cadastro}` : 'sem cadastro')}${patient.team ? ` • ${esc(patient.team)}` : ''}${patient.microarea ? ` • micro ${esc(patient.microarea)}` : ''}</small></span>
+    <span class="ap-base-copy"><strong>${esc(patient.name)}</strong><small>${esc(patient.cadastro ? `Cadastro ${patient.cadastro}` : 'sem cadastro')}${(() => {
+      const area = typeof patientAreaLabel === 'function' ? patientAreaLabel(patient) : '';
+      const micro = typeof patientTerritoryMicroarea === 'function' ? patientTerritoryMicroarea(patient) : String(patient.microarea || '').trim();
+      return `${area ? ` • ${esc(area)}` : ' • Sem área'}${micro ? ` • micro ${esc(micro)}` : ''}`;
+    })()}</small></span>
     <span class="ap-base-phone">${esc(apBasePhoneFor(patient) || 'sem telefone')}</span>
   </button>`).join('');
 }
@@ -1719,6 +1769,44 @@ function agendaPropriaAction(action, element) {
     case 'ap-queue-add':
       apQueueAddModal();
       return true;
+    case 'ap-queue-new':
+      apQueueNewModal();
+      return true;
+    case 'ap-queue-new-save': {
+      const name = ((document.getElementById('ap-newqueue-name') || {}).value || '').trim();
+      if (!name) { toast('Informe o nome da fila.', 'error'); return true; }
+      const kind = (document.getElementById('ap-newqueue-kind') || {}).value || 'individual';
+      const wait = Math.max(0, Math.min(30, Number((document.getElementById('ap-newqueue-wait') || {}).value) || 0));
+      const capacity = Math.max(1, Math.min(30, Number((document.getElementById('ap-newqueue-cap') || {}).value) || 1));
+      const priorities = Boolean((document.getElementById('ap-newqueue-priority') || {}).checked);
+      const baseId = normalize(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'fila';
+      let id = baseId;
+      let suffix = 2;
+      while (AP.queues.some(queue => queue.id === id)) { id = `${baseId}-${suffix}`; suffix += 1; }
+      AP.queues.push(apEmptyQueue(id, name, kind, wait, capacity, (AP_KINDS[kind] || {}).tone || 'blue', priorities));
+      apSave();
+      apConfigModal();
+      render(true);
+      toast(`Fila ${name} criada.`);
+      return true;
+    }
+    case 'ap-queue-remove':
+      apQueueRemoveModal(dataset.id);
+      return true;
+    case 'ap-queue-remove-confirm': {
+      const queue = apQueueById(dataset.id);
+      if (!queue) return true;
+      if (AP.queues.length <= 1) { toast('A agenda precisa de pelo menos uma fila.', 'error'); return true; }
+      const waiting = AP.patients.filter(patient => patient.queueId === queue.id && !['encerrado', 'encaminhado'].includes(patient.status)).length;
+      const appointments = AP.appointments.filter(item => item.queueId === queue.id).length;
+      if (waiting || appointments) { apQueueRemoveModal(queue.id); return true; }
+      AP.queues = AP.queues.filter(item => item.id !== queue.id);
+      apSave();
+      apConfigModal();
+      render(true);
+      toast(`Fila ${queue.name} removida.`);
+      return true;
+    }
     case 'ap-queue-add-save': {
       const queueId = (document.getElementById('ap-add-queue') || {}).value || 'geral';
       const name = ((document.getElementById('ap-add-name') || {}).value || '').trim();

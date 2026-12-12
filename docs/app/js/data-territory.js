@@ -435,10 +435,35 @@ function territoryPatientNumber(patient) {
 /* Área e cor de uma pessoa, já aplicadas pela importação ou resolvidas na hora. */
 function patientTerritory(patient) {
   if (!patient) return null;
-  if (patient.territoryArea) return { area: patient.territoryArea, color: patient.territoryColor || '' };
+  if (patient.territoryArea) {
+    return {
+      area: patient.territoryArea,
+      color: patient.territoryColor || '',
+      microarea: String(patient.microarea || '').trim()
+    };
+  }
   if (typeof TERRITORY === 'undefined' || !TERRITORY.length) return null;
   const row = territoryMatch(patient);
-  return row ? { area: row.area, color: row.colorHex } : null;
+  return row
+    ? { area: row.area, color: row.colorHex, microarea: String(row.microarea || '').trim() }
+    : null;
+}
+
+/* Área do território, nunca o nome de equipe do SISS. Onde a planilha não
+   alcança a pessoa, o campo fica vazio e a tela mostra "Sem área" — em vez
+   de reaproveitar um nome de equipe que não existe neste computador. */
+function patientAreaLabel(patient) {
+  const territory = patientTerritory(patient);
+  if (territory && territory.area) return String(territory.area).trim();
+  return String((patient && patient.territoryArea) || '').trim();
+}
+
+/* Microárea da planilha do território quando a rua foi reconhecida. Sem
+   correspondência, mantém a microárea que veio do SISS. */
+function patientTerritoryMicroarea(patient) {
+  const territory = patientTerritory(patient);
+  if (territory && territory.microarea) return String(territory.microarea).trim();
+  return String((patient && patient.microarea) || '').trim();
 }
 function territorySpan(row) {
   if (!row.from && !row.to) return Number.MAX_SAFE_INTEGER;
@@ -490,6 +515,8 @@ function applyTerritoryToPatients() {
       patient.territoryArea = '';
       patient.territoryColor = '';
     });
+    if (typeof registryCachesInvalidate === 'function') registryCachesInvalidate();
+    if (typeof agendaPatientIndexInvalidate === 'function') agendaPatientIndexInvalidate();
     return;
   }
   PATIENTS.forEach(patient => {
@@ -502,6 +529,11 @@ function applyTerritoryToPatients() {
     patient.team = row ? row.area : 'Sem área';
     patient.microarea = row && row.microarea ? row.microarea : patient.sissMicroarea;
   });
+  /* As opções de área/microárea e a busca dos cadastros foram montadas com a
+     base anterior. Sem limpar, escolher uma área nova filtrava contra os
+     nomes antigos e devolvia lista vazia. */
+  if (typeof registryCachesInvalidate === 'function') registryCachesInvalidate();
+  if (typeof agendaPatientIndexInvalidate === 'function') agendaPatientIndexInvalidate();
 }
 
 /* ---------- Interface ---------- */

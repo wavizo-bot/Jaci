@@ -167,15 +167,32 @@ function printReportSection(selector, title) {
 
 /* As telas pesadas (agenda e território) só são montadas no clique. A página
    de Relatórios fica leve e o custo vai para quem realmente abriu o bloco. */
-function openAgendaReportsModal() {
-  const html = typeof apReportsHtml === 'function' ? apReportsHtml() : '';
+/* Alterna entre os números da Minha agenda e os da agenda do SISS dentro do
+   mesmo relatório. A escolha vale só enquanto a janela está aberta. */
+let AP_REPORT_SOURCE = 'propria';
+function openAgendaReportsModal(source) {
+  const hasOwn = typeof AP !== 'undefined' && AP && Array.isArray(AP.blocks) && AP.blocks.length > 0;
+  const hasSiss = typeof apSissHasData === 'function' && apSissHasData();
+  if (source === 'propria' || source === 'siss') AP_REPORT_SOURCE = source;
+  if (AP_REPORT_SOURCE === 'propria' && !hasOwn && hasSiss) AP_REPORT_SOURCE = 'siss';
+  if (AP_REPORT_SOURCE === 'siss' && !hasSiss && hasOwn) AP_REPORT_SOURCE = 'propria';
+  const own = AP_REPORT_SOURCE !== 'siss';
+  const html = own
+    ? (typeof apReportsHtml === 'function' ? apReportsHtml() : '')
+    : (typeof apSissReportsHtml === 'function' ? apSissReportsHtml() : '');
   if (!html) { toast('Ainda não há dados de agenda para montar os relatórios.', 'error'); return; }
+  const canToggle = hasOwn && hasSiss;
+  const title = own ? 'Relatórios da Minha agenda' : 'Relatórios da agenda do SISS';
+  const subtitle = own
+    ? 'Ocupação, filas, confirmações e produção da agenda própria — calculados agora.'
+    : 'Consultas, impedimentos e produção lidos dos relatórios do SISS neste computador.';
   showModal({
-    title: 'Relatórios da agenda',
-    subtitle: 'Ocupação, filas, confirmações e produção — calculados agora.',
+    title,
+    subtitle,
     size: 'modal-xl',
     body: `<div class="report-focus" id="report-modal-body">${html}</div>`,
-    foot: `<button class="btn btn-secondary" data-action="print-section" data-target="#report-modal-body" data-title="Relatórios da agenda" type="button">${icon('printer')}Imprimir</button>
+    foot: `${canToggle ? `<button class="btn btn-secondary" data-action="agenda-reports-source" data-source="${own ? 'siss' : 'propria'}" type="button">${icon('refresh')}Ver ${own ? 'agenda do SISS' : 'Minha agenda'}</button>` : ''}
+      <button class="btn btn-secondary" data-action="print-section" data-target="#report-modal-body" data-title="${esc(title)}" type="button">${icon('printer')}Imprimir</button>
       <span class="spacer"></span>
       <button class="btn btn-primary" data-action="close-modal" type="button">Fechar</button>`
   });
@@ -709,12 +726,31 @@ function faxinaAll() {
     return { patient, reason, priority: faxinaPriority(reason) };
   });
 }
+function faxinaArea(patient) {
+  return typeof patientAreaLabel === 'function'
+    ? patientAreaLabel(patient)
+    : String((patient && patient.territoryArea) || '').trim();
+}
+function faxinaMicro(patient) {
+  return typeof patientTerritoryMicroarea === 'function'
+    ? patientTerritoryMicroarea(patient)
+    : String((patient && patient.microarea) || '').trim();
+}
+function faxinaTeamOptions() {
+  const values = new Set();
+  if (typeof territoryAreas === 'function') territoryAreas().forEach(area => { if (area) values.add(area); });
+  faxinaAll().forEach(item => {
+    const area = faxinaArea(item.patient);
+    if (area) values.add(area);
+  });
+  return [...values].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+}
 function faxinaFiltered() {
   const q = searchNormalize(FAXINA_FILTER.q || '');
   return faxinaAll().filter(item => {
     const patient = item.patient;
-    if (FAXINA_FILTER.team && String(patient.team || '').trim() !== FAXINA_FILTER.team) return false;
-    if (FAXINA_FILTER.micro && String(patient.microarea || '').trim() !== FAXINA_FILTER.micro) return false;
+    if (FAXINA_FILTER.team && faxinaArea(patient) !== FAXINA_FILTER.team) return false;
+    if (FAXINA_FILTER.micro && faxinaMicro(patient) !== FAXINA_FILTER.micro) return false;
     if (FAXINA_FILTER.reason && item.reason !== FAXINA_FILTER.reason) return false;
     if (FAXINA_FILTER.priority && item.priority !== FAXINA_FILTER.priority) return false;
     if (q && !(patientQuickMatch ? patientQuickMatch(patient, q) : searchNormalize(patient.name).includes(q))) return false;
@@ -724,7 +760,9 @@ function faxinaFiltered() {
 function faxinaUnique(key) {
   const values = new Set();
   faxinaAll().forEach(item => {
-    const value = String(item.patient[key] || '').trim();
+    const value = key === 'team'
+      ? faxinaArea(item.patient)
+      : key === 'microarea' ? faxinaMicro(item.patient) : String(item.patient[key] || '').trim();
     if (value && value !== '—' && value !== '00') values.add(value);
   });
   return [...values].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
@@ -755,8 +793,8 @@ function faxinaTableHtml() {
         <tbody>${shown.length ? shown.map(item => `<tr>
           <td class="strong">${esc(item.patient.cadastro || '—')}</td>
           <td>${esc(item.patient.name)}</td>
-          <td>${esc(item.patient.team || 'Sem área')}</td>
-          <td>${esc(item.patient.microarea || '—')}</td>
+          <td>${esc(faxinaArea(item.patient) || 'Sem área')}</td>
+          <td>${esc(faxinaMicro(item.patient) || '—')}</td>
           <td>${esc(item.reason)}</td>
           <td>${tag(item.priority, item.priority === 'Alta' ? 'clay' : item.priority === 'Média' ? 'amber' : 'gray')}</td>
         </tr>`).join('') : '<tr><td colspan="6">Nenhuma inconsistência com esses filtros.</td></tr>'}</tbody>
@@ -768,7 +806,7 @@ function faxinaTableHtml() {
 }
 function faxinaBodyHtml() {
   return `<div class="form-grid faxina-filters">
-      ${faxinaSelect('team', 'Equipe', faxinaUnique('team'), FAXINA_FILTER.team, 'Todas as equipes')}
+      ${faxinaSelect('team', 'Equipe', faxinaTeamOptions(), FAXINA_FILTER.team, 'Todas as equipes')}
       ${faxinaSelect('micro', 'Microárea', faxinaUnique('microarea'), FAXINA_FILTER.micro, 'Todas as microáreas')}
       ${faxinaSelect('reason', 'Inconsistência', [...new Set(faxinaAll().map(item => item.reason))].sort(), FAXINA_FILTER.reason, 'Todos os tipos')}
       ${faxinaSelect('priority', 'Prioridade', ['Alta', 'Média', 'Baixa'], FAXINA_FILTER.priority, 'Todas')}
@@ -797,7 +835,7 @@ function faxinaReportObject() {
     metric: filtered.length.toLocaleString('pt-BR'),
     metricLabel: 'inconsistências',
     columns: ['Cadastro', 'Pessoa', 'Equipe', 'Microárea', 'Inconsistência', 'Prioridade'],
-    rows: filtered.map(item => [item.patient.cadastro, item.patient.name, item.patient.team || 'Sem área', item.patient.microarea || '—', item.reason, item.priority]),
+    rows: filtered.map(item => [item.patient.cadastro, item.patient.name, faxinaArea(item.patient) || 'Sem área', faxinaMicro(item.patient) || '—', item.reason, item.priority]),
     note: 'Documento interno gerado pelo Jaci a partir da base local. Nenhum dado é alterado sem confirmação.'
   };
 }

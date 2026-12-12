@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.6.0 (beta) - 12/12/2026
+Versão 0.1.7.0 (beta) - 12/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.6.0 — beta)
+2. ESTADO ATUAL (0.1.7.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,33 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.7.0 — beta):
+
+- As áreas e microáreas da planilha do território da unidade passaram a valer
+  em todas as telas que antes ainda mostravam o nome de equipe do SISS:
+  filtro de Cadastros, busca da Minha agenda, filtro de Visitas, Auditoria e
+  Faxina na Gestão. A área filtrada não volta mais vazia depois de importar
+  a planilha ou remontar a base grande.
+- Cadastros: busca e filtro por área agora combinam corretamente. As opções
+  são as áreas do território, e a lista é recalculada quando o território
+  muda — antes, uma lista de áreas em cache fazia o filtro devolver ninguém.
+- Visitas: o botão de abrangência em "Área" mostra os endereços da área da
+  planilha. Se a identidade ainda guardava um nome de equipe do SISS, o Jaci
+  usa a área da profissional na planilha ou amplia para a unidade, em vez de
+  filtrar por um nome inexistente.
+- Minha agenda > Filas: permite criar e remover filas, com nome, tipo,
+  espera mínima, pessoas por horário e prioridade P1/P2. Uma fila só pode ser
+  removida quando não tem ninguém aguardando nem vaga marcada.
+- Relatórios da agenda: botão no rodapé alterna entre os dados da Minha
+  agenda e os da agenda do SISS, com o mesmo botão de imprimir.
+- Testes no navegador embutido com a base grande: busca "silva" + cada uma
+  das cinco áreas retornou lista; sugestão da agenda mostrou "Ipê" e não
+  "Esf Almerinda"; fila "Pré-natal" criada e removida; Visitas em área com
+  902 endereços; Faxina com as cinco áreas da planilha; relatório alternou
+  entre as duas agendas.
+- Pacote: entregas/windows/Jaci_0.1.7.0_x64.msix, SHA256
+  42E23FE5714074E3C4D8226FFE70590E95E60BB2A740212A4178722B7D142220.
 
 Nesta entrega (0.1.6.0 — beta):
 
@@ -462,7 +489,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.6.0_x64.msix  pacote vigente.
+  - Jaci_0.1.7.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -507,8 +534,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.6.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.6.0_x64.msix.
+- Versão atual: 0.1.7.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.7.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -647,6 +674,9 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
   grupos, envio e conferência em segundo plano e renovação silenciosa do
   acesso.
+- 12/12/2026: 0.1.7.0, áreas e microáreas do território no filtro de
+  Cadastros, na busca da Minha agenda, em Visitas e na Faxina; criação e
+  remoção de filas; alternância Minha agenda/SISS nos relatórios.
 - 12/12/2026: 0.1.6.0, "Capacidade da semana" volta a usar a agenda do SISS
   exibida e destaque da barra lateral com deslizamento suave.
 - 12/12/2026: 0.1.5.0, filtro "Onde vale" no "Cadastro mudou" e unificação
@@ -696,7 +726,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.6.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.7.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -704,7 +734,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 12/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.6.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.7.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
