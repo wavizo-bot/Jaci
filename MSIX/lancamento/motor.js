@@ -21,7 +21,7 @@
 (function (global) {
   'use strict';
 
-  const VERSAO = '0.1.4.0';
+  const VERSAO = '0.1.5.0';
 
   /* ---------------------------- utilitários ------------------------------ */
   const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')

@@ -116,6 +116,10 @@ function waRulesEnsure() {
     if (!rule.source) rule.source = 'ambas';
     if (!rule.scope || typeof rule.scope !== 'object') rule.scope = { mode: 'all', value: '' };
     if (typeof rule.scope.mode !== 'string') rule.scope.mode = 'all';
+    /* "Toda a unidade" e "Todo o território" sempre significaram o mesmo
+       conjunto: todas as pessoas da base local. A opção duplicada saiu do
+       formulário e as programações antigas são normalizadas aqui. */
+    if (rule.scope.mode === 'unit') rule.scope.mode = 'all';
     if (typeof rule.scope.value !== 'string') rule.scope.value = '';
     if (!Array.isArray(rule.daysBefore)) rule.daysBefore = [];
     if (rule.minAge == null) rule.minAge = '';
@@ -151,7 +155,7 @@ function waRuleScopeLabel(rule) {
     const unit = state.integrations && state.integrations.siss ? state.integrations.siss.unit : '';
     return unit ? `Unidade ${unit}` : 'Unidade inteira';
   }
-  return 'Todo o território';
+  return 'Toda a unidade';
 }
 
 /* A fila da Minha agenda é uma informação da pessoa, não do evento.
@@ -1346,12 +1350,14 @@ function waRuleScopeFields(rule) {
   const groups = typeof GROUPS !== 'undefined' ? GROUPS : [];
   const mode = rule.scope && rule.scope.mode ? rule.scope.mode : 'all';
   const value = rule.scope && rule.scope.value ? rule.scope.value : '';
+  const note = rule.type === 'cadastros'
+    ? 'Só entram no resumo as mudanças de cadastro dentro do território escolhido. As demais continuam na fila e podem ser avisadas por outra programação.'
+    : 'O público vale para todos os eventos desta programação. Para uma fila ou grupo, a pessoa precisa estar vinculada a ele no Jaci.';
   return `<div class="wa-scope-section" data-wa-scope-section>
   <div class="wa-scope-grid">
     <label class="field"><span>Onde vale</span>
       <select class="select input-block" name="scopeMode" data-wa-rule-scope>
-        <option value="all"${mode === 'all' ? ' selected' : ''}>Todo o território</option>
-        <option value="unit"${mode === 'unit' ? ' selected' : ''}>Toda a unidade</option>
+        <option value="all"${mode === 'all' ? ' selected' : ''}>Toda a unidade</option>
         <option value="area"${mode === 'area' ? ' selected' : ''}>Área do território</option>
         <option value="microarea"${mode === 'microarea' ? ' selected' : ''}>Microárea</option>
         <option value="queue" data-wa-scope-option="queue"${mode === 'queue' ? ' selected' : ''}>Fila da Minha agenda</option>
@@ -1379,14 +1385,15 @@ function waRuleScopeFields(rule) {
       </select>
     </label>
   </div>
-  <p class="wa-rule-note">${icon('info')}<span>O público vale para todos os eventos desta programação. Para uma fila ou grupo, a pessoa precisa estar vinculada a ele no Jaci.</span></p>
+  <p class="wa-rule-note">${icon('info')}<span>${esc(note)}</span></p>
   </div>`;
 }
 
 function waRuleAudienceFields(rule) {
   const conditions = typeof waConditionOptions === 'function' ? waConditionOptions() : [];
   const hasFilters = rule.minAge !== '' || rule.maxAge !== '' || rule.sex || rule.condition;
-  return `<details class="wa-rule-filters"${hasFilters ? ' open' : ''}>
+  return `<div data-wa-audience-refine>
+  <details class="wa-rule-filters"${hasFilters ? ' open' : ''}>
     <summary>${icon('filter')}Refinar público <span>idade, sexo e condição</span></summary>
     <div class="form-grid">
       <label class="field"><span>Idade mínima</span><input class="input" type="number" min="0" max="120" name="minAge" value="${esc(rule.minAge || '')}" placeholder="Sem mínimo"></label>
@@ -1407,7 +1414,8 @@ function waRuleAudienceFields(rule) {
     </div>
     <p class="wa-rule-note">${icon('info')}<span>O sexo só é usado quando o cadastro tem essa informação. Sem ela, a pessoa não entra no filtro por sexo.</span></p>
   </details>
-  ${waRuleAudienceCountHtml(rule)}`;
+  ${waRuleAudienceCountHtml(rule)}
+  </div>`;
 }
 
 function waRuleAudienceCountHtml(rule) {
@@ -1654,7 +1662,11 @@ function waSyncRuleForm(form) {
   const sourceField = form.querySelector('[data-wa-source-field]');
   if (sourceField) sourceField.hidden = !WA_RULE_AGENDA_TYPES.includes(type);
   const audience = form.querySelector('[data-wa-audience-section]');
-  if (audience) audience.hidden = type === 'cadastros' || type === 'grupos-siss';
+  if (audience) audience.hidden = type === 'grupos-siss';
+  const refine = form.querySelector('[data-wa-audience-refine]');
+  if (refine) refine.hidden = type === 'cadastros' || type === 'grupos-siss';
+  const stepLabel = form.querySelector('[data-wa-step3-label]');
+  if (stepLabel) stepLabel.textContent = type === 'cadastros' ? 'Onde vale' : 'Quem recebe';
   const scopeSection = form.querySelector('[data-wa-scope-section]');
   if (scopeSection) scopeSection.hidden = type === 'grupos' || type === 'grupos-siss';
   const scope = form.querySelector('[data-wa-rule-scope]');
@@ -1745,7 +1757,7 @@ function waOpenRuleModal(type, id, preset) {
       </section>
 
       <section class="wa-form-section" data-wa-audience-section>
-        <h4><span class="wa-step">3</span>Quem recebe</h4>
+        <h4><span class="wa-step">3</span><span data-wa-step3-label>Quem recebe</span></h4>
         ${waRuleScopeFields(rule)}
         ${waRuleAudienceFields(rule)}
       </section>

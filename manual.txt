@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.4.0 (beta) - 12/12/2026
+Versão 0.1.5.0 (beta) - 12/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.4.0 — beta)
+2. ESTADO ATUAL (0.1.5.0 — beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,25 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.5.0 — beta):
+
+- Correção do "Cadastro mudou": o filtro "Onde vale" agora aparece também
+  nessa programação, com Toda a unidade, Área do território e Microárea.
+  Antes, a seção de público era escondida por inteiro nesse tipo e o filtro
+  territorial ficava inacessível, embora o envio já soubesse usá-lo.
+- "Todo o território" e "Toda a unidade" faziam exatamente a mesma coisa e
+  foram unificados em "Toda a unidade". Programações antigas com a opção
+  duplicada são convertidas automaticamente, sem mudar o público.
+- O resumo continua com uma mensagem para todos os eventos ou uma por
+  evento, número de destino próprio e somente as mudanças dentro do
+  território escolhido; as demais permanecem na fila para outra programação.
+- Teste no navegador embutido: modal de "Cadastro mudou" com "Onde vale"
+  visível e opções de unidade, área e microárea; área Ipê enviou só o evento
+  de Ipê e manteve o de Girassol na fila; programações de consulta seguem
+  com fila e grupo disponíveis.
+- Pacote: entregas/windows/Jaci_0.1.5.0_x64.msix, SHA256
+  EF397192FC0AD977969DAD917C80736EEABA103534CEBED10B242F508FFAF1FD.
 
 Nesta entrega (0.1.4.0 — beta):
 
@@ -426,7 +445,7 @@ Raiz do projeto:
   - Build-MSIX.ps1      build reproduzível: copia, limpa dados reais,
                         carimba versão, compila, empacota e assina.
 - entregas/windows/
-  - Jaci_0.1.4.0_x64.msix  pacote vigente.
+  - Jaci_0.1.5.0_x64.msix  pacote vigente.
   - arquivo/            pacotes anteriores.
   - loja/               assets e textos da Microsoft Store.
 - tools/               scripts de importação, geração e verificação.
@@ -471,8 +490,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.4.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.4.0_x64.msix.
+- Versão atual: 0.1.5.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.5.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -611,6 +630,8 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
   seis contas Google, mesclagem aditiva sem duplicar, exclusão explícita de
   grupos, envio e conferência em segundo plano e renovação silenciosa do
   acesso.
+- 12/12/2026: 0.1.5.0, filtro "Onde vale" no "Cadastro mudou" e unificação
+  de "Toda a unidade" com "Todo o território", que eram a mesma opção.
 - 12/12/2026: 0.1.4.0, contas Google refletidas em Guias, apresentação por
   conta no WhatsApp, minutos de adiantamento, horário da unidade
   estruturado, relatório por WhatsApp, filtro territorial no "Cadastro
@@ -656,7 +677,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.4.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.5.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
@@ -664,7 +685,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 
 Publicado em 12/12/2026:
 
-- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.4.0).
+- Repositório: https://github.com/wavizo-bot/Jaci (main, tag v0.1.5.0).
 - Pages: https://wavizo-bot.github.io/Jaci/ (landing, app e documentos
   legais testados com HTTP 200).
 
