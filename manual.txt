@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.11 (beta) - 13/12/2026
+Versão 0.1.12 (beta) - 13/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.11 - beta)
+2. ESTADO ATUAL (0.1.12 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,32 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.12 — beta):
+
+- O SissOnline passou a ter uma fila única de leitura. Se a pessoa pedir um
+  download enquanto outro ainda está rodando, o pedido espera a vez e
+  mostra "entrou na fila" em vez de falhar com "já existe uma leitura do
+  SISS em andamento". Vale para agenda, atendimentos, cadastros, PC0005 e
+  para o teste de acesso. Se a janela estiver ocupada por um lançamento de
+  visitas (fora da fila), o host também espera em vez de recusar.
+- O teste de acesso ficou curto: em vez de baixar os doze relatórios, ele
+  entra no SissOnline, abre /Relatorios e confere a lista da conta (a grade
+  de 53 registros é expandida para 100 pelo próprio seletor do SISS). A
+  conferência leva segundos depois do login; com o login, cerca de 20 s.
+- O PC0005 deixou de ser marcado como "não testado". Ele entra na lista
+  como os demais e, quando a conta de apoio é a que enxerga o relatório, o
+  dimensionamento usa essa conta em vez de pedir à principal.
+- O cartão de trabalho mostra o avanço por etapa (lista, agenda, cadastros
+  e procedimentos), sem repetir a mesma frase a cada segundo.
+- Os chips das contas ficaram explícitos: "Atendimentos 11/12 • sem os
+  relatórios PC0005", separando o que é área do que é relatório. Assim não
+  parece mais que a conta principal tem o PC0005 quando ela não tem.
+- Teste ao vivo no app 0.1.12.0: conta de apoio com os 12 relatórios na
+  lista (22 s, contando o login); conta principal com 11/12, sem o PC0005.
+  Os rótulos das duas contas foram conferidos no app instalado.
+- Pacote: entregas/windows/Jaci_0.1.12.0_x64.msix, SHA256
+  3ABF60EBE40E235D10A8C560FC7DBFE89133EF4F3DF5D3A9EC4A74A17810227B.
 
 Nesta entrega (0.1.11 — beta):
 
@@ -851,7 +877,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.11.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.12.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

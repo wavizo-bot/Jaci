@@ -1647,6 +1647,23 @@ namespace Jaci
         public string StartAtendimentos(string user, string password, string challenge,
             string from, string to, string codigos, string unidade)
         {
+            return IniciarAtendimentos(user, password, challenge, from, to, codigos, unidade, false);
+        }
+
+        /// <summary>
+        /// Confere em segundos quais relatórios aparecem na lista da conta,
+        /// sem gerar nenhum. Serve para o teste de acesso e para o painel de
+        /// contas, sem baixar todos os relatórios.
+        /// </summary>
+        public string StartListaRelatorios(string user, string password, string challenge,
+            string codigos)
+        {
+            return IniciarAtendimentos(user, password, challenge, "", "", codigos, "", true);
+        }
+
+        private string IniciarAtendimentos(string user, string password, string challenge,
+            string from, string to, string codigos, string unidade, bool somenteLista)
+        {
             lock (_trava)
             {
                 if (_ocupado) return "ocupado";
@@ -1664,8 +1681,11 @@ namespace Jaci
                     AcompanhamentoConsultas.JaciRelatorioResultado resultado = null;
                     try
                     {
-                        info = AcompanhamentoConsultas.JaciAtendimentosBridge.Capture(
-                            user, password, challenge, from, to, codigos, unidade, out resultado);
+                        info = somenteLista
+                            ? AcompanhamentoConsultas.JaciAtendimentosBridge.Listar(
+                                user, password, challenge, codigos, out resultado)
+                            : AcompanhamentoConsultas.JaciAtendimentosBridge.Capture(
+                                user, password, challenge, from, to, codigos, unidade, out resultado);
                     }
                     catch (Exception ex)
                     {

@@ -371,17 +371,25 @@ async function sissBaixarUmRelatorio(code) {
     toast('O acesso do SissOnline ainda não está salvo. Abra Configurações → Integrações.', 'error');
     return;
   }
-  if (sissLeituraEmAndamento()) {
-    diagAviso('siss', `Download de ${item.code} ignorado: já havia uma leitura do SISS em andamento`);
-    toast('Já existe uma leitura do SISS em andamento. Espere ela terminar e tente de novo.', 'error');
-    return;
-  }
   const jobId = `siss-um-${item.code}`;
   const aviso = mensagem => {
-    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
+    const texto = String(mensagem || '');
+    const recebendo = texto.match(/Recebendo\b.*?(\d+)%/);
+    let percent;
+    if (recebendo) percent = 25 + Math.round(Number(recebendo[1]) * 0.65);
+    else if (/Entrando no SissOnline/.test(texto)) percent = 8;
+    else if (/Lendo os atendimentos|Baixando os cadastros|Lendo a agenda/i.test(texto)) percent = 20;
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, percent, texto);
   };
   if (typeof jaciJobStart === 'function') jaciJobStart(jobId, `Baixando ${item.code}`);
   if (typeof closeModal === 'function' && document.querySelector('.modal-backdrop')) closeModal();
+  /* Se outra leitura do SISS já está rodando, este download espera a vez na
+     fila em vez de ser recusado. */
+  if (sissLeituraEmAndamento()) {
+    diagInfo('siss', `Download de ${item.code} entrou na fila do SISS`);
+    aviso('Outra leitura do SISS está em andamento. Este download entrou na fila…');
+    await sissAguardarLeituraLivre();
+  }
   const { from, to } = sissReportPeriodoParaBaixar(item);
   const operacao = diagOp('siss', `Download do relatório ${item.code}`, {
     nome: item.nome,
@@ -516,7 +524,8 @@ async function sissPlanoBaixarAgenda(acesso, from, to, aviso) {
    carga automática terminar em vez de responder "já existe uma leitura". */
 function sissLeituraEmAndamento() {
   return Boolean(state && (state.sissPlanoBusy || state.sissRefreshAllBusy))
-    || (typeof sissBaixando !== 'undefined' && Boolean(sissBaixando));
+    || (typeof sissBaixando !== 'undefined' && Boolean(sissBaixando))
+    || (typeof sissFilaSissAtiva === 'function' && sissFilaSissAtiva());
 }
 
 async function sissAguardarLeituraLivre(onWait) {

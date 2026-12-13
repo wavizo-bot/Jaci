@@ -37,11 +37,9 @@ async function sissAcessoOcupado() {
 
 function sissAcessoCodigosDaConta(slot) {
   const todos = typeof SISS_ATENDIMENTOS_CODIGOS !== 'undefined' ? SISS_ATENDIMENTOS_CODIGOS : [];
-  /* O PC0005 abre no SISS, mas o Report Viewer fica sem responder na conta
-     de apoio. Ele é testado na principal, onde falha rápido por não estar
-     na lista; na apoio, fica marcado como não testado para não prender a
-     sessão por vinte minutos. */
-  if (slot === 'apoio') return todos.filter(codigo => codigo !== 'PC0005');
+  /* Toda conta testa a lista inteira, inclusive o PC0005. Depois da correção
+     dos parâmetros o PC0005 abre também na conta de apoio; quando não abre,
+     o próprio SISS avisa rápido que o relatório não está na lista. */
   return todos.slice();
 }
 
@@ -96,20 +94,25 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
     toast('O teste real do SissOnline só funciona no Jaci instalado.', 'error');
     return null;
   }
-  if (await sissAcessoOcupado()) {
-    toast('Já existe uma leitura do SissOnline em andamento. Espere terminar e tente de novo.', 'error');
-    return null;
-  }
 
   state.sissAccessTesting = true;
   const jobId = 'siss-acesso';
   const inicio = Date.now();
-  const passo = mensagem => {
+  const passo = (mensagem, percent) => {
     if (typeof onStep === 'function') onStep(mensagem);
-    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
+    if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, percent, mensagem);
   };
   if (typeof jaciJobStart === 'function') {
     jaciJobStart(jobId, `Testando a conta ${slot === 'apoio' ? 'de apoio' : 'principal'}`);
+  }
+  /* A janela do SISS aceita uma leitura por vez. Em vez de recusar o teste,
+     ele entra na fila e começa quando a leitura anterior terminar. */
+  if (await sissAcessoOcupado()) {
+    passo('Outra leitura do SISS está em andamento. O teste entrou na fila…', 3);
+    const fimFila = Date.now() + 10 * 60 * 1000;
+    while (Date.now() < fimFila && await sissAcessoOcupado()) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
   }
 
   const resultado = {
@@ -136,41 +139,21 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
 
   try {
     const hoje = typeof TODAY !== 'undefined' && TODAY ? TODAY : new Date().toISOString().slice(0, 10);
-
-    passo('Conferindo a agenda no SissOnline…');
-    try {
-      await sissNativeCapture({
-        user: acesso.user,
-        password: acesso.password,
-        challenge: acesso.challenge,
-        from: sissAcessoAddDias(hoje, -7),
-        to: sissAcessoAddDias(hoje, 1),
-        onStep: passo
-      });
-      anotar('agenda', true);
-      item('agenda', 'Agenda', true, 'Login e relatório AG0005 lidos.');
-    } catch (error) {
-      const detalhe = String(error && error.message || error);
-      anotar('agenda', false);
-      item('agenda', 'Agenda', false, detalhe);
-    }
-
-    passo('Conferindo os atendimentos no SissOnline…');
     const listaCodigos = Array.isArray(codigos) && codigos.length ? codigos : sissAcessoCodigosDaConta(slot);
+
+    /* A lista de relatórios vem primeiro porque é a parte rápida: um login,
+       a página /Relatorios e a grade. Não gera relatório nenhum. */
+    passo('Conferindo a lista de relatórios do SissOnline…', 10);
     const mapa = {};
     let relatorios = [];
     let erroAtendimentos = '';
     try {
-      const resposta = await sissNativeAtendimentos({
+      const resposta = await sissNativeListaRelatorios({
         user: acesso.user,
         password: acesso.password,
         challenge: acesso.challenge,
-        from: sissAcessoAddDias(hoje, -7),
-        to: hoje,
         codigos: listaCodigos.join(','),
-        onStep: passo,
-        pullText: false,
-        markCaps: false
+        onStep: mensagem => passo(mensagem, 16)
       });
       relatorios = resposta.relatorios || [];
     } catch (error) {
@@ -178,7 +161,7 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
     }
     listaCodigos.forEach(codigo => {
       const relatorio = relatorios.find(item => item && item.codigo === codigo);
-      mapa[codigo] = Boolean(relatorio && !relatorio.erro && (Number(relatorio.chars) > 0 || String(relatorio.texto || '').length > 0));
+      mapa[codigo] = Boolean(relatorio && relatorio.nalista);
     });
     /* Quando a sessão interna nem abriu, nenhum código foi realmente
        testado. Não apaga o que já estava comprovado: mostra "não testado" e
@@ -192,9 +175,6 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
         }
       });
     }
-    /* A conta de apoio abre o PC0005, mas o Report Viewer fica travado. O
-       teste não repete essa espera; registra como sem acesso confirmado. */
-    if (slot === 'apoio' && !listaCodigos.includes('PC0005')) mapaFinal.PC0005 = false;
     const algumAtendimento = falhaGlobal ? null : listaCodigos.some(codigo => mapa[codigo] === true);
     if (falhaGlobal) {
       resultado.caps.atendimentos = capsAtuais.atendimentos === true;
@@ -205,19 +185,28 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
     const lidos = listaCodigos.filter(codigo => mapa[codigo] === true);
     const semAcesso = listaCodigos.filter(codigo => mapa[codigo] !== true);
     item('atendimentos', 'Atendimentos', algumAtendimento,
-      erroAtendimentos || `${lidos.length}/${listaCodigos.length} relatórios lidos${semAcesso.length ? `; sem ${semAcesso.join(', ')}` : ''}.`);
-    if (!falhaGlobal && algumAtendimento && semAcesso.length) resultado.faltando.push(`Atendimentos: sem ${semAcesso.join(', ')}`);
-    if (slot === 'apoio' && !listaCodigos.includes('PC0005')) {
-      resultado.itens.push({
-        key: 'pc0005',
-        label: 'PC0005',
-        ok: null,
-        detalhe: 'Não testado nesta conta: na última tentativa o SissOnline travou o relatório por mais de dez minutos.'
+      erroAtendimentos || `${lidos.length}/${listaCodigos.length} relatórios na lista${semAcesso.length ? `; sem ${semAcesso.join(', ')}` : ''}.`);
+    if (lidos.length && semAcesso.length) resultado.faltando.push(`Atendimentos: sem ${semAcesso.join(', ')}`);
+
+    passo('Conferindo a agenda no SissOnline…', 30);
+    try {
+      await sissNativeCapture({
+        user: acesso.user,
+        password: acesso.password,
+        challenge: acesso.challenge,
+        from: sissAcessoAddDias(hoje, -7),
+        to: sissAcessoAddDias(hoje, 1),
+        onStep: mensagem => passo(mensagem, 36)
       });
-      resultado.faltando.push('PC0005 não testado');
+      anotar('agenda', true);
+      item('agenda', 'Agenda', true, 'Login e relatório AG0005 lidos.');
+    } catch (error) {
+      const detalhe = String(error && error.message || error);
+      anotar('agenda', false);
+      item('agenda', 'Agenda', false, detalhe);
     }
 
-    passo('Conferindo os cadastros do Power BI…');
+    passo('Conferindo os cadastros do Power BI…', 55);
     let arquivosCadastro = {};
     try {
       const resposta = await sissNativeCadastros({
@@ -225,7 +214,7 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
         password: acesso.password,
         challenge: acesso.challenge,
         alvo: 'todos',
-        onStep: passo,
+        onStep: mensagem => passo(mensagem, 62),
         pullText: false,
         markCaps: false
       });
@@ -256,14 +245,14 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
       item('duplicidades', 'Duplicidades', false, detalhe);
     }
 
-    passo('Conferindo o painel de procedimentos…');
+    passo('Conferindo o painel de procedimentos…', 80);
     try {
       const resposta = await sissNativeCadastros({
         user: acesso.user,
         password: acesso.password,
         challenge: acesso.challenge,
         alvo: 'procedimentos',
-        onStep: passo,
+        onStep: mensagem => passo(mensagem, 88),
         pullText: false,
         markCaps: false
       });

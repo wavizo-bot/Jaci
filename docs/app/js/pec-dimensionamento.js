@@ -978,14 +978,32 @@ function dimPecChunks(from, to) {
   return blocos;
 }
 
+/* Conta que já provou acesso ao relatório pedido (PC0005, por exemplo).
+   Prefere a principal; se ela não viu o relatório e a de apoio viu, usa a de
+   apoio. Sem essa escolha o Jaci pedia um relatório à conta errada e recebia
+   "não apareceu na lista". */
+function dimPecAccessFor(codigo) {
+  const ordem = ['principal', 'apoio'];
+  for (const slot of ordem) {
+    const conta = typeof sissAccountRead === 'function' ? sissAccountRead(slot) : null;
+    if (!conta || !conta.user) continue;
+    if (typeof sissAccessComplete === 'function' && !sissAccessComplete(conta)) continue;
+    const mapa = typeof sissCapsAtendimentoCodigos === 'function'
+      ? sissCapsAtendimentoCodigos(conta.caps || {})
+      : {};
+    if (mapa[codigo] === true) return conta;
+  }
+  return dimPecAccess();
+}
+
 /* Lê um relatório do PEC usando a janela oculta do SissOnline. Devolve o
    texto (um bloco) ou as linhas já somadas (vários blocos); quem chama decide
    o que guardar. */
 async function dimPecCapture(kind, onStep, unitOverride) {
   const project = dimEnsure();
-  const acesso = dimPecAccess();
-  if (!acesso) throw new Error('Salve o cartão, a senha e o desafio do SissOnline antes de buscar o relatório do PEC.');
   const codigo = kind === '4' ? 'PC0004' : 'PC0005';
+  const acesso = dimPecAccessFor(codigo);
+  if (!acesso) throw new Error('Salve o cartão, a senha e o desafio do SissOnline antes de buscar o relatório do PEC.');
   const unidade = String(unitOverride || dimPecUnitDefault(project)).trim();
   const from = project.startDate;
   const to = project.endDate;

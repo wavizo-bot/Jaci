@@ -22,6 +22,7 @@ namespace AcompanhamentoConsultas
         public string De = "";       // período realmente pedido (dd/MM/aaaa)
         public string Ate = "";
         public bool Vazio;           // o SISS abriu o relatório sem nenhuma linha
+        public bool NaLista;         // conferência: o código aparece na lista de relatórios
     }
 
     public sealed class JaciRelatorioResultado
@@ -94,6 +95,24 @@ namespace AcompanhamentoConsultas
             string dataInicial, string dataFinal, string codigos, string unidade,
             out JaciRelatorioResultado resultado)
         {
+            return Executar(cartao, senha, desafio, dataInicial, dataFinal, codigos,
+                unidade, false, out resultado);
+        }
+
+        /* Conferência rápida: entra no SissOnline, abre /Relatorios e diz
+           quais códigos aparecem na lista da conta. Não gera relatório
+           nenhum, então responde em segundos em vez de baixar todos. */
+        public static string Listar(string cartao, string senha, string desafio,
+            string codigos, out JaciRelatorioResultado resultado)
+        {
+            return Executar(cartao, senha, desafio, "", "", codigos, "", true,
+                out resultado);
+        }
+
+        private static string Executar(string cartao, string senha, string desafio,
+            string dataInicial, string dataFinal, string codigos, string unidade,
+            bool somenteLista, out JaciRelatorioResultado resultado)
+        {
             resultado = new JaciRelatorioResultado();
 
             if (string.IsNullOrWhiteSpace(cartao) || string.IsNullOrWhiteSpace(senha))
@@ -133,7 +152,7 @@ namespace AcompanhamentoConsultas
                 SissJanela form = janela;
                 JaciRelatorioResultado saida = resultado;
                 List<string[]> lista = pedidos;
-                form.Load += delegate { Rodar(form, cartao, senha, mapa, dataInicial, dataFinal, unidade, lista, saida); };
+                form.Load += delegate { Rodar(form, cartao, senha, mapa, dataInicial, dataFinal, unidade, lista, somenteLista, saida); };
                 Application.Run(janela);
             }
             catch (Exception ex)
@@ -157,7 +176,7 @@ namespace AcompanhamentoConsultas
 
         private static void Rodar(SissJanela janela, string cartao, string senha,
             string mapa, string dataInicial, string dataFinal, string unidade,
-            List<string[]> pedidos, JaciRelatorioResultado resultado)
+            List<string[]> pedidos, bool somenteLista, JaciRelatorioResultado resultado)
         {
             try
             {
@@ -228,6 +247,53 @@ namespace AcompanhamentoConsultas
 
                 JaciCadastroBridge.Entrar(core, cartao, senha, mapa);
                 Logar("login concluído");
+
+                if (somenteLista)
+                {
+                    IrParaRelatorios(core);
+                    StringBuilder queridos = new StringBuilder();
+                    foreach (string[] pedido in pedidos)
+                    {
+                        if (queridos.Length > 0) queridos.Append(',');
+                        queridos.Append(pedido[0]);
+                    }
+                    string grade = SissLogin.Assistido(core, ScriptListaRelatorios(queridos.ToString()),
+                        90000, null, out _);
+                    if (grade.StartsWith("FALHA", StringComparison.Ordinal))
+                    {
+                        throw new Exception(SissLogin.Sanear(
+                            SissLogin.DepoisDe(grade, "FALHA")));
+                    }
+                    string achado = grade.StartsWith("OK|", StringComparison.Ordinal)
+                        ? grade.Substring(3) : grade;
+                    StringBuilder presentes = new StringBuilder();
+                    foreach (string[] pedido in pedidos)
+                    {
+                        JaciRelatorioArquivo arquivo = new JaciRelatorioArquivo();
+                        arquivo.Codigo = pedido[0];
+                        arquivo.Nome = pedido[1];
+                        arquivo.NaLista = achado.IndexOf(pedido[0],
+                            StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!arquivo.NaLista)
+                        {
+                            arquivo.Erro = "não apareceu na lista de relatórios";
+                        }
+                        else
+                        {
+                            if (presentes.Length > 0) presentes.Append(',');
+                            presentes.Append(pedido[0]);
+                        }
+                        resultado.Arquivos.Add(arquivo);
+                    }
+                    Logar("lista de relatórios: " + SissLogin.Sanear(presentes.ToString()));
+                    if (presentes.Length == 0)
+                    {
+                        throw new Exception("Nenhum dos relatórios pedidos apareceu na lista do SissOnline.");
+                    }
+                    resultado.Ok = true;
+                    Logar("fim da lista: " + resultado.Arquivos.Count + " relatórios conferidos");
+                    return;
+                }
 
                 foreach (string[] pedido in pedidos)
                 {
@@ -472,6 +538,64 @@ namespace AcompanhamentoConsultas
             {
                 throw new Exception("O relatório " + codigo + " não carregou (2 tentativas de 60s).");
             }
+        }
+
+        /* Lista os códigos que a conta vê em /Relatorios, sem abrir nenhum
+           relatório. A grade é paginada em 10 linhas: primeiro pede 100 pelo
+           seletor do próprio SISS; se não expandir, pesquisa cada código no
+           campo "Pesquisar". Assim a conferência continua em segundos. */
+        private static string ScriptListaRelatorios(string codigos)
+        {
+            return
+                "(async function(){" +
+                "function dorme(ms){return new Promise(function(r){setTimeout(r,ms);});}" +
+                "var CODIGOS=" + SissLogin.Literal(codigos ?? "") + ".split(',');" +
+                "var g=null;" +
+                "for(var i=0;i<80&&!g;i++){g=document.getElementById('gridRelatorios');if(!g){await dorme(250);}}" +
+                "if(!g){return 'FALHA;a lista de relatórios não abriu';}" +
+                "function linhas(){return [].slice.call(g.querySelectorAll('tbody tr'));}" +
+                "function marcar(achados){" +
+                "var ls=linhas();" +
+                "for(var i=0;i<ls.length;i++){" +
+                "var c=ls[i].querySelector('td');" +
+                "var t=String((c?c.innerText:ls[i].innerText)||'').trim().toUpperCase();" +
+                "for(var j=0;j<CODIGOS.length;j++){" +
+                "var cod=CODIGOS[j];" +
+                "if(cod&&(t===cod||t.indexOf(cod)===0)&&achados.indexOf(cod)<0){achados.push(cod);}" +
+                "}}}" +
+                "for(var j=0;j<40&&!linhas().length;j++){await dorme(250);}" +
+                "var achados=[];" +
+                "var sel=document.querySelector('select[name=\"gridRelatorios_length\"]');" +
+                "if(sel){try{sel.value='100';sel.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){try{if(sel.onchange)sel.onchange();}catch(e2){}}}" +
+                "var antes=-1,parado=0;" +
+                "for(var k=0;k<40;k++){" +
+                "var n=linhas().length;" +
+                "if(n===antes&&n>0){parado++;if(parado>=6){break;}}else{parado=0;antes=n;}" +
+                "await dorme(250);}" +
+                "marcar(achados);" +
+                "var faltam=[];" +
+                "for(var x=0;x<CODIGOS.length;x++){if(CODIGOS[x]&&achados.indexOf(CODIGOS[x])<0){faltam.push(CODIGOS[x]);}}" +
+                "if(faltam.length&&linhas().length>0){" +
+                "var inp=document.querySelector('#gridRelatorios_filter input');" +
+                "if(inp){" +
+                "for(var y=0;y<faltam.length;y++){" +
+                "var cod=faltam[y];" +
+                "try{inp.value=cod;inp.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "inp.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'9',keyCode:57,which:57}));" +
+                "if(window.jQuery){jQuery(inp).val(cod).trigger('keyup').trigger('input').trigger('change');}}catch(e){}" +
+                "for(var z=0;z<10;z++){await dorme(200);var ls=linhas();var achou=false;" +
+                "for(var q=0;q<ls.length;q++){var c2=ls[q].querySelector('td');" +
+                "var t2=String((c2?c2.innerText:ls[q].innerText)||'').trim().toUpperCase();" +
+                "if(t2.indexOf(cod)===0){achou=true;break;}}" +
+                "if(achou){achados.push(cod);break;}}" +
+                "}" +
+                "try{inp.value='';inp.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "if(window.jQuery){jQuery(inp).val('').trigger('keyup').trigger('input').trigger('change');}}catch(e){}" +
+                "}" +
+                "}" +
+                "if(!achados.length){return 'FALHA;a lista de relatórios não mostrou nenhum dos códigos pedidos';}" +
+                "return 'OK|'+achados.join(' ');" +
+                "})()";
         }
 
         private static string ScriptAbrirRelatorio(string codigo)
@@ -1123,7 +1247,8 @@ namespace AcompanhamentoConsultas
                   .Append(",\"de\":\"").Append(Json(a.De))
                   .Append("\",\"ate\":\"").Append(Json(a.Ate))
                   .Append("\",\"erro\":\"").Append(Json(a.Erro))
-                  .Append("\",\"vazio\":").Append(a.Vazio ? "true" : "false").Append("}");
+                  .Append("\",\"vazio\":").Append(a.Vazio ? "true" : "false")
+                  .Append(",\"nalista\":").Append(a.NaLista ? "true" : "false").Append("}");
             }
             sb.Append("]}");
             return sb.ToString();

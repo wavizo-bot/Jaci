@@ -171,13 +171,13 @@ function sissMaskUser(user) {
 function sissCapabilitiesLabel(caps) {
   const known = [];
   const denied = [];
+  const codigos = sissCapsAtendimentoCodigos(caps);
+  const totalCodigos = Object.keys(codigos).length;
+  const codigosOk = Object.keys(codigos).filter(code => codigos[code] === true);
   if (caps && caps.agenda === true) known.push('Agenda');
   else if (caps && caps.agenda === false) denied.push('Agenda');
   if (caps && caps.atendimentos === true) {
-    const codigos = sissCapsAtendimentoCodigos(caps);
-    const total = Object.keys(codigos).length;
-    const ok = Object.keys(codigos).filter(code => codigos[code] === true).length;
-    known.push(total ? `Atendimentos ${ok}/${total}` : 'Atendimentos');
+    known.push(totalCodigos ? `Atendimentos ${codigosOk.length}/${totalCodigos}` : 'Atendimentos');
   } else if (caps && caps.atendimentos === false) {
     denied.push('Atendimentos');
   }
@@ -187,13 +187,16 @@ function sissCapabilitiesLabel(caps) {
   else if (caps && caps.duplicidades === false) denied.push('Duplicidades');
   if (caps && caps.procedimentos === true) known.push('Procedimentos');
   else if (caps && caps.procedimentos === false) denied.push('Procedimentos');
-  const codigos = sissCapsAtendimentoCodigos(caps);
-  const faltando = Object.keys(codigos).filter(code => codigos[code] === false);
-  if (faltando.length) denied.push(faltando.join(', '));
-  if (!known.length && !denied.length) return 'Ainda não usada';
+  const negados = Object.keys(codigos).filter(code => codigos[code] === false);
+  const semTeste = Object.keys(codigos).filter(code => codigos[code] !== true && codigos[code] !== false);
   const parts = [];
   if (known.length) parts.push(known.join(' · '));
   if (denied.length) parts.push(`sem ${denied.join(', ')}`);
+  /* Quando a conta lê alguns relatórios, diz quais ficaram de fora pelo
+     nome do relatório — antes o "sem PC0005" se misturava com as áreas. */
+  if (negados.length && codigosOk.length) parts.push(`sem os relatórios ${negados.join(', ')}`);
+  if (semTeste.length) parts.push(`não testados: ${semTeste.join(', ')}`);
+  if (!parts.length) return 'Ainda não usada';
   return parts.join(' • ');
 }
 
@@ -284,17 +287,24 @@ async function sissAutoRefresh({ force = false } = {}) {
   }
 }
 
-/* Uma busca por vez, em fila. Se a equipe clicar de novo enquanto o SISS
-   ainda está respondendo, a próxima espera a atual terminar em vez de
-   mostrar "já existe uma captura em andamento". */
-let sissCaptureChain = Promise.resolve();
-function sissCaptureQueued(task) {
-  const run = sissCaptureChain.then(task, task);
-  sissCaptureChain = run.then(() => undefined, () => undefined);
+/* Uma busca por vez, em fila — agenda, atendimentos e cadastros usam a
+   mesma janela do SissOnline. Se a equipe pedir outra leitura enquanto a
+   atual ainda está rodando, a próxima espera a vez em vez de receber
+   "já existe uma leitura em andamento". */
+let sissFilaChain = Promise.resolve();
+let sissFilaPendentes = 0;
+function sissFilaSissAtiva() {
+  return sissFilaPendentes > 0;
+}
+function sissNaFilaSiss(executar) {
+  sissFilaPendentes += 1;
+  const libera = () => { sissFilaPendentes = Math.max(0, sissFilaPendentes - 1); };
+  const run = sissFilaChain.then(executar, executar);
+  sissFilaChain = run.then(libera, libera);
   return run;
 }
 async function sissNativeCapture(options = {}) {
-  return sissCaptureQueued(() => sissNativeCaptureNow(options));
+  return sissNaFilaSiss(() => sissNativeCaptureNow(options));
 }
 /* Executa a captura com as mesmas credenciais que o usuário já usa no
    Acompanhamento de Consultas. As credenciais ficam salvas só neste
@@ -420,7 +430,10 @@ async function sissCapturarAgenda({ user, password, challenge, from, to, onStep 
 
 /* Baixa os cadastros do Power BI do SissOnline usando o MESMO acesso
    guardado da agenda. Devolve os arquivos já em texto (CSV com vírgula). */
-async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', onStep, pullText = true, markCaps = true } = {}) {
+async function sissNativeCadastros(options = {}) {
+  return sissNaFilaSiss(() => sissNativeCadastrosNow(options));
+}
+async function sissNativeCadastrosNow({ user, password, challenge, alvo = 'todos', onStep, pullText = true, markCaps = true } = {}) {
   const host = sissNativeHost();
   if (!host || typeof host.StartCadastros !== 'function') {
     throw new Error('Esta versão não tem a captura de cadastros do SissOnline.');
@@ -431,19 +444,34 @@ async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', 
   });
 
   if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
-  const started = String(await host.StartCadastros(user, password, challenge, alvo));
+  let started = String(await host.StartCadastros(user, password, challenge, alvo));
+  const startDeadline = Date.now() + 10 * 60 * 1000;
+  let avisouFila = false;
+  while (started === 'ocupado' && Date.now() < startDeadline) {
+    if (!avisouFila) {
+      avisouFila = true;
+      operacao.etapa('a janela do SISS estava ocupada; a leitura entrou na fila');
+    }
+    if (typeof onStep === 'function') onStep('Outra leitura do SISS está em andamento. Esta busca entrou na fila…');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    started = String(await host.StartCadastros(user, password, challenge, alvo));
+  }
   if (started === 'ocupado') {
-    const erro = new Error('Já existe uma captura do SissOnline em andamento.');
+    const erro = new Error('A fila do SISS não liberou. Tente de novo em instantes.');
     operacao.falhou(erro, { estado: 'ocupado' });
     throw erro;
   }
 
   const deadline = Date.now() + 12 * 60 * 1000;
   let state = 'running';
+  let avisouBaixando = false;
   while (Date.now() < deadline) {
     state = String(await host.CadastroState());
     if (state === 'done' || state === 'erro') break;
-    if (typeof onStep === 'function') onStep('Baixando os cadastros do Power BI…');
+    if (!avisouBaixando && typeof onStep === 'function') {
+      avisouBaixando = true;
+      onStep('Baixando os cadastros do Power BI…');
+    }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   if (state !== 'done') {
@@ -839,7 +867,10 @@ function sissDataBr(iso) {
 const SISS_ATENDIMENTOS_CODIGOS = ['AT0019', 'PC0004', 'PC0005', 'AT0056', 'AT0008', 'AT0005', 'AT0024', 'AT0016', 'AT0000', 'AG0042', 'AG0030', 'AG0012'];
 const SISS_ATENDIMENTOS_CODIGOS_PADRAO = 'AT0019,PC0004,AT0056,AT0008,AT0005,AT0024,AT0016,AT0000,AG0042,AG0030,AG0012';
 
-async function sissNativeAtendimentos({ user, password, challenge, from, to, unidade = '', codigos = SISS_ATENDIMENTOS_CODIGOS_PADRAO, onStep, pullText = true, markCaps = true } = {}) {
+async function sissNativeAtendimentos(options = {}) {
+  return sissNaFilaSiss(() => sissNativeAtendimentosNow(options));
+}
+async function sissNativeAtendimentosNow({ user, password, challenge, from, to, unidade = '', codigos = SISS_ATENDIMENTOS_CODIGOS_PADRAO, onStep, pullText = true, markCaps = true } = {}) {
   const host = sissNativeHost();
   if (!host || typeof host.StartAtendimentos !== 'function') {
     throw new Error('Esta versão não sabe ler os atendimentos do SissOnline.');
@@ -852,19 +883,36 @@ async function sissNativeAtendimentos({ user, password, challenge, from, to, uni
   });
 
   if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
-  const started = String(await host.StartAtendimentos(user, password, challenge, sissDataBr(from), sissDataBr(to), codigos, unidade || ''));
+  let started = String(await host.StartAtendimentos(user, password, challenge, sissDataBr(from), sissDataBr(to), codigos, unidade || ''));
+  /* A janela pode estar ocupada por uma leitura que começou fora desta fila
+     (lançamento de visitas, por exemplo). Espera em vez de falhar. */
+  const startDeadline = Date.now() + 10 * 60 * 1000;
+  let avisouFila = false;
+  while (started === 'ocupado' && Date.now() < startDeadline) {
+    if (!avisouFila) {
+      avisouFila = true;
+      operacao.etapa('a janela do SISS estava ocupada; a leitura entrou na fila');
+    }
+    if (typeof onStep === 'function') onStep('Outra leitura do SISS está em andamento. Esta busca entrou na fila…');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    started = String(await host.StartAtendimentos(user, password, challenge, sissDataBr(from), sissDataBr(to), codigos, unidade || ''));
+  }
   if (started === 'ocupado') {
-    const erro = new Error('Já existe uma leitura do SISS em andamento.');
+    const erro = new Error('A fila do SISS não liberou. Tente de novo em instantes.');
     operacao.falhou(erro, { estado: 'ocupado' });
     throw erro;
   }
 
   const deadline = Date.now() + 30 * 60 * 1000;
   let state = 'running';
+  let avisouLendo = false;
   while (Date.now() < deadline) {
     state = String(await host.AtendimentosState());
     if (state === 'done' || state === 'erro') break;
-    if (typeof onStep === 'function') onStep('Lendo os atendimentos no SissOnline…');
+    if (!avisouLendo && typeof onStep === 'function') {
+      avisouLendo = true;
+      onStep('Lendo os atendimentos no SissOnline…');
+    }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   if (state !== 'done') {
@@ -917,6 +965,83 @@ async function sissNativeAtendimentos({ user, password, challenge, from, to, uni
     operacao.ok(`${relatorios.length} relatório${relatorios.length === 1 ? '' : 's'}`, detalhes);
   }
   return { info, relatorios };
+}
+
+/* Confere a lista de relatórios da conta em segundos: um login, /Relatorios
+   e a grade. Não gera relatório, então serve para marcar o que a conta
+   alcança sem esperar os doze downloads. */
+async function sissNativeListaRelatorios(options = {}) {
+  return sissNaFilaSiss(() => sissNativeListaRelatoriosNow(options));
+}
+async function sissNativeListaRelatoriosNow({ user, password, challenge, codigos = SISS_ATENDIMENTOS_CODIGOS.join(','), onStep } = {}) {
+  const host = sissNativeHost();
+  if (!host || typeof host.StartListaRelatorios !== 'function') {
+    throw new Error('Esta versão do Jaci não sabe conferir a lista de relatórios do SissOnline.');
+  }
+  const operacao = diagOp('siss', 'Conferência da lista de relatórios do SissOnline', {
+    conta: sissMaskUser(user),
+    codigos: String(codigos || '').split(',').filter(Boolean).length
+  });
+
+  if (typeof onStep === 'function') onStep('Entrando no SissOnline para ver a lista de relatórios…');
+  let started = String(await host.StartListaRelatorios(user, password, challenge, codigos));
+  const deadlineInicio = Date.now() + 5 * 60 * 1000;
+  let avisouFila = false;
+  while (started === 'ocupado' && Date.now() < deadlineInicio) {
+    if (!avisouFila) {
+      avisouFila = true;
+      operacao.etapa('a janela do SISS estava ocupada; a conferência entrou na fila');
+    }
+    if (typeof onStep === 'function') onStep('Outra leitura do SISS está em andamento. Esta conferência entrou na fila…');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    started = String(await host.StartListaRelatorios(user, password, challenge, codigos));
+  }
+  if (started === 'ocupado') {
+    const erro = new Error('A fila do SISS não liberou. Tente de novo em instantes.');
+    operacao.falhou(erro, { estado: 'ocupado' });
+    throw erro;
+  }
+
+  const deadline = Date.now() + 5 * 60 * 1000;
+  let state = 'running';
+  let avisou = false;
+  while (Date.now() < deadline) {
+    state = String(await host.AtendimentosState());
+    if (state === 'done' || state === 'erro') break;
+    if (!avisou && typeof onStep === 'function') {
+      avisou = true;
+      onStep('Lendo a lista de relatórios do SissOnline…');
+    }
+    await new Promise(resolve => setTimeout(resolve, 800));
+  }
+  if (state !== 'done') {
+    let detalhe = '';
+    try {
+      const info = JSON.parse(String(await host.AtendimentosInfo()));
+      detalhe = info && info.erro ? String(info.erro) : '';
+    } catch { /* sem detalhe */ }
+    const erro = new Error(detalhe || (state === 'erro'
+      ? 'O SissOnline recusou a lista de relatórios.'
+      : 'A lista de relatórios não terminou. Tente de novo.'));
+    operacao.falhou(erro, { estado: state });
+    throw erro;
+  }
+
+  let info = {};
+  try { info = JSON.parse(String(await host.AtendimentosInfo())) || {}; } catch { info = {}; }
+  const relatorios = (info.arquivos || []).map(item => ({
+    codigo: item.codigo,
+    nome: item.nome,
+    nalista: item.nalista === true,
+    erro: item.erro || ''
+  }));
+  const sem = relatorios.filter(item => !item.nalista).map(item => item.codigo);
+  if (sem.length) {
+    operacao.aviso(`${sem.length} relatório${sem.length === 1 ? '' : 's'} fora da lista`, { sem });
+  } else {
+    operacao.ok(`${relatorios.length} relatórios na lista`);
+  }
+  return { relatorios };
 }
 
 /* A leitura de dois anos de uma vez junta dezenas de MB de XML e pode
