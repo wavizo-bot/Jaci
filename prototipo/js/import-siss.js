@@ -588,13 +588,29 @@ function sissIdbPut(key, value) {
 async function sissSaveBase(meta, rows) {
   const payload = { meta, rows };
   const host = sissHost();
-  if (host && host.SaveSissBase) {
-    const result = String(await host.SaveSissBase(JSON.stringify(payload)));
-    if (!result.toLowerCase().startsWith('ok')) throw new Error(result || 'O aplicativo não confirmou a gravação da base.');
-    return 'host';
+  try {
+    if (host && host.SaveSissBase) {
+      const result = String(await host.SaveSissBase(JSON.stringify(payload)));
+      if (!result.toLowerCase().startsWith('ok')) throw new Error(result || 'O aplicativo não confirmou a gravação da base.');
+      diagInfo('base', 'Base de cadastros gravada no aplicativo', {
+        pessoas: Number(meta && meta.total) || 0,
+        onde: 'arquivo do host'
+      });
+      return 'host';
+    }
+    await sissIdbPut(SISS_STORE, payload);
+    diagInfo('base', 'Base de cadastros gravada no navegador', {
+      pessoas: Number(meta && meta.total) || 0,
+      onde: 'IndexedDB'
+    });
+    return 'indexeddb';
+  } catch (error) {
+    diagErro('base', 'Não foi possível gravar a base de cadastros', {
+      erro: jaciDiagMensagemErro(error),
+      pessoas: Number(meta && meta.total) || 0
+    });
+    throw error;
   }
-  await sissIdbPut(SISS_STORE, payload);
-  return 'indexeddb';
 }
 async function sissLoadSavedBase() {
   try {
@@ -616,14 +632,28 @@ async function sissLoadSavedBase() {
 /* Chamado antes de renderizar a primeira tela: se não há base de teste,
    aplica a última base importada neste computador. */
 async function hydrateLocalBase() {
+  if (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && LARGE_BASE_META.total > 0) {
+    diagInfo('base', 'Base de teste do pacote já estava carregada', {
+      pessoas: Number(LARGE_BASE_META.total) || 0
+    });
+    return;
+  }
   try {
-    if (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && LARGE_BASE_META.total > 0) return;
     const saved = await sissLoadSavedBase();
     if (saved && saved.meta && Array.isArray(saved.rows) && saved.rows.length) {
       LARGE_BASE_META = saved.meta;
       LARGE_PATIENTS_COMPACT = saved.rows;
+      diagInfo('base', 'Base local carregada na abertura', {
+        pessoas: Number(saved.meta.total) || saved.rows.length,
+        geradaEm: saved.meta.generatedAt || undefined
+      });
+    } else {
+      diagInfo('base', 'Nenhuma base local encontrada na abertura');
     }
   } catch (error) {
+    diagErro('base', 'A base local não pôde ser lida na abertura', {
+      erro: jaciDiagMensagemErro(error)
+    });
     console.warn('Não foi possível carregar a base local do SISS.', error);
   }
 }
@@ -672,6 +702,10 @@ async function sissHandleFiles(fileList) {
 /* Recebe arquivos (do disco ou baixados do SissOnline) e monta a base. */
 async function sissProcessFiles(fileList, options = {}) {
   if (!fileList || !fileList.length) return;
+  const operacao = diagOp('importacao', 'Importação dos relatórios do SISS', {
+    arquivos: fileList.length,
+    origem: options && options.title ? options.title : 'arquivos escolhidos'
+  });
   showModal({
     title: options.title || 'Lendo os relatórios do SISS',
     subtitle: options.subtitle || `${fileList.length} arquivo${fileList.length === 1 ? '' : 's'} selecionado${fileList.length === 1 ? '' : 's'}`,
@@ -692,8 +726,15 @@ async function sissProcessFiles(fileList, options = {}) {
     await new Promise(resolve => setTimeout(resolve, 30));
     const built = sissBuildBase(found);
     sissPendingBase = built;
+    operacao.ok(`${Number(built.meta.total) || 0} pessoas`, {
+      pessoas: Number(built.meta.total) || 0,
+      incompletos: Number(built.meta.incompletos) || 0,
+      obitosExcluidos: Number(built.meta.obitosExcluidos) || 0,
+      ignorados: (built.details && built.details.ignored || []).length
+    });
     sissImportResult(built);
   } catch (error) {
+    operacao.falhou(error);
     showModal({
       title: 'Não foi possível importar',
       size: 'modal-sm',
@@ -750,6 +791,11 @@ async function sissProcessFilesSilencioso(fileList, onStep) {
   await new Promise(resolve => setTimeout(resolve, 30));
   const built = sissBuildBase(found);
   if (!built.rows.length) throw new Error('Nenhum cadastro reconhecido nos arquivos.');
+  diagInfo('importacao', 'Base montada a partir dos arquivos do SISS', {
+    pessoas: Number(built.meta.total) || 0,
+    incompletos: Number(built.meta.incompletos) || 0,
+    obitosExcluidos: Number(built.meta.obitosExcluidos) || 0
+  });
   /* O usuário pode ter escolhido começar em branco enquanto os arquivos
      eram montados: nesse caso nada é gravado nesta rodada. */
   if (parado()) return null;
@@ -794,6 +840,10 @@ async function sissApplyPendingBase() {
     const local = where === 'host' ? 'no aplicativo instalado' : 'neste navegador';
     toast(`Base do SISS aplicada: ${sissFormatNumber(built.meta.total)} pessoas ${local}.`);
   } catch (error) {
+    diagErro('base', 'A base baixada do SISS não foi aplicada', {
+      erro: jaciDiagMensagemErro(error),
+      pessoas: Number(built.meta && built.meta.total) || 0
+    });
     showModal({
       title: 'Não foi possível salvar a base',
       size: 'modal-sm',

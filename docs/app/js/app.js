@@ -95,14 +95,18 @@ async function jaciCarregarDadosSissGuardados() {
         state.agendaSissPreview = true;
         mudou = true;
       }
-    } catch (error) { /* segue sem a agenda guardada */ }
+    } catch (error) { /* segue sem a agenda guardada */
+      diagErro('agenda', 'A agenda guardada do SISS não pôde ser lida', { erro: jaciDiagMensagemErro(error) });
+    }
   }
   if (!jaciModoSissAtivo()) return;
   if (typeof sissAtendimentosLoad === 'function') {
     try {
       const atendimentos = await sissAtendimentosLoad();
       if (jaciModoSissAtivo() && atendimentos.length) mudou = true;
-    } catch (error) { /* segue sem os atendimentos guardados */ }
+    } catch (error) { /* segue sem os atendimentos guardados */
+      diagErro('siss', 'Os atendimentos guardados não puderam ser lidos', { erro: jaciDiagMensagemErro(error) });
+    }
   }
   if (!jaciModoSissAtivo()) return;
   if (typeof sissDiagCatalogCarregar === 'function') {
@@ -113,7 +117,9 @@ async function jaciCarregarDadosSissGuardados() {
         if (typeof sissAplicarCatalogoDiagnosticos === 'function') sissAplicarCatalogoDiagnosticos(catalogo);
         mudou = true;
       }
-    } catch (error) { /* segue sem o catálogo guardado */ }
+    } catch (error) { /* segue sem o catálogo guardado */
+      diagErro('siss', 'O catálogo de diagnósticos guardado não pôde ser lido', { erro: jaciDiagMensagemErro(error) });
+    }
   }
   if (!jaciModoSissAtivo()) return;
   if (typeof consultaEntriesCache !== 'undefined') consultaEntriesCache.key = '';
@@ -222,6 +228,12 @@ async function jaciResetLocalData() {
       : null;
     if (host && typeof host.ClearSissBase === 'function') await host.ClearSissBase();
   } catch (error) { /* na prévia do navegador não existe arquivo do host */ }
+  /* O registro técnico é apagado junto com o resto; fica só a linha
+     dizendo que a limpeza foi feita, para não parecer defeito. */
+  diagInfo('app', 'Dados locais apagados a pedido (preferências, base e registros)', {
+    bancos: [...bancos].join(', ')
+  });
+  if (typeof jaciDiagFlush === 'function') jaciDiagFlush();
   location.reload();
 }
 function requestLargeBase(enabled) {
@@ -245,8 +257,12 @@ async function applyHostVersion() {
     if (!host) return;
     const version = await host.GetAppVersion();
     if (!version) return;
-    node.textContent = `Versão ${version} • beta`;
+    /* O manifesto usa quatro casas (0.1.10.0); na tela a versão aparece
+       com três, como o restante da comunicação do Jaci. */
+    const curta = String(version).split('.').slice(0, 3).join('.');
+    node.textContent = `Versão ${curta} • beta`;
     document.documentElement.dataset.appVersion = version;
+    document.documentElement.dataset.appVersionShort = curta;
   } catch (error) {
     /* fora do MSIX, o rodapé mantém a versão do build */
   }
@@ -562,7 +578,11 @@ function savePrefs() {
       }
     }));
   } catch (error) {
-    /* modo privado ou file:// sem armazenamento */
+    /* modo privado, cota cheia ou file:// sem armazenamento */
+    diagUmaVez('prefs-falha', 10, 'erro', 'app', 'Não foi possível guardar as preferências neste computador', {
+      erro: jaciDiagMensagemErro(error),
+      cota: error && error.name === 'QuotaExceededError' ? 'cheia' : undefined
+    });
   }
   if (typeof cloudOnLocalChange === 'function') cloudOnLocalChange();
 }
@@ -1206,7 +1226,12 @@ function dispatchAction(action, element) {
     case 'onboarding-pick-name': onboardingPickName(dataset.name || ''); break;
     case 'onboarding-pick-team': onboardingPickTeam(dataset.team || ''); break;
     case 'onboarding-identity-done': onboardingApplyIdentity(false); break;
-    case 'data-mode-set': jaciSetDataMode(dataset.mode || 'siss'); break;
+    case 'data-mode-set': {
+      const alvo = dataset.mode || 'siss';
+      jaciSetDataMode(alvo);
+      diagInfo('app', 'Modo de dados alterado', { modo: alvo });
+      break;
+    }
 
     case 'new-patient': openPatientForm(); break;
     case 'edit-patient': openPatientForm(dataset.patient); break;
@@ -2671,8 +2696,20 @@ function applyLocalBackupPayload(payload) {
 function exportAllData() {
   const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
   const payload = buildLocalBackupPayload();
-  downloadFile('jaci-producao-local.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  try {
+    downloadFile('jaci-producao-local.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  } catch (error) {
+    diagErro('backup', 'A cópia local não pôde ser salva', { erro: jaciDiagMensagemErro(error) });
+    throw error;
+  }
   addLog(me ? me.name : 'Sistema', 'Exportou uma cópia local só do que foi produzido no Jaci', 'Dados');
+  diagInfo('backup', 'Cópia local do trabalho exportada', {
+    grupos: Array.isArray(payload.customGroups) ? payload.customGroups.length : 0,
+    guias: Array.isArray(payload.examGuides) ? payload.examGuides.length : 0,
+    cuidados: Object.keys(payload.careRecords || {}).length,
+    visitas: Object.keys(payload.visitOutcomes || {}).length,
+    agendaPropria: payload.agendaPropria ? 'incluída' : 'vazia'
+  });
   toast('Cópia local exportada. A base e a agenda do SISS ficaram de fora.');
 }
 function exportLog() {
@@ -2787,6 +2824,11 @@ function triggerDataImport() {
     input.hidden = true;
     input.addEventListener('change', () => {
       if (!input.files || !input.files.length) return;
+      const escolhido = input.files[0];
+      diagInfo('importacao', 'Arquivo de cópia escolhido para conferência', {
+        extensao: String(escolhido.name || '').split('.').pop().toLowerCase(),
+        tamanhoKb: Math.max(1, Math.round(Number(escolhido.size || 0) / 1024))
+      });
       IMPORTS.unshift({ date: stampNow(), source: 'Arquivo local', kind: 'Cópia de dados', count: '1 arquivo', status: 'review' });
       toast(`Arquivo “${input.files[0].name}” recebido para conferência.`);
       input.value = '';
@@ -4493,6 +4535,13 @@ async function init() {
       window.chrome.webview.postMessage('jaci-ready');
       window.__jaciReadySent = true;
     }
+    diagInfo('app', 'Jaci aberto', {
+      aberturaMs: Math.round(bootFim - bootInicio),
+      base: typeof PATIENTS !== 'undefined' ? PATIENTS.length : undefined,
+      agenda: typeof EVENTS !== 'undefined' ? EVENTS.length : undefined,
+      modo: state.dataMode || 'siss',
+      tela: state.page || 'inicio'
+    });
   } catch (error) { /* navegador comum: segue sem a tela nativa */ }
   const needsBase = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.packaged && !(LARGE_BASE_META.total > 0);
   /* "Manter atualizado": na primeira abertura do dia, usa o acesso salvo
@@ -4526,7 +4575,15 @@ async function init() {
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => { init().catch(error => console.error(error)); });
+  document.addEventListener('DOMContentLoaded', () => {
+    init().catch(error => {
+      diagErro('app', 'Falha ao abrir o Jaci', { erro: jaciDiagMensagemErro(error) });
+      console.error(error);
+    });
+  });
 } else {
-  init().catch(error => console.error(error));
+  init().catch(error => {
+    diagErro('app', 'Falha ao abrir o Jaci', { erro: jaciDiagMensagemErro(error) });
+    console.error(error);
+  });
 }

@@ -751,9 +751,110 @@ function settingsDados() {
   </div>`;
 }
 function settingsRegistro() {
+  const todas = typeof jaciDiagEntradas === 'function' ? jaciDiagEntradas() : [];
+  const stats = typeof jaciDiagStats === 'function' ? jaciDiagStats() : { total: 0, erros24h: 0, avisos24h: 0, ultimaFalha: '' };
+  const lista = todas.slice(0, 400);
+  const nivelRotulo = { info: 'Info', aviso: 'Aviso', erro: 'Erro' };
+  const detalheHtml = item => {
+    const det = item.det && typeof item.det === 'object' ? item.det : null;
+    if (!det || !Object.keys(det).length) return '';
+    const linhas = Object.keys(det).map(chave => {
+      const valor = det[chave];
+      const texto = Array.isArray(valor) ? valor.join(' • ') : String(valor);
+      if (!texto) return '';
+      return `<div class="diag-det-line"><span class="diag-det-key">${esc(chave)}</span><span class="diag-det-value">${esc(texto)}</span></div>`;
+    }).filter(Boolean).join('');
+    if (!linhas) return '';
+    return `<div class="diag-det-grid">${linhas}</div>`;
+  };
+  const linhasTabela = lista.map((item, indice) => {
+    const detalhe = detalheHtml(item);
+    const det = item.det && typeof item.det === 'object' ? item.det : null;
+    const busca = jaciDiagNormalizar([
+      item.msg,
+      jaciDiagAreaRotulo(item.area),
+      item.lvl,
+      det ? Object.keys(det).map(chave => {
+        const valor = det[chave];
+        return `${chave} ${Array.isArray(valor) ? valor.join(' ') : valor}`;
+      }).join(' ') : ''
+    ].join(' '));
+    const quando = jaciDiagDataHora(item.at, true);
+    const duracao = item.ms ? `<span class="diag-ms">${esc(jaciDiagDuracao(item.ms))}</span>` : '';
+    const id = `diag-det-${indice}`;
+    const principal = `<tr class="diag-row is-${esc(item.lvl)}" data-diag-row="${esc(item.at)}" data-diag-lvl="${esc(item.lvl)}" data-diag-area="${esc(item.area)}" data-diag-busca="${esc(busca)}">
+      <td class="diag-quando mono">${esc(quando)}</td>
+      <td><span class="diag-nivel is-${esc(item.lvl)}">${esc(nivelRotulo[item.lvl] || item.lvl)}</span></td>
+      <td>${tag(jaciDiagAreaRotulo(item.area), 'gray')}</td>
+      <td class="diag-msg">${esc(item.msg)}${duracao}
+        ${detalhe ? `<button class="diag-toggle" type="button" data-diag-toggle="${id}" aria-label="Ver detalhes técnicos">Detalhes</button>` : ''}
+      </td>
+    </tr>`;
+    const extra = detalhe
+      ? `<tr class="diag-det-row" data-diag-det id="${id}" hidden><td colspan="4">${detalhe}</td></tr>`
+      : '';
+    return principal + extra;
+  }).join('');
   return `<div class="settings-content">
     <section class="settings-card">
-      <div class="settings-card-head"><h2>Registro de ações</h2><p>Quem fez o quê, quando e em qual área. Sem edição e sem exclusão.</p></div>
+      <div class="settings-card-head"><h2>Registro técnico</h2><p>O que o Jaci tentou fazer, o que voltou e por que algo falhou. Sem nomes, endereços, CNS, CPF, telefone nem conteúdo de arquivos.</p></div>
+      <div class="settings-card-body">
+        <div class="diag-resumo">
+          <div class="diag-resumo-item"><span class="diag-resumo-label">Linhas guardadas</span><strong>${esc(String(stats.total))}</strong></div>
+          <div class="diag-resumo-item is-erro"><span class="diag-resumo-label">Erros em 24 h</span><strong>${esc(String(stats.erros24h))}</strong></div>
+          <div class="diag-resumo-item is-aviso"><span class="diag-resumo-label">Avisos em 24 h</span><strong>${esc(String(stats.avisos24h))}</strong></div>
+          <div class="diag-resumo-item"><span class="diag-resumo-label">Última falha</span><strong>${esc(stats.ultimaFalha ? jaciDiagDataHora(stats.ultimaFalha) : 'nenhuma')}</strong></div>
+        </div>
+        <div class="diag-toolbar" data-diag-toolbar data-diag-nivel="todos">
+          <div class="diag-niveis" role="group" aria-label="Filtrar por nível">
+            <button class="diag-chip is-active" type="button" data-diag-nivel="todos" aria-pressed="true">Tudo</button>
+            <button class="diag-chip" type="button" data-diag-nivel="erro" aria-pressed="false">Erros</button>
+            <button class="diag-chip" type="button" data-diag-nivel="aviso" aria-pressed="false">Avisos</button>
+            <button class="diag-chip" type="button" data-diag-nivel="info" aria-pressed="false">Info</button>
+          </div>
+          <div class="diag-filtros">
+            <label class="diag-campo"><span>Área</span>
+              <select data-diag-area class="select select-sm">
+                <option value="todas">Todas</option>
+                ${JACI_DIAG_AREAS.map(area => `<option value="${esc(area[0])}">${esc(area[1])}</option>`).join('')}
+              </select>
+            </label>
+            <label class="diag-campo"><span>Período</span>
+              <select data-diag-periodo class="select select-sm">
+                <option value="hoje">Hoje</option>
+                <option value="7" selected>7 dias</option>
+                <option value="30">30 dias</option>
+                <option value="tudo">Tudo</option>
+              </select>
+            </label>
+            <label class="diag-campo diag-campo-busca"><span>Buscar</span>
+              <input class="input input-block" type="search" data-diag-busca placeholder="código do relatório, mensagem, área…">
+            </label>
+            <button class="btn btn-ghost btn-sm" type="button" data-diag-resetar>${icon('refresh')}Limpar filtros</button>
+          </div>
+          <div class="diag-acoes">
+            <button class="btn btn-secondary btn-sm" type="button" data-diag-copiar>${icon('copy')}Copiar</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-diag-salvar>${icon('download')}Salvar .txt</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-diag-atualizar>${icon('refresh')}Atualizar</button>
+            <button class="btn btn-danger btn-sm" type="button" data-diag-limpar>Limpar registro</button>
+          </div>
+        </div>
+        <div class="table-wrap diag-tabela-wrap">
+          <table class="table diag-tabela">
+            <thead><tr><th>Quando</th><th>Nível</th><th>Área</th><th>O que aconteceu</th></tr></thead>
+            <tbody>
+              ${linhasTabela || `<tr><td colspan="4" class="muted small">Nenhum registro técnico ainda. Ele começa a preencher na próxima abertura, na primeira carga do SISS e em cada envio.</td></tr>`}
+            </tbody>
+          </table>
+          <p class="field-hint diag-vazio" data-diag-vazio hidden>Nenhuma linha corresponde aos filtros escolhidos.</p>
+        </div>
+        <div class="settings-actions">
+          <span class="field-hint"><strong data-diag-visiveis>${lista.length} de ${lista.length}</strong> linhas visíveis${todas.length > lista.length ? ` • mostrando as ${lista.length} mais recentes de ${todas.length}` : ''} • este registro fica neste computador</span>
+        </div>
+      </div>
+    </section>
+    <section class="settings-card">
+      <div class="settings-card-head"><h2>Quem fez o quê</h2><p>Ações de trabalho registradas neste computador, sem edição e sem exclusão.</p></div>
       <div class="settings-card-body">
         <div class="table-wrap">
           <table class="table">
@@ -764,7 +865,7 @@ function settingsRegistro() {
           </table>
         </div>
         <div class="settings-actions">
-          <button class="btn btn-secondary btn-sm" data-action="export-log" type="button">${icon('download')}Exportar registro</button>
+          <button class="btn btn-secondary btn-sm" data-action="export-log" type="button">${icon('download')}Exportar auditoria</button>
           <span class="field-hint">${ACTION_LOG.length} ${ACTION_LOG.length === 1 ? 'ação registrada' : 'ações registradas'} • mantido neste computador</span>
         </div>
       </div>

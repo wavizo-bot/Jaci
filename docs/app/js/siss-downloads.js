@@ -356,19 +356,23 @@ async function sissBaixarUmRelatorio(code) {
   const item = SISS_REPORT_CATALOG.find(relatorio => relatorio.code === String(code || '').toUpperCase());
   if (!item) return;
   if (typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
+    diagAviso('siss', `Download de ${item.code} ignorado: o Jaci está sem os dados do SISS`);
     toast('O Jaci está sem os dados do SISS. Ative "Usar os dados do SISS" antes de baixar.', 'error');
     return;
   }
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
+    diagAviso('siss', `Download de ${item.code} ignorado: sem a ponte nativa (prévia no navegador)`);
     toast('O download do SISS só funciona no Jaci instalado.', 'error');
     return;
   }
   const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
   if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) {
+    diagAviso('siss', `Download de ${item.code} ignorado: falta o acesso salvo do SissOnline`);
     toast('O acesso do SissOnline ainda não está salvo. Abra Configurações → Integrações.', 'error');
     return;
   }
   if (sissLeituraEmAndamento()) {
+    diagAviso('siss', `Download de ${item.code} ignorado: já havia uma leitura do SISS em andamento`);
     toast('Já existe uma leitura do SISS em andamento. Espere ela terminar e tente de novo.', 'error');
     return;
   }
@@ -379,6 +383,11 @@ async function sissBaixarUmRelatorio(code) {
   if (typeof jaciJobStart === 'function') jaciJobStart(jobId, `Baixando ${item.code}`);
   if (typeof closeModal === 'function' && document.querySelector('.modal-backdrop')) closeModal();
   const { from, to } = sissReportPeriodoParaBaixar(item);
+  const operacao = diagOp('siss', `Download do relatório ${item.code}`, {
+    nome: item.nome,
+    periodo: `${sissDataBr(from)} a ${sissDataBr(to)}`,
+    conta: sissMaskUser(acesso && acesso.user)
+  });
   try {
     if (Object.keys(SISS_CADASTRO_CODES).some(chave => SISS_CADASTRO_CODES[chave] === item.code)) {
       /* Os quatro cadastros vêm do mesmo pacote do Power BI: o host baixa
@@ -389,20 +398,28 @@ async function sissBaixarUmRelatorio(code) {
     } else if (item.code === 'PC0005' || item.code === 'PC0004') {
       if (typeof dimPecRunNow !== 'function') throw new Error('O dimensionamento não está disponível nesta versão.');
       if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao dimensionamento.', true);
+      operacao.ok('pedido entregue ao dimensionamento');
       await dimPecRunNow(item.code === 'PC0004' ? '4' : '5');
       return;
     } else if (item.code === 'PROCEDIMENTOS') {
       if (typeof dimPbiRunFromSissNow !== 'function') throw new Error('O Power BI não está disponível nesta versão.');
       if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao Power BI.', true);
+      operacao.ok('pedido entregue ao Power BI');
       await dimPbiRunFromSissNow();
       return;
     } else if (item.code === 'TEMPO-AMB' || item.code === 'ADMISSOES') {
       if (typeof dimPbiExtrasRunNow !== 'function') throw new Error('O Power BI não está disponível nesta versão.');
       if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, 'Pedido enviado ao Power BI.', true);
+      operacao.ok('pedido entregue ao Power BI');
       await dimPbiExtrasRunNow();
       return;
     } else {
-      await sissBaixarAtendimentos({ from, to, codigos: item.code, onStep: aviso });
+      const lidos = await sissBaixarAtendimentos({ from, to, codigos: item.code, onStep: aviso });
+      operacao.ok(`${Number(lidos && lidos.novos || 0).toLocaleString('pt-BR')} linha(s)`, {
+        etapas: lidos && lidos.etapas,
+        etapasOk: lidos && lidos.etapasOk,
+        falhas: lidos && lidos.relatoriosFalhos
+      });
     }
     if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, `${item.nome} atualizado.`, true);
     toast(`${item.nome} atualizado.`);
@@ -411,6 +428,7 @@ async function sissBaixarUmRelatorio(code) {
   } catch (error) {
     const mensagem = String(error && error.message || error);
     sissReportRemember(item.code, { erro: mensagem.slice(0, 140) });
+    operacao.falhou(error);
     if (typeof jaciJobFinish === 'function') jaciJobFinish(jobId, mensagem, false);
     toast(`${item.nome}: ${mensagem}`, 'error');
     if (typeof openSissDownloads === 'function') openSissDownloads();
@@ -422,10 +440,12 @@ async function sissBaixarUmRelatorio(code) {
    conseguiu; se uma falhar, a outra continua. */
 async function sissAtualizarTodosAgora() {
   if (typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
+    diagAviso('siss', 'Atualização completa ignorada: o Jaci está sem os dados do SISS');
     toast('O Jaci está sem os dados do SISS. Ative "Usar os dados do SISS" antes de atualizar.', 'error');
     return;
   }
   if (state.sissRefreshAllBusy || state.sissPlanoBusy) {
+    diagAviso('siss', 'Atualização completa ignorada: já havia uma atualização em andamento');
     toast('Já existe uma atualização do SissOnline em andamento. Acompanhe a barra lateral.', 'error');
     return;
   }
@@ -441,6 +461,7 @@ async function sissAtualizarTodosAgora() {
     }
     if (typeof render === 'function') render(true);
   } catch (error) {
+    diagErro('siss', 'Atualização completa do SISS falhou', { erro: jaciDiagMensagemErro(error) });
     toast(String(error && error.message || error), 'error');
   } finally {
     state.sissRefreshAllBusy = false;
@@ -511,6 +532,7 @@ async function sissAguardarLeituraLivre(onWait) {
 
 async function sissPlanoInicial({ force = false } = {}) {
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
+    if (force) diagAviso('siss', 'Atualização do SISS ignorada: esta versão não tem a ponte nativa');
     return { ok: false, reason: 'sem-ponte' };
   }
   if (!force && typeof jaciModoSissAtivo === 'function' && !jaciModoSissAtivo()) {
@@ -518,14 +540,21 @@ async function sissPlanoInicial({ force = false } = {}) {
   }
   const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
   if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) {
+    diagAviso('siss', 'Carga do SISS não começou: falta o acesso salvo (cartão, senha e desafio)');
     return { ok: false, reason: 'sem-acesso' };
   }
   if (!force && Number(state.settings && state.settings.sissPlanoVersao) >= SISS_PLANO_VERSAO) {
     /* Já concluiu a primeira carga: segue com a rotina diária da agenda. */
     return typeof sissAutoRefresh === 'function' ? sissAutoRefresh() : { ok: false, reason: 'feito' };
   }
-  if (state.sissPlanoBusy) return { ok: false, reason: 'ocupado' };
+  if (state.sissPlanoBusy) {
+    diagAviso('siss', 'Carga do SISS não começou: já havia uma carga em andamento');
+    return { ok: false, reason: 'ocupado' };
+  }
   state.sissPlanoBusy = true;
+  const operacao = diagOp('siss', force ? 'Atualização completa do SISS pedida agora' : 'Primeira carga automática do SISS', {
+    conta: sissMaskUser(acesso && acesso.user)
+  });
   const aviso = (mensagem, percent) => {
     state.sissPlanoNota = mensagem;
     if (typeof jaciJobUpdate === 'function') jaciJobUpdate('plano-siss', percent, mensagem);
@@ -549,9 +578,21 @@ async function sissPlanoInicial({ force = false } = {}) {
       if (baixados && baixados.ok && typeof sissRegistrarTempo === 'function') {
         sissRegistrarTempo('cadastros', Date.now() - inicioCadastros);
       }
+      if (baixados && baixados.ok) {
+        operacao.etapa(`cadastros baixados (${Number(baixados.built && baixados.built.meta && baixados.built.meta.total || 0).toLocaleString('pt-BR')} pessoas)`, {
+          ms: Date.now() - inicioCadastros
+        });
+      } else {
+        diagAviso('siss', 'Os cadastros não foram aplicados nesta carga', {
+          erro: String(baixados && baixados.error || 'sem retorno do download'),
+          arquivos: baixados && baixados.arquivos,
+          faltando: baixados && baixados.faltando
+        });
+      }
       aviso(etapa(1, 'Cadastros concluídos.'), 42);
     } else {
       aviso(etapa(1, 'Cadastros já estão neste computador.'), 42);
+      operacao.etapa('cadastros pulados: a base já estava neste computador');
     }
 
     /* 2. Agenda: 2 meses atrás, 1 mês à frente. Se o login da primeira
@@ -563,15 +604,21 @@ async function sissPlanoInicial({ force = false } = {}) {
     if (!force && typeof sissRelatorioRecente === 'function' && sissRelatorioRecente('AG0005', 12)) {
       aviso(etapa(2, 'A agenda já está neste computador (baixada há pouco).'), 58);
       agendaOk = true;
+      operacao.etapa('agenda pulada: baixada nas últimas 12 h');
     } else {
       aviso(etapa(2, 'Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…'), 48);
       try {
         const inicioAgenda = Date.now();
-        await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
+        const aplicado = await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
         if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('agenda', Date.now() - inicioAgenda);
         agendaOk = true;
+        operacao.etapa(`agenda recebida (${Number(aplicado && aplicado.events || 0)} compromissos)`, {
+          ms: Date.now() - inicioAgenda
+        });
       } catch (error) {
-        aviso(etapa(2, `A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`), 58);
+        const motivo = String(error && error.message || error).slice(0, 160);
+        aviso(etapa(2, `A agenda não abriu agora: ${motivo}`), 58);
+        diagAviso('siss', 'A agenda não veio nesta carga', { erro: motivo, periodo: `${agendaDe} a ${agendaAte}` });
       }
     }
 
@@ -584,16 +631,25 @@ async function sissPlanoInicial({ force = false } = {}) {
       if (atendimentosRecentes) {
         aviso(etapa(3, 'Os atendimentos já estão neste computador (baixados há pouco).'), 70);
         atendimentosOk = true;
+        operacao.etapa('atendimentos pulados: baixados nas últimas 12 h');
       } else {
         aviso(etapa(3, 'Baixando os atendimentos do SISS dos últimos 3 meses…'), 62);
         const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
         try {
           const inicioAtendimentos = Date.now();
-          await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
+          const lidos = await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
           if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('atendimentos', Date.now() - inicioAtendimentos);
           atendimentosOk = true;
+          operacao.etapa(`atendimentos recebidos (${Number(lidos && lidos.novos || 0).toLocaleString('pt-BR')} linhas)`, {
+            ms: Date.now() - inicioAtendimentos,
+            etapas: lidos && lidos.etapas,
+            etapasOk: lidos && lidos.etapasOk,
+            falhas: lidos && lidos.relatoriosFalhos
+          });
         } catch (error) {
-          aviso(etapa(3, `Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`), 70);
+          const motivo = String(error && error.message || error).slice(0, 160);
+          aviso(etapa(3, `Os atendimentos não vieram agora: ${motivo}`), 70);
+          diagAviso('siss', 'Os atendimentos não vieram nesta carga', { erro: motivo, periodo: `${atdDe} a ${hoje}` });
         }
       }
     }
@@ -610,8 +666,11 @@ async function sissPlanoInicial({ force = false } = {}) {
           if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('dimensionamento', Date.now() - inicioDim);
           dimensionamentoOk = true;
           aviso(etapa(4, 'Relatórios do dimensionamento concluídos.'), 96);
+          operacao.etapa('dimensionamento recebido', { ms: Date.now() - inicioDim });
         } catch (error) {
-          aviso(etapa(4, `O dimensionamento não terminou agora: ${String(error && error.message || error).slice(0, 120)}`), 90);
+          const motivo = String(error && error.message || error).slice(0, 160);
+          aviso(etapa(4, `O dimensionamento não terminou agora: ${motivo}`), 90);
+          diagAviso('siss', 'O dimensionamento não veio nesta carga', { erro: motivo });
         }
       }
     }
@@ -628,9 +687,16 @@ async function sissPlanoInicial({ force = false } = {}) {
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', 'Primeira carga concluída', true);
     if (typeof render === 'function') render(true);
+    operacao.ok('carga encerrada', {
+      agenda: agendaOk,
+      atendimentos: atendimentosOk,
+      dimensionamento: dimensionamentoOk,
+      etapaFinal: 'conferência'
+    });
     return { ok: true, agenda: agendaOk, atendimentos: atendimentosOk, dimensionamento: dimensionamentoOk };
   } catch (error) {
     if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', error && error.message, false);
+    operacao.falhou(error);
     return { ok: false, reason: 'erro', error: String(error && error.message || error) };
   } finally {
     state.sissPlanoBusy = false;

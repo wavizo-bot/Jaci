@@ -303,6 +303,10 @@ async function sissNativeCaptureNow({ user, password, challenge, from, to, onSte
   const host = sissNativeHost();
   if (!host) throw new Error('Esta versão não tem a ponte nativa do SissOnline.');
   if (!from || !to) throw new Error('Informe o período da captura.');
+  const operacao = diagOp('siss', 'Captura da agenda do SissOnline', {
+    periodo: `${sissDataBr(from)} a ${sissDataBr(to)}`,
+    conta: sissMaskUser(user)
+  });
 
   if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
   const dataBr = valor => /^\d{4}-\d{2}-\d{2}$/.test(String(valor || '')) ? sissDataBr(valor) : valor;
@@ -310,12 +314,21 @@ async function sissNativeCaptureNow({ user, password, challenge, from, to, onSte
   /* O host também pode estar ocupado com cadastros ou atendimentos. Espera
      a captura anterior terminar e assume o lugar dela na fila. */
   const startDeadline = Date.now() + 10 * 60 * 1000;
+  let avisouFila = false;
   while (started === 'ocupado' && Date.now() < startDeadline) {
+    if (!avisouFila) {
+      avisouFila = true;
+      operacao.etapa('a janela do SISS estava ocupada; a captura entrou na fila');
+    }
     if (typeof onStep === 'function') onStep('Outra leitura do SISS está em andamento. Esta busca entrou na fila…');
     await new Promise(resolve => setTimeout(resolve, 2500));
     started = String(await host.Start(user, password, challenge, dataBr(from), dataBr(to)));
   }
-  if (started === 'ocupado') throw new Error('A fila do SISS não liberou. Tente de novo em instantes.');
+  if (started === 'ocupado') {
+    const erro = new Error('A fila do SISS não liberou. Tente de novo em instantes.');
+    operacao.falhou(erro);
+    throw erro;
+  }
 
   const deadline = Date.now() + 6 * 60 * 1000;
   let state = 'running';
@@ -331,7 +344,11 @@ async function sissNativeCaptureNow({ user, password, challenge, from, to, onSte
       const info = JSON.parse(String(await host.CaptureInfo()));
       detail = info && info.erro ? String(info.erro) : '';
     } catch { /* sem detalhe */ }
-    throw new Error(detail || 'A captura do SissOnline não terminou. Tente de novo.');
+    const erro = new Error(detail || (state === 'erro'
+      ? 'O SissOnline recusou a captura da agenda.'
+      : 'A captura do SissOnline não terminou. Tente de novo.'));
+    operacao.falhou(erro, { estado: state });
+    throw erro;
   }
 
   const info = JSON.parse(String(await host.CaptureInfo()));
@@ -341,6 +358,10 @@ async function sissNativeCaptureNow({ user, password, challenge, from, to, onSte
   for (let offset = 0; offset < total; offset += step) {
     text += String(await host.CaptureText(offset, step));
   }
+  operacao.ok(`${total.toLocaleString('pt-BR')} caracteres`, {
+    caracteres: total,
+    linhas: Number(info.linhas) || undefined
+  });
   return { info, text };
 }
 
@@ -372,6 +393,11 @@ async function sissCapturarAgenda({ user, password, challenge, from, to, onStep 
       if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', error && error.message, false);
       throw error;
     }
+    diagAviso('siss', 'A agenda não abriu com a conta principal; tentando o acesso já salvo', {
+      erro: jaciDiagMensagemErro(error),
+      contaPrincipal: sissMaskUser(user),
+      contaApoio: sissMaskUser(salvo.user)
+    });
     if (typeof onStep === 'function') onStep('Tentando o acesso já salvo para ler a agenda…');
     try {
       const capture = await sissNativeCapture({
@@ -379,10 +405,14 @@ async function sissCapturarAgenda({ user, password, challenge, from, to, onStep 
       });
       if (typeof sissMarkCapability === 'function') sissMarkCapability(salvo.user, 'agenda', true);
       if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', 'Agenda recebida com o acesso de apoio', true);
+      diagInfo('siss', 'Agenda recebida com o acesso de apoio', { conta: sissMaskUser(salvo.user) });
       return { capture, acesso: salvo, tentouOutro: true };
     } catch (second) {
       if (typeof sissMarkCapability === 'function') sissMarkCapability(salvo.user, 'agenda', false);
       if (typeof jaciJobFinish === 'function') jaciJobFinish('agenda', second && second.message, false);
+      diagErro('siss', 'A agenda não abriu em nenhuma das contas salvas', {
+        erro: jaciDiagMensagemErro(second)
+      });
       throw second;
     }
   }
@@ -395,10 +425,18 @@ async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', 
   if (!host || typeof host.StartCadastros !== 'function') {
     throw new Error('Esta versão não tem a captura de cadastros do SissOnline.');
   }
+  const operacao = diagOp('siss', 'Download dos cadastros do Power BI', {
+    conta: sissMaskUser(user),
+    alvo
+  });
 
   if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
   const started = String(await host.StartCadastros(user, password, challenge, alvo));
-  if (started === 'ocupado') throw new Error('Já existe uma captura do SissOnline em andamento.');
+  if (started === 'ocupado') {
+    const erro = new Error('Já existe uma captura do SissOnline em andamento.');
+    operacao.falhou(erro, { estado: 'ocupado' });
+    throw erro;
+  }
 
   const deadline = Date.now() + 12 * 60 * 1000;
   let state = 'running';
@@ -414,7 +452,11 @@ async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', 
       const info = JSON.parse(String(await host.CadastroInfo()));
       detail = info && info.erro ? String(info.erro) : '';
     } catch { /* sem detalhe */ }
-    throw new Error(detail || 'A captura de cadastros não terminou. Tente de novo.');
+    const erro = new Error(detail || (state === 'erro'
+      ? 'O SissOnline recusou a captura de cadastros.'
+      : 'A captura de cadastros não terminou. Tente de novo.'));
+    operacao.falhou(erro, { estado: state });
+    throw erro;
   }
 
   const info = JSON.parse(String(await host.CadastroInfo()));
@@ -451,6 +493,17 @@ async function sissNativeCadastros({ user, password, challenge, alvo = 'todos', 
         sissMarkCapability(user, 'duplicidades', chaves.has('duplicidades'));
       }
     }
+  }
+  const faltando = Array.isArray(info.faltando) ? info.faltando.slice() : [];
+  const detalhes = {
+    arquivos: arquivos.map(item => `${item.chave}:${Number(item.linhas) || 0}`),
+    linhas: arquivos.reduce((soma, item) => soma + (Number(item.linhas) || 0), 0)
+  };
+  if (faltando.length) {
+    detalhes.faltando = faltando;
+    operacao.aviso(`o acesso não viu ${faltando.length} relatório${faltando.length === 1 ? '' : 's'}`, detalhes);
+  } else {
+    operacao.ok(`${arquivos.length} arquivo${arquivos.length === 1 ? '' : 's'}`, detalhes);
   }
   return { info, arquivos };
 }
@@ -597,6 +650,10 @@ function parseSissCapture(text) {
 async function applySissCapture(text, options = {}) {
   const parsed = parseSissCapture(text);
   if (!parsed.rows.length) {
+    diagAviso('siss', 'A agenda veio sem agendamentos com paciente', {
+      caracteres: String(text || '').length,
+      periodo: options && options.referenceDate ? options.referenceDate : undefined
+    });
     return { ok: false, error: 'A agenda veio sem agendamentos com paciente no período.' };
   }
   const discovery = sissDiscoveryFromRows(parsed.rows, options);
@@ -606,6 +663,11 @@ async function applySissCapture(text, options = {}) {
     const list = await sissStoreMerge(parsed.events);
     merged = list.length;
   }
+  diagInfo('siss', 'Agenda convertida e guardada', {
+    compromissos: parsed.events.length,
+    guardados: merged,
+    profissionaisAtivos: discovery.active.length
+  });
   return {
     ok: true,
     discovery,
@@ -742,6 +804,13 @@ function sissDailyCheck(force = false) {
     if (typeof savePrefs === 'function') savePrefs();
   }
   try { localStorage.setItem(SISS_CHECK_KEY, JSON.stringify(result)); } catch { /* sem storage */ }
+  diagInfo('siss', 'Conferência diária da equipe', {
+    profissionaisComAgenda: result.activeCount,
+    conhecidos: result.knownCount,
+    novos: result.news.length,
+    semAgendaHa45Dias: result.inactive.length,
+    compromissos: result.totalEvents
+  });
   return result;
 }
 
@@ -776,10 +845,19 @@ async function sissNativeAtendimentos({ user, password, challenge, from, to, uni
     throw new Error('Esta versão não sabe ler os atendimentos do SissOnline.');
   }
   if (!from || !to) throw new Error('Informe o período dos atendimentos.');
+  const operacao = diagOp('siss', 'Leitura dos atendimentos do SissOnline', {
+    periodo: `${sissDataBr(from)} a ${sissDataBr(to)}`,
+    conta: sissMaskUser(user),
+    codigos: String(codigos || '').split(',').filter(Boolean).length
+  });
 
   if (typeof onStep === 'function') onStep('Entrando no SissOnline…');
   const started = String(await host.StartAtendimentos(user, password, challenge, sissDataBr(from), sissDataBr(to), codigos, unidade || ''));
-  if (started === 'ocupado') throw new Error('Já existe uma leitura do SISS em andamento.');
+  if (started === 'ocupado') {
+    const erro = new Error('Já existe uma leitura do SISS em andamento.');
+    operacao.falhou(erro, { estado: 'ocupado' });
+    throw erro;
+  }
 
   const deadline = Date.now() + 30 * 60 * 1000;
   let state = 'running';
@@ -795,7 +873,11 @@ async function sissNativeAtendimentos({ user, password, challenge, from, to, uni
       const info = JSON.parse(String(await host.AtendimentosInfo()));
       detail = info && info.erro ? String(info.erro) : '';
     } catch { /* sem detalhe */ }
-    throw new Error(detail || 'A leitura dos atendimentos não terminou. Tente de novo.');
+    const erro = new Error(detail || (state === 'erro'
+      ? 'O SissOnline recusou a leitura dos atendimentos.'
+      : 'A leitura dos atendimentos não terminou. Tente de novo.'));
+    operacao.falhou(erro, { estado: state });
+    throw erro;
   }
 
   const info = JSON.parse(String(await host.AtendimentosInfo()));
@@ -821,6 +903,18 @@ async function sissNativeAtendimentos({ user, password, challenge, from, to, uni
       mapa[item.codigo] = !item.erro && (item.vazio || Number(item.chars) > 0 || String(item.texto || '').length > 0);
     });
     sissMarkCapability(user, 'atendimentos', Object.values(mapa).some(Boolean), { atendimentosCodigos: mapa });
+  }
+  const falhos = relatorios.filter(item => item.erro).map(item => `${item.codigo}: ${item.erro}`);
+  const detalhes = {
+    relatorios: relatorios.length,
+    linhas: relatorios.reduce((soma, item) => soma + (Number(item.linhas) || 0), 0),
+    vazios: relatorios.filter(item => item.vazio).length
+  };
+  if (falhos.length) {
+    detalhes.falhos = falhos.slice(0, 8);
+    operacao.aviso(`${falhos.length} relatório${falhos.length === 1 ? '' : 's'} com erro`, detalhes);
+  } else {
+    operacao.ok(`${relatorios.length} relatório${relatorios.length === 1 ? '' : 's'}`, detalhes);
   }
   return { info, relatorios };
 }
@@ -1044,6 +1138,11 @@ async function sissBaixarAtendimentos({ user, password, challenge, from, to, cod
       ultimoErro = String(error && error.message || error);
       avisos.push(`${rotulo}: ${ultimoErro}`);
       etapasDuracao.push({ from: etapa.from, to: etapa.to, ms: Date.now() - etapaInicio, ok: false });
+      diagAviso('siss', `Leitura dos atendimentos: etapa ${indice + 1} de ${etapas.length} falhou`, {
+        periodo: `${sissDataBr(etapa.from)} a ${sissDataBr(etapa.to)}`,
+        erro: ultimoErro,
+        ms: Date.now() - etapaInicio
+      });
       if (falhasSeguidas >= 2) {
         avisos.push('A leitura parou nesta etapa; as etapas anteriores ficaram guardadas.');
         break;
@@ -1057,6 +1156,24 @@ async function sissBaixarAtendimentos({ user, password, challenge, from, to, cod
   }
 
   const total = typeof sissAtendimentos === 'function' ? sissAtendimentos().length : 0;
+  if (avisos.length) {
+    diagAviso('siss', `Leitura dos atendimentos terminou com ${avisos.length} aviso${avisos.length === 1 ? '' : 's'}`, {
+      etapas: etapas.length,
+      etapasOk,
+      relatoriosLidos,
+      relatoriosFalhos: relatoriosFalhos.size,
+      avisos: avisos.slice(0, 10)
+    });
+  } else {
+    diagInfo('siss', 'Leitura dos atendimentos concluída sem avisos', {
+      etapas: etapas.length,
+      etapasOk,
+      relatoriosLidos,
+      linhas: novos,
+      totalGuardado: total,
+      ms: Date.now() - iniciadoEm
+    });
+  }
   if (!etapasOk) {
     if (typeof jaciJobFinish === 'function') jaciJobFinish('atendimentos', ultimoErro || 'A leitura não terminou', false);
     throw new Error(ultimoErro || 'A leitura dos atendimentos não terminou.');

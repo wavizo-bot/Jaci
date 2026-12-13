@@ -175,6 +175,11 @@ async function sissRodarDownload(acesso, alvo) {
     }
   } catch (error) {
     const mensagem = String(error && error.message || error);
+    diagErro('siss', 'O download dos cadastros falhou', {
+      conta: sissMaskUser(acesso && acesso.user),
+      erro: mensagem,
+      faltando: sissFaltandoAgora.slice(0, 8)
+    });
     showModal({
       title: 'Não foi possível baixar os cadastros',
       size: 'modal-md',
@@ -264,6 +269,11 @@ async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
         });
         if (sissFaltandoAgora.length) faltandoFinal = sissFaltandoAgora.slice();
         if (sissFaltandoAgora.length) {
+          diagAviso('siss', 'Um acesso não viu todos os cadastros; tentando o próximo', {
+            conta: sissMaskUser(acesso.user),
+            arquivos: (resposta.arquivos || []).length,
+            faltando: sissFaltandoAgora.slice(0, 8)
+          });
           aviso('Este acesso não viu todos os relatórios. Tentando outro acesso…');
           continue;
         }
@@ -278,6 +288,10 @@ async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
       } catch (error) {
         ultimoErro = String(error && error.message || error);
         acessosComFalha += 1;
+        diagAviso('siss', 'Um acesso falhou ao baixar os cadastros', {
+          conta: sissMaskUser(acesso.user),
+          erro: ultimoErro
+        });
         diag.push({
           conta: String(acesso.user || '').slice(-3),
           vieram: 0,
@@ -306,6 +320,12 @@ async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
     }
   }
   const vistos = sissUltimoResultadoCadastros.arquivos;
+  diagErro('siss', 'Nenhum acesso salvou os cadastros completos', {
+    tentativas: diag.length,
+    arquivos: vistos,
+    faltando: sissUltimoResultadoCadastros.faltando.slice(0, 8),
+    erro: ultimoErro
+  });
   return {
     ok: false,
     error: ultimoErro || 'Nenhum dos acessos salvos mostrou os quatro relatórios.',

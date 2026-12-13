@@ -252,6 +252,9 @@ async function gacctUploadBackup(silent = false) {
   google.lastSync = gacctFormatDate(google.backup.lastAt);
   google.status = 'connected';
   gacctSave();
+  diagInfo('backup', 'Backup enviado ao Google Drive', {
+    tamanhoKb: Math.max(1, Math.round(text.length / 1024))
+  });
   if (!silent) toast(`Backup enviado ao Google Drive: ${google.backup.fileName}.`);
   return google.backup;
 }
@@ -282,6 +285,9 @@ async function gacctBackupNow() {
     await gacctUploadBackup();
     render(true);
   } catch (error) {
+    diagErro('backup', 'O backup para o Google Drive falhou', {
+      erro: jaciDiagMensagemErro(error)
+    });
     toast(error.message || 'Não foi possível enviar o backup.', 'error');
   }
 }
@@ -355,8 +361,13 @@ async function gacctRestoreBackup(fileId) {
     closeModal();
     savePrefs();
     render(true);
+    diagInfo('backup', 'Backup do Google Drive restaurado', {
+      tamanhoKb: Math.max(1, Math.round(text.length / 1024)),
+      geradoEm: payload.generatedAt ? String(payload.generatedAt).slice(0, 10) : undefined
+    });
     toast('Backup restaurado. Confira os dados antes de continuar.');
   } catch (error) {
+    diagErro('backup', 'A restauração do backup falhou', { erro: jaciDiagMensagemErro(error) });
     toast(error.message || 'Não foi possível restaurar o backup.', 'error');
   }
 }

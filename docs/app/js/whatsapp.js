@@ -326,12 +326,18 @@ function waHost() {
 async function waEngineInfo() {
   const host = waHost();
   if (!host || typeof host.WhatsAppInfo !== 'function') {
+    diagUmaVez('wa-sem-host', 120, 'info', 'whatsapp', 'Motor do WhatsApp indisponível nesta execução (prévia no navegador)', {
+      aplicativoInstalado: Boolean(host)
+    });
     return { ok: false, installed: false, ready: false, starting: false, error: 'O motor do WhatsApp só está disponível no Jaci instalado.' };
   }
   try {
     const raw = await host.WhatsAppInfo();
     return JSON.parse(String(raw || '{}'));
   } catch (error) {
+    diagUmaVez('wa-info-falhou', 30, 'erro', 'whatsapp', 'Não foi possível falar com o motor do WhatsApp', {
+      erro: jaciDiagMensagemErro(error)
+    });
     return { ok: false, installed: true, ready: false, error: 'Não foi possível falar com o motor do WhatsApp.' };
   }
 }
@@ -351,6 +357,12 @@ async function waApi(method, path, body) {
   const info = await waEngineReady();
   if (!info || !info.ready) {
     const reason = info && info.error ? info.error : 'O motor do WhatsApp não está pronto.';
+    if (path !== '/send') {
+      diagUmaVez(`wa-api-pronto:${path}`, 30, 'aviso', 'whatsapp', `O motor não estava pronto para ${method} ${path}`, {
+        erro: reason,
+        motorInstalado: info ? info.installed !== false : false
+      });
+    }
     throw new Error(reason);
   }
   const options = {
@@ -363,6 +375,12 @@ async function waApi(method, path, body) {
   try { data = await response.json(); } catch (error) { data = null; }
   if (!response.ok || !data || data.ok === false) {
     const message = data && data.error ? data.error : `O motor respondeu ${response.status}.`;
+    if (path !== '/send') {
+      diagUmaVez(`wa-api-erro:${method}:${path}:${response.status}`, 30, 'erro', 'whatsapp', `O motor recusou ${method} ${path}`, {
+        codigo: response.status,
+        erro: message
+      });
+    }
     throw new Error(message);
   }
   return data;
@@ -574,6 +592,15 @@ function waFalhaSemWhats(message) {
   return /not-a-user|not registered|not on whatsapp|invalid-recipient|item-not-found|no such user|numero invalido|número inválido/.test(text);
 }
 
+/* Falha de envio no registro técnico: sem nome, sem telefone e sem o
+   texto da mensagem; só a conta, o tipo e o que o motor respondeu. */
+function waDiagFalha(alias, kind, error) {
+  const semWhats = waFalhaSemWhats(error && error.message);
+  return diagUmaVez(`wa-falha:${alias}:${kind}:${semWhats ? 'sem-whats' : 'erro'}`, 5, 'erro', 'whatsapp',
+    `Envio de "${String(kind || 'mensagem').slice(0, 40)}" falhou na conta ${alias || 'sem conta'}`,
+    { erro: jaciDiagMensagemErro(error), semWhats });
+}
+
 function waLog(entry) {
   const wa = waEnsureState();
   wa.log.unshift(Object.assign({ at: new Date().toISOString() }, entry));
@@ -598,6 +625,7 @@ async function waDeliver(alias, patient, to, text, kind, options) {
         const semWhats = waFalhaSemWhats(error.message);
         waLog({ alias, kind: 'apresentacao', status: 'erro', to: waPhone(to), name: patient ? patient.name : '', cadastro: patient ? patient.cadastro : '', text: presentation.slice(0, 280), error: error.message, semWhats });
         waRegisterContact(patient, { kind: 'apresentacao', status: 'erro', alias, to: waPhone(to), text: presentation.slice(0, 280), error: error.message, semWhats });
+        waDiagFalha(alias, 'apresentacao', error);
         throw error;
       }
     }
@@ -615,6 +643,7 @@ async function waDeliver(alias, patient, to, text, kind, options) {
     const semWhats = waFalhaSemWhats(error.message);
     waLog({ alias, kind, status: 'erro', to: waPhone(to), name: patient ? patient.name : '', cadastro: patient ? patient.cadastro : '', text: text.slice(0, 280), error: error.message, semWhats });
     waRegisterContact(patient, { kind, status: 'erro', alias, to: waPhone(to), text: text.slice(0, 280), error: error.message, semWhats });
+    waDiagFalha(alias, kind, error);
     throw error;
   }
 }
@@ -625,6 +654,9 @@ async function waSendTo(patient, to, text, kind, preferred, options) {
     const wa = waEnsureState();
     const conectadas = (wa.sessions || []).filter(item => item.connected).length;
     const reason = conectadas ? 'Todas as contas atingiram a cota de 24 h ou estão bloqueadas.' : 'Nenhuma conta de WhatsApp conectada.';
+    diagUmaVez(`wa-sem-conta:${conectadas ? 'cota' : 'nenhuma'}`, 10, 'aviso', 'whatsapp',
+      conectadas ? 'Nenhuma conta com cota livre para enviar' : 'Nenhuma conta de WhatsApp conectada',
+      { contasConectadas: conectadas, tipo: kind || 'mensagem' });
     throw new Error(reason);
   }
   return waDeliver(alias, patient, to, text, kind, options);
@@ -929,6 +961,9 @@ async function waRunSchedule(id) {
     wa.running = '';
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof render === 'function') render(true);
+    diagAviso('whatsapp', `Aviso "${String(schedule.label || schedule.id).slice(0, 60)}" não começou: nenhum contato com telefone`, {
+      publico: schedule.source || undefined
+    });
     toast('Nenhum contato com telefone para este aviso.', 'error');
     return;
   }
@@ -937,6 +972,10 @@ async function waRunSchedule(id) {
     wa.running = '';
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof render === 'function') render(true);
+    diagInfo('whatsapp', `Aviso "${String(schedule.label || schedule.id).slice(0, 60)}": todos os contatos já tinham sido tratados`, {
+      enviados: Number(schedule.sent || 0),
+      falhas: Number(schedule.failures || 0)
+    });
     toast('Todos os contatos deste aviso já foram tratados.');
     return;
   }
@@ -980,6 +1019,20 @@ async function waRunSchedule(id) {
     }
     if (typeof savePrefs === 'function') savePrefs();
     if (typeof render === 'function') render(true);
+    const resumo = {
+      enviados: Number(schedule.sent || 0),
+      falhas: Number(schedule.failures || 0),
+      total: Number(schedule.total || 0),
+      estado: schedule.status,
+      duracao: schedule.lastRun ? Date.now() - new Date(schedule.lastRun).getTime() : undefined
+    };
+    if (schedule.status === 'falhou' || (resumo.falhas && !resumo.enviados)) {
+      diagErro('whatsapp', `Aviso "${String(schedule.label || schedule.id).slice(0, 60)}" terminou sem envios`, resumo);
+    } else if (resumo.falhas) {
+      diagAviso('whatsapp', `Aviso "${String(schedule.label || schedule.id).slice(0, 60)}" terminou com falhas`, resumo);
+    } else {
+      diagInfo('whatsapp', `Aviso "${String(schedule.label || schedule.id).slice(0, 60)}" concluído`, resumo);
+    }
     if (schedule.status === 'concluido') toast(`Aviso concluído: ${schedule.sent} enviados, ${schedule.failures} falhas.`);
     if (schedule.status === 'aguardando-cota') toast('Cota esgotada. O Jaci continua amanhã automaticamente.');
     if (schedule.status === 'concluido' || schedule.status === 'falhou' || schedule.status === 'parado') {

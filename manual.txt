@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.9.1 (beta) - 13/12/2026
+Versão 0.1.10 (beta) - 13/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.9.1 - beta)
+2. ESTADO ATUAL (0.1.10 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,37 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.10 — beta):
+
+- Registro técnico em Configurações → Registro, no lugar da lista quase
+  vazia. Cada linha mostra hora, nível (erro, aviso, informação), área, o
+  que o Jaci tentou fazer, o resultado, a duração e os detalhes técnicos:
+  código e mensagem do erro, relatório e período, tamanho/extensão dos
+  arquivos, quantos relatórios vieram e quais faltaram, cobertura da leitura
+  e o motivo de uma etapa ter sido pulada.
+- A tela tem resumo (total, erros e avisos nas últimas 24 h, última falha),
+  filtros por nível, área, período e busca, linhas expansíveis, Copiar,
+  Salvar .txt (com versão do Jaci, execução instalada ou prévia, plataforma,
+  base e agenda) e Limpar com confirmação em dois toques. A tabela "Quem fez
+  o quê" continua abaixo, com a exportação da auditoria.
+- O registro tem teto de 800 linhas, fica apenas neste computador e não
+  grava nomes, endereços, CNS, CPF, telefone, senha, desafio, token nem
+  conteúdo de arquivo. Números longos e e-mails são mascarados na hora de
+  gravar; erros de script e promessas sem tratamento também entram.
+- Instrumentação: carga inicial e manual do SISS, captura da agenda,
+  cadastros (cobertura e relatórios faltando), atendimentos (etapas, falhas,
+  relatórios com erro), download de um relatório, gravação e leitura da base,
+  importação de arquivos, envios e falhas do WhatsApp (sem telefone nem
+  nome), backup local e Google Drive, mudança de modo de dados, abertura do
+  app e falha ao gravar preferências (cota cheia).
+- A versão passou a aparecer com três casas: 0.1.10 na tela e no rodapé; o
+  pacote MSIX usa 0.1.10.0. A próxima entrega é 0.1.11, não 0.1.10.1.
+- Teste no navegador e no app instalado: abertura, falha simulada de CPF,
+  telefone e CNS (todos mascarados), envio recusado pelo motor do WhatsApp,
+  download sem ponte nativa, filtros, detalhes, cópia/exportação e limpeza.
+- Pacote: entregas/windows/Jaci_0.1.10.0_x64.msix, SHA256
+  C4FD606CAA2B8211AE46FF9E51906E6D953BE171F80F012E7D5354182E893563.
 
 Nesta entrega (0.1.9.1 — beta):
 
@@ -795,7 +826,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.9.1 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.10.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
