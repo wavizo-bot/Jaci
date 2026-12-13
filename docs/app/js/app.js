@@ -212,6 +212,16 @@ async function jaciResetLocalData() {
       await Promise.all(chaves.map(chave => caches.delete(chave)));
     }
   } catch (error) { /* sem cache de aplicativo */ }
+  /* No aplicativo instalado a base grande NÃO fica no navegador: o host
+     grava siss-base.json em %LOCALAPPDATA%\wavizo\Jaci\base. Sem apagar
+     esse arquivo, a base voltava na primeira tela depois de reiniciar
+     (e também sobrevive a desinstalar e instalar de novo). */
+  try {
+    const host = window.chrome && window.chrome.webview && window.chrome.webview.hostObjects
+      ? window.chrome.webview.hostObjects.jaciHost
+      : null;
+    if (host && typeof host.ClearSissBase === 'function') await host.ClearSissBase();
+  } catch (error) { /* na prévia do navegador não existe arquivo do host */ }
   location.reload();
 }
 function requestLargeBase(enabled) {
@@ -2607,7 +2617,7 @@ function buildLocalBackupPayload() {
      nem credenciais. Ajustes de tela e preferências podem ir. */
   let settingsCopy = {};
   try { settingsCopy = JSON.parse(JSON.stringify(state.settings || {})); } catch (error) { settingsCopy = {}; }
-  ['sissSlots', 'sissReports', 'sissAtendimentosDate', 'sissAtendimentosFrom', 'sissAtendimentosTo', 'sissDownloadStats'].forEach(key => { delete settingsCopy[key]; });
+  ['sissSlots', 'sissReports', 'sissAtendimentosDate', 'sissAtendimentosFrom', 'sissAtendimentosTo', 'sissDownloadStats', 'sissTempos'].forEach(key => { delete settingsCopy[key]; });
   return {
     app: 'Jaci',
     version: '0.1.0',

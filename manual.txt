@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.8.0 (beta) - 12/12/2026
+Versão 0.1.9.0 (beta) - 13/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.8.0 — beta)
+2. ESTADO ATUAL (0.1.9.0 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,31 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.9.0 — beta):
+
+- "Apagar tudo" passou a remover também a base que o host guarda fora do
+  navegador, em %LOCALAPPDATA%\wavizo\Jaci\base\siss-base.json (com
+  temporários e cópias). Antes, a base voltava na primeira tela depois de
+  reiniciar. É o mesmo arquivo que fazia os dados continuarem aparecendo
+  depois de desinstalar e instalar de novo: a pasta %LOCALAPPDATA% não
+  pertence à embalagem MSIX e só some quando o próprio Jaci a apaga.
+- Primeira carga mais curta: depois do login, o Jaci baixa os cadastros e,
+  na mesma sessão, os atendimentos dos últimos 3 meses. Na abertura
+  seguinte, agenda e atendimentos baixados há menos de 12 horas não são
+  buscados de novo, então a base já abre funcional sem repetir a etapa mais
+  demorada.
+- Tempo por etapa: o Jaci registra quanto cada etapa levou neste computador
+  (cadastros, agenda, atendimentos e dimensionamento). O resumo aparece em
+  Relatórios > Ver baixados, para comparar máquinas e saber se a demora é do
+  SissOnline ou do computador.
+- Sessão do SissOnline: cada etapa abre uma janela oculta nova, mas todas
+  usam o mesmo perfil e o mesmo cookie AuthToken, que vale 12 horas.
+  Enquanto o cookie vale, o Jaci entra direto pelo caminho "já logado", sem
+  pedir cartão, senha e desafio outra vez; quando expira, refaz o login
+  completo uma vez e volta a reaproveitar.
+- Pacote: entregas/windows/Jaci_0.1.9.0_x64.msix, SHA256
+  07119053819DE94547454FA4455574F2A57727872A192DCC34B143AD0086E93C.
 
 Nesta entrega (0.1.8.0 — beta):
 
@@ -749,7 +774,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.8.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.9.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

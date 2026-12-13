@@ -76,6 +76,57 @@ function sissReportRememberCadastros(arquivos) {
   });
 }
 
+/* ---------- Tempo e atualidade das cargas ---------- */
+
+/* Quanto cada etapa levou neste computador. Guarda só milissegundos e a
+   hora: serve para comparar máquinas e perceber o que está lento, sem
+   nenhum dado do SISS. */
+function sissRegistrarTempo(etapa, ms) {
+  const chave = String(etapa || '').toLowerCase();
+  if (!chave) return;
+  if (!state.settings) state.settings = {};
+  if (!state.settings.sissTempos || typeof state.settings.sissTempos !== 'object') {
+    state.settings.sissTempos = {};
+  }
+  state.settings.sissTempos[chave] = {
+    ms: Math.max(0, Math.round(Number(ms) || 0)),
+    at: new Date().toISOString()
+  };
+  if (typeof savePrefs === 'function') savePrefs();
+}
+
+function sissTempoTexto(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0));
+  if (!total) return '0s';
+  if (total < 60000) return `${Math.max(1, Math.round(total / 1000))}s`;
+  const minutos = Math.floor(total / 60000);
+  const segundos = Math.round((total % 60000) / 1000);
+  return segundos ? `${minutos} min ${segundos}s` : `${minutos} min`;
+}
+
+/* Um relatório baixado há poucas horas não precisa de outra ida ao SISS. */
+function sissRelatorioRecente(code, horas = 6) {
+  try {
+    const chave = String(code || '').toUpperCase();
+    const reg = state && state.settings && state.settings.sissReports;
+    const info = reg && reg[chave];
+    const quando = info && info.at ? new Date(info.at).getTime() : NaN;
+    return Number.isFinite(quando) && (Date.now() - quando) < Math.max(1, Number(horas) || 6) * 3600000;
+  } catch (error) {
+    return false;
+  }
+}
+
+function sissAtendimentosRecente(horas = 6) {
+  try {
+    const at = state && state.settings && state.settings.sissAtendimentosDate;
+    const quando = at ? new Date(at).getTime() : NaN;
+    return Number.isFinite(quando) && (Date.now() - quando) < Math.max(1, Number(horas) || 6) * 3600000;
+  } catch (error) {
+    return false;
+  }
+}
+
 function sissReportWhen(value) {  const texto = String(value || '').trim();
   if (!texto) return '';
   if (/^\d{2}\/\d{2}(\/\d{4})?(\s+\d{2}h\d{2})?$/.test(texto)) return texto;
@@ -221,6 +272,17 @@ function sissDownloadsListHtml() {
         <span>Última leitura em ${esc(sissReportWhen(stats.at))}: ${esc(tempo)} • ${stats.etapasOk || 0} de ${stats.etapas || 0} etapas • ${stats.relatoriosLidos || 0} relatório${stats.relatoriosLidos === 1 ? '' : 's'} lido${stats.relatoriosLidos === 1 ? '' : 's'}${stats.relatoriosFalhos ? ` • ${stats.relatoriosFalhos} falha${stats.relatoriosFalhos === 1 ? '' : 's'}` : ''}.</span>
       </div>`
     : '';
+  /* Tempos da última carga por etapa: o mesmo número em outra máquina
+     mostra se a demora é do SissOnline ou deste computador. */
+  const tempos = state && state.settings ? state.settings.sissTempos : null;
+  const rotulosTempo = [['cadastros', 'Cadastros'], ['agenda', 'Agenda'], ['atendimentos', 'Atendimentos'], ['dimensionamento', 'Dimensionamento']];
+  const temposPartes = tempos
+    ? rotulosTempo.filter(([chave]) => tempos[chave] && Number(tempos[chave].ms) > 0)
+      .map(([chave, rotulo]) => `${rotulo} ${sissTempoTexto(tempos[chave].ms)}`)
+    : [];
+  const temposLine = temposPartes.length
+    ? `<div class="siss-download-run is-ok">${icon('clock')}<span>Tempos da última carga neste computador: ${esc(temposPartes.join(' • '))}.</span></div>`
+    : '';
   const grupos = ['Atendimentos', 'Agenda', 'Cadastros', 'Dimensionamento'];
   const partes = grupos.map(grupo => {
     const itens = resumo.lista.filter(item => item.grupo === grupo);
@@ -233,6 +295,7 @@ function sissDownloadsListHtml() {
   return `<div class="siss-downloads">
     <p class="small muted">${resumo.baixados} de ${resumo.total} relatórios já baixados neste computador${resumo.ultimo ? ` • último em ${esc(sissReportWhen(resumo.ultimo))}` : ''}. Todos são automáticos: o Jaci cuida da ordem e do período.</p>
     ${statsLine}
+    ${temposLine}
     ${partes}
     <p class="tiny muted">A lista é só um histórico: os dados ficam na agenda, nos atendimentos e na base de cadastros. Nada é enviado para a internet.</p>
   </div>`;
@@ -478,38 +541,60 @@ async function sissPlanoInicial({ force = false } = {}) {
     const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
     if ((!basePronta || force) && typeof sissBaixarCadastrosSilencioso === 'function') {
       aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5);
-      await sissBaixarCadastrosSilencioso(acesso, {
+      const inicioCadastros = Date.now();
+      const baixados = await sissBaixarCadastrosSilencioso(acesso, {
         onStep: mensagem => aviso(etapa(1, mensagem), 12),
         onProgress: percent => aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5 + Math.round(percent * 0.35))
       });
+      if (baixados && baixados.ok && typeof sissRegistrarTempo === 'function') {
+        sissRegistrarTempo('cadastros', Date.now() - inicioCadastros);
+      }
       aviso(etapa(1, 'Cadastros concluídos.'), 42);
     } else {
       aviso(etapa(1, 'Cadastros já estão neste computador.'), 42);
     }
 
-    /* 2. Agenda: 2 meses atrás, 1 mês à frente. */
-    aviso(etapa(2, 'Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…'), 48);
+    /* 2. Agenda: 2 meses atrás, 1 mês à frente. Se o login da primeira
+       abertura já baixou a agenda há poucas horas, não repete a ida ao
+       SISS só para buscar o mesmo período. */
     const agendaDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -62) : hoje;
     const agendaAte = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, 31) : hoje;
     let agendaOk = false;
-    try {
-      await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
+    if (!force && typeof sissRelatorioRecente === 'function' && sissRelatorioRecente('AG0005', 12)) {
+      aviso(etapa(2, 'A agenda já está neste computador (baixada há pouco).'), 58);
       agendaOk = true;
-    } catch (error) {
-      aviso(etapa(2, `A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`), 58);
+    } else {
+      aviso(etapa(2, 'Baixando a agenda do SISS (2 meses atrás, 1 mês à frente)…'), 48);
+      try {
+        const inicioAgenda = Date.now();
+        await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
+        if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('agenda', Date.now() - inicioAgenda);
+        agendaOk = true;
+      } catch (error) {
+        aviso(etapa(2, `A agenda não abriu agora: ${String(error && error.message || error).slice(0, 120)}`), 58);
+      }
     }
 
     /* 3. Atendimentos: 3 meses anteriores. A agenda é baixada mesmo se este
-       passo falhar; a próxima abertura tenta de novo. */
+       passo falhar; a próxima abertura tenta de novo. Depois da primeira
+       abertura, os atendimentos podem já ter vindo em segundo plano. */
     let atendimentosOk = false;
     if (typeof sissBaixarAtendimentos === 'function') {
-      aviso(etapa(3, 'Baixando os atendimentos do SISS dos últimos 3 meses…'), 62);
-      const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
-      try {
-        await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
+      const atendimentosRecentes = !force && typeof sissAtendimentosRecente === 'function' && sissAtendimentosRecente(12);
+      if (atendimentosRecentes) {
+        aviso(etapa(3, 'Os atendimentos já estão neste computador (baixados há pouco).'), 70);
         atendimentosOk = true;
-      } catch (error) {
-        aviso(etapa(3, `Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`), 70);
+      } else {
+        aviso(etapa(3, 'Baixando os atendimentos do SISS dos últimos 3 meses…'), 62);
+        const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
+        try {
+          const inicioAtendimentos = Date.now();
+          await sissBaixarAtendimentos({ from: atdDe, to: hoje, onStep: aviso });
+          if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('atendimentos', Date.now() - inicioAtendimentos);
+          atendimentosOk = true;
+        } catch (error) {
+          aviso(etapa(3, `Os atendimentos não vieram agora: ${String(error && error.message || error).slice(0, 120)}`), 70);
+        }
       }
     }
 
@@ -520,7 +605,9 @@ async function sissPlanoInicial({ force = false } = {}) {
       if (typeof dimPecAutoFromButtonsNow === 'function') {
         aviso(etapa(4, 'Baixando os relatórios do dimensionamento…'), 78);
         try {
+          const inicioDim = Date.now();
           await dimPecAutoFromButtonsNow('production');
+          if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('dimensionamento', Date.now() - inicioDim);
           dimensionamentoOk = true;
           aviso(etapa(4, 'Relatórios do dimensionamento concluídos.'), 96);
         } catch (error) {

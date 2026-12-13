@@ -355,6 +355,7 @@ async function onboardingSissLogin() {
     const from = sissDiscoveryAddDays(today, -62);
     const to = sissDiscoveryAddDays(today, 31);
     const toBr = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+    const inicioAgenda = Date.now();
     const capture = await sissCapturarAgenda({
       user, password, challenge,
       from: toBr(from),
@@ -369,6 +370,15 @@ async function onboardingSissLogin() {
     const acessoAgenda = capture.acesso || { user, password, challenge };
     const applied = await applySissCapture(agenda.text, { referenceDate: today });
     if (!applied.ok) throw new Error(applied.error || 'A agenda do SISS veio vazia.');
+    if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('agenda', Date.now() - inicioAgenda);
+    if (state && state.integrations && state.integrations.siss) {
+      state.integrations.siss.lastSync = stampNow();
+      state.integrations.siss.status = 'connected';
+      state.integrations.siss.lastSource = 'SissOnline';
+    }
+    if (typeof sissReportRemember === 'function') {
+      sissReportRemember('AG0005', { from, to, registros: applied.events, origem: 'SissOnline' });
+    }
 
     ONBOARDING.sissOk = true;
     ONBOARDING.visitor = false;
@@ -465,12 +475,16 @@ async function onboardingStartCadastros(acesso, unit) {
     const label = document.querySelector('[data-onboarding-cadastros]');
     if (label) label.textContent = texto;
   };
+  let cadastrosOk = false;
   try {
+    const inicioCadastros = Date.now();
     const result = await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
     if (result.cancelado) {
       ONBOARDING.cadastrosState = 'cancelado';
       ONBOARDING.cadastrosNote = 'Busca de cadastros interrompida.';
     } else if (result.ok) {
+      cadastrosOk = true;
+      if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('cadastros', Date.now() - inicioCadastros);
       ONBOARDING.cadastrosState = 'done';
       ONBOARDING.cadastrosDone = result.built.meta.total;
       ONBOARDING.cadastrosNote = `Cadastros prontos: ${Number(result.built.meta.total).toLocaleString('pt-BR')} pessoas.`;
@@ -501,6 +515,39 @@ async function onboardingStartCadastros(acesso, unit) {
   } catch (error) {
     ONBOARDING.cadastrosState = 'error';
     ONBOARDING.cadastrosNote = `Os cadastros não vieram agora (${String(error && error.message || error).slice(0, 120)}). A agenda está pronta.`;
+  }
+  /* O login acabou de funcionar: aproveita a MESMA sessão do SissOnline
+     para baixar os atendimentos enquanto a pessoa termina de ler os
+     termos. É a etapa mais longa da primeira carga; feita agora, a
+     próxima abertura não começa tudo de novo. */
+  const cancelado = typeof sissCancelarDownload !== 'undefined' && sissCancelarDownload;
+  const semSiss = typeof state !== 'undefined' && state && state.dataMode === 'empty';
+  const recentes = typeof sissAtendimentosRecente === 'function' && sissAtendimentosRecente(12);
+  if (cadastrosOk && !cancelado && !semSiss && !recentes && typeof sissBaixarAtendimentos === 'function') {
+    const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+    const de = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
+    ONBOARDING.cadastrosNote = `${String(ONBOARDING.cadastrosNote || '').replace(/\.$/, '')}. Baixando os atendimentos do SISS…`;
+    const rotulo = document.querySelector('[data-onboarding-cadastros]');
+    if (rotulo) rotulo.textContent = ONBOARDING.cadastrosNote;
+    const inicioAtendimentos = Date.now();
+    try {
+      await sissBaixarAtendimentos({
+        user: acesso.user,
+        password: acesso.password,
+        challenge: acesso.challenge,
+        from: de,
+        to: hoje,
+        onStep: texto => {
+          ONBOARDING.cadastrosNote = texto;
+          const alvo = document.querySelector('[data-onboarding-cadastros]');
+          if (alvo) alvo.textContent = texto;
+        }
+      });
+      if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('atendimentos', Date.now() - inicioAtendimentos);
+      ONBOARDING.cadastrosNote = 'Cadastros e atendimentos do SISS prontos.';
+    } catch (error) {
+      ONBOARDING.cadastrosNote = 'Cadastros prontos. Os atendimentos entram na próxima atualização.';
+    }
   }
   const label = document.querySelector('[data-onboarding-cadastros]');
   if (label) label.textContent = ONBOARDING.cadastrosNote;

@@ -1086,6 +1086,29 @@ namespace Jaci
             catch (Exception ex) { return "erro: " + ex.Message; }
         }
 
+        /* "Apagar tudo" na interface também precisa remover a base que o
+           host guarda FORA do perfil do WebView2. Sem isso, o arquivo
+           siss-base.json voltava na primeira tela depois de reiniciar — o
+           mesmo motivo pelo qual a base sobrevive a desinstalar e instalar
+           de novo (a pasta %LOCALAPPDATA% não é da embalagem MSIX). */
+        public string ClearSissBase()
+        {
+            try
+            {
+                string file = BaseFilePath();
+                string dir = Path.GetDirectoryName(file);
+                if (Directory.Exists(dir))
+                {
+                    foreach (string caminho in Directory.GetFiles(dir, "siss-base.json*"))
+                    {
+                        try { File.Delete(caminho); } catch { }
+                    }
+                }
+                return "ok";
+            }
+            catch (Exception ex) { return "erro: " + ex.Message; }
+        }
+
         /* Motor do WhatsApp: a pagina descobre porta e token por aqui e
            dispara a subida na primeira consulta. */
         public string WhatsAppInfo()
