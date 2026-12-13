@@ -206,63 +206,54 @@ async function sissTestarAcesso({ slot = 'principal', user, password, challenge,
       item('agenda', 'Agenda', false, detalhe);
     }
 
-    passo('Conferindo os cadastros do Power BI…', 55);
-    let arquivosCadastro = {};
+    /* O Power BI tem a mesma grade paginada do SISS e também aceita mostrar
+       100 registros de uma vez. Uma leitura da lista confirma cadastro,
+       duplicidades e procedimentos sem baixar arquivo nenhum. */
+    passo('Conferindo a lista de relatórios do Power BI…', 55);
+    let listaPowerBi = [];
+    let erroPowerBi = '';
     try {
-      const resposta = await sissNativeCadastros({
+      const resposta = await sissNativeListaPowerBi({
         user: acesso.user,
         password: acesso.password,
         challenge: acesso.challenge,
-        alvo: 'todos',
-        onStep: mensagem => passo(mensagem, 62),
-        pullText: false,
-        markCaps: false
+        onStep: mensagem => passo(mensagem, 62)
       });
-      const chaves = new Set((resposta.arquivos || []).map(item => item.chave));
-      arquivosCadastro = {
-        cadastro: chaves.has('cadastro'),
-        condicoes: chaves.has('condicoes'),
-        usuario: chaves.has('usuario'),
-        duplicidades: chaves.has('duplicidades')
-      };
-      const arquivosFinal = Object.assign({}, capsAtuais.cadastrosArquivos || {}, arquivosCadastro);
-      const cadastroOk = arquivosCadastro.cadastro || arquivosCadastro.condicoes || arquivosCadastro.usuario;
-      const duplicidadesOk = arquivosCadastro.duplicidades;
+      listaPowerBi = resposta.relatorios || [];
+    } catch (error) {
+      erroPowerBi = String(error && error.message || error);
+    }
+    if (listaPowerBi.length) {
+      const naLista = chave => listaPowerBi.some(item => item && item.chave === chave && item.nalista);
+      const cadastroOk = naLista('cadastro');
+      const duplicidadesOk = naLista('duplicidades');
+      const procedimentosOk = naLista('procedimentos');
+      const arquivosFinal = Object.assign({}, capsAtuais.cadastrosArquivos || {}, {
+        cadastro: cadastroOk,
+        condicoes: cadastroOk,
+        usuario: cadastroOk,
+        duplicidades: duplicidadesOk
+      });
       anotar('cadastros', cadastroOk, { cadastrosArquivos: arquivosFinal });
       anotar('duplicidades', duplicidadesOk, { cadastrosArquivos: arquivosFinal });
-      const quantos = ['cadastro', 'condicoes', 'usuario'].filter(chave => arquivosCadastro[chave]).length;
-      const faltando = (resposta.info && resposta.info.faltando) || [];
+      anotar('procedimentos', procedimentosOk);
       item('cadastros', 'Cadastros', cadastroOk,
-        `${quantos}/3 arquivos lidos${faltando.length ? `; o SISS não mostrou ${faltando.join(', ')}` : ''}.`);
-      if (cadastroOk && quantos < 3) resultado.faltando.push(`Cadastros: ${quantos}/3`);
+        cadastroOk
+          ? 'Relatório de cadastro na lista do Power BI.'
+          : 'O relatório de cadastro não apareceu na lista do Power BI.');
       item('duplicidades', 'Duplicidades', duplicidadesOk,
-        duplicidadesOk ? 'Relatório de duplicidades lido.' : 'O SISS não mostrou o relatório de duplicidades para esta conta.');
-    } catch (error) {
-      const detalhe = String(error && error.message || error);
-      anotar('cadastros', false);
-      anotar('duplicidades', false);
-      item('cadastros', 'Cadastros', false, detalhe);
-      item('duplicidades', 'Duplicidades', false, detalhe);
-    }
-
-    passo('Conferindo o painel de procedimentos…', 80);
-    try {
-      const resposta = await sissNativeCadastros({
-        user: acesso.user,
-        password: acesso.password,
-        challenge: acesso.challenge,
-        alvo: 'procedimentos',
-        onStep: mensagem => passo(mensagem, 88),
-        pullText: false,
-        markCaps: false
-      });
-      const ok = (resposta.arquivos || []).some(item => item && item.chave === 'procedimentos');
-      anotar('procedimentos', ok);
-      item('procedimentos', 'Procedimentos (Power BI)', ok,
-        ok ? 'Painel de procedimentos lido.' : 'O SissOnline não devolveu o painel de procedimentos.');
-    } catch (error) {
-      anotar('procedimentos', false);
-      item('procedimentos', 'Procedimentos (Power BI)', false, String(error && error.message || error));
+        duplicidadesOk
+          ? 'Relatório de duplicidades na lista do Power BI.'
+          : 'O relatório de duplicidades não apareceu na lista do Power BI.');
+      item('procedimentos', 'Procedimentos (Power BI)', procedimentosOk,
+        procedimentosOk
+          ? 'Painel de procedimentos na lista do Power BI.'
+          : 'O painel de procedimentos não apareceu na lista do Power BI.');
+    } else {
+      const detalhe = erroPowerBi || 'A lista do Power BI não respondeu.';
+      item('cadastros', 'Cadastros', null, detalhe);
+      item('duplicidades', 'Duplicidades', null, detalhe);
+      item('procedimentos', 'Procedimentos (Power BI)', null, detalhe);
     }
 
     resultado.ok = resultado.itens.some(item => item.ok === true);

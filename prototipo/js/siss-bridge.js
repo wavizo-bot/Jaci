@@ -438,7 +438,9 @@ async function sissNativeCadastrosNow({ user, password, challenge, alvo = 'todos
   if (!host || typeof host.StartCadastros !== 'function') {
     throw new Error('Esta versão não tem a captura de cadastros do SissOnline.');
   }
-  const operacao = diagOp('siss', 'Download dos cadastros do Power BI', {
+  const operacao = diagOp('siss', alvo === 'lista'
+    ? 'Lista de relatórios do Power BI'
+    : 'Download dos cadastros do Power BI', {
     conta: sissMaskUser(user),
     alvo
   });
@@ -470,7 +472,9 @@ async function sissNativeCadastrosNow({ user, password, challenge, alvo = 'todos
     if (state === 'done' || state === 'erro') break;
     if (!avisouBaixando && typeof onStep === 'function') {
       avisouBaixando = true;
-      onStep('Baixando os cadastros do Power BI…');
+      onStep(alvo === 'lista'
+        ? 'Conferindo a lista de relatórios do Power BI…'
+        : 'Baixando os cadastros do Power BI…');
     }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
@@ -527,13 +531,40 @@ async function sissNativeCadastrosNow({ user, password, challenge, alvo = 'todos
     arquivos: arquivos.map(item => `${item.chave}:${Number(item.linhas) || 0}`),
     linhas: arquivos.reduce((soma, item) => soma + (Number(item.linhas) || 0), 0)
   };
-  if (faltando.length) {
+  if (alvo === 'lista') {
+    const lista = Array.isArray(info.relatorios) ? info.relatorios : [];
+    const vistos = lista.filter(item => item && item.nalista).map(item => item.chave);
+    if (vistos.length < lista.length) {
+      operacao.aviso(`a conta não viu ${lista.length - vistos.length} relatório(s) do Power BI`, { vistos });
+    } else {
+      operacao.ok(`${vistos.length} relatórios do Power BI na lista`, { vistos });
+    }
+  } else if (faltando.length) {
     detalhes.faltando = faltando;
     operacao.aviso(`o acesso não viu ${faltando.length} relatório${faltando.length === 1 ? '' : 's'}`, detalhes);
   } else {
     operacao.ok(`${arquivos.length} arquivo${arquivos.length === 1 ? '' : 's'}`, detalhes);
   }
   return { info, arquivos };
+}
+
+/* Confere, sem baixar nenhum arquivo, quais relatórios do Power BI a conta
+   vê. A lista do Power BI usa a mesma grade paginada do SISS e aceita mostrar
+   100 registros de uma vez pelo seletor do próprio site. */
+async function sissNativeListaPowerBi(options = {}) {
+  return sissNaFilaSiss(() => sissNativeListaPowerBiNow(options));
+}
+async function sissNativeListaPowerBiNow({ user, password, challenge, onStep } = {}) {
+  const resposta = await sissNativeCadastrosNow({
+    user,
+    password,
+    challenge,
+    alvo: 'lista',
+    pullText: false,
+    markCaps: false,
+    onStep
+  });
+  return { relatorios: (resposta.info && resposta.info.relatorios) || [] };
 }
 
 /* ---------------- texto convertido do capturador ---------------- */

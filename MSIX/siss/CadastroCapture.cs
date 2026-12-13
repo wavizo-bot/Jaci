@@ -20,12 +20,21 @@ namespace AcompanhamentoConsultas
         public int Linhas;             // linhas de dados (sem cabeçalho)
     }
 
+    /* Um relatório que a conta vê na lista do Power BI, sem baixar nada. */
+    public sealed class JaciCadastroLista
+    {
+        public string Chave = "";      // cadastro, duplicidades, procedimentos...
+        public string Nome = "";       // nome exato usado na grade
+        public bool NaLista;
+    }
+
     public sealed class JaciCadastroResultado
     {
         public bool Ok;
         public string Erro = "";
         public List<string> Faltando = new List<string>();
         public List<JaciCadastroArquivo> Arquivos = new List<JaciCadastroArquivo>();
+        public List<JaciCadastroLista> Relatorios = new List<JaciCadastroLista>();
     }
 
     /* Os scripts de login (cartão + desafio) e os utilitários de execução
@@ -237,8 +246,7 @@ namespace AcompanhamentoConsultas
             "MONITORAMENTO DE ATENDIMENTOS (ADMISSÕES) - ATENÇÃO BÁSICA E ESPECIALIZADA";
 
         /* Cada página: chave do arquivo, nome exato, trechos proibidos e as
-           colunas que identificam a tabela certa dentro da página. */
-        private static readonly string[][] PaginasCadastro =
+           colunas que identificam a tabela certa dentro da página. */        private static readonly string[][] PaginasCadastro =
         {
             new[] { "cadastro",    "CADASTRO - ANÁLISE DETALHADA", "", "ESTABELECIMENTO|LOGRADOURO" },
             new[] { "condicoes",   "INFORMAÇÕES QUESTIONÁRIO AUTO REFERIDO", "", "DOENÇA CARDÍACA|USUÁRIO SAÚDE NOME" },
@@ -272,6 +280,19 @@ namespace AcompanhamentoConsultas
         private static readonly string[][] PaginasAdmissoes =
         {
             new[] { "admissoes", "ATENDIMENTOS POR DIAGNÓSTICO, FAIXA ETÁRIA E SEXO", "", "FAIXA|SEXO" }
+        };
+
+        /* Relatórios do Power BI que o teste de acesso confere na lista. A
+           chave é a mesma dos arquivos baixados; os trechos proibidos evitam
+           confundir o relatório com a versão "consolidado" ou "domiciliar",
+           que são outros relatórios. */
+        private static readonly string[][] AlvosPowerBi =
+        {
+            new[] { "cadastro", RelatorioCadastro, "CONSOLIDADO", "DOMICILIAR" },
+            new[] { "duplicidades", RelatorioDuplicidades, "", "" },
+            new[] { "procedimentos", RelatorioProcedimentos, "", "" },
+            new[] { "tempo-amb", RelatorioTempoAmb, "CONSOLIDADO", "" },
+            new[] { "admissoes", RelatorioAdmissoes, "CONSOLIDADO", "" }
         };
 
         private static string _log = "";
@@ -704,6 +725,15 @@ namespace AcompanhamentoConsultas
         {
             Listar(core);
 
+            /* Pedido do teste de acesso: só lê a lista do Power BI, sem baixar
+               nenhum arquivo. A grade pagina de 10 em 10, mas o seletor do
+               próprio site mostra 100 de uma vez. */
+            if (alvo == "lista")
+            {
+                ListarSomenteLista(core, resultado);
+                return;
+            }
+
             /* Pedido específico do dimensionamento: só o painel de
                procedimentos por profissional. */
             if (alvo == "procedimentos")
@@ -1052,6 +1082,117 @@ namespace AcompanhamentoConsultas
             Thread.Sleep(4000);
 
             ExportarPaginas(core, nomeAlvo, paginas, resultado);
+        }
+
+        /* Lê a lista do Power BI sem baixar arquivo nenhum. A grade pagina de
+           10 em 10, então pede 100 ao próprio seletor do site e, para o que
+           ainda faltar, usa a caixa de pesquisa — o mesmo caminho de
+           ScriptAbrirRelatorio. Devolve "OK|linhas|chave=1;chave=0". */
+        private static void ListarSomenteLista(CoreWebView2 core, JaciCadastroResultado resultado)
+        {
+            string grade = SissLogin.Assistido(core, ScriptListaPowerBi(), 90000, null, out _);
+            Logar("lista power bi: " + SissLogin.Sanear(grade));
+
+            string[] partes = (grade ?? "").Split('|');
+            if (!grade.StartsWith("OK|", StringComparison.Ordinal) || partes.Length < 3)
+            {
+                throw new Exception("A lista de relatórios do Power BI não abriu: "
+                    + SissLogin.Sanear(grade));
+            }
+
+            Dictionary<string, bool> achados = new Dictionary<string, bool>();
+            foreach (string par in partes[2].Split(';'))
+            {
+                int igual = par.IndexOf('=');
+                if (igual <= 0) continue;
+                achados[par.Substring(0, igual)] = par.Substring(igual + 1) == "1";
+            }
+            for (int i = 0; i < AlvosPowerBi.Length; i++)
+            {
+                string chave = AlvosPowerBi[i][0];
+                bool naLista;
+                achados.TryGetValue(chave, out naLista);
+                resultado.Relatorios.Add(new JaciCadastroLista
+                {
+                    Chave = chave,
+                    Nome = AlvosPowerBi[i][1],
+                    NaLista = naLista
+                });
+                Logar("power bi " + chave + ": "
+                    + (naLista ? "na lista" : "NAO apareceu"));
+            }
+        }
+
+        private static string ScriptListaPowerBi()
+        {
+            StringBuilder alvos = new StringBuilder();
+            for (int i = 0; i < AlvosPowerBi.Length; i++)
+            {
+                if (i > 0) alvos.Append(',');
+                alvos.Append("[\"").Append(EscaparJs(AlvosPowerBi[i][0])).Append("\",")
+                     .Append(SissLogin.Literal(AlvosPowerBi[i][1])).Append(',')
+                     .Append(SissLogin.Literal(AlvosPowerBi[i][2])).Append(',')
+                     .Append(SissLogin.Literal(AlvosPowerBi[i][3])).Append(']');
+            }
+            return
+                "(async function(){" +
+                "function dorme(ms){return new Promise(function(r){setTimeout(r,ms);});}" +
+                "var ALVOS=[" + alvos + "];" +
+                "var norm=function(s){return String(s||'').normalize('NFD')" +
+                ".replace(/[\\u0300-\\u036f]/g,'').replace(/\\s+/g,' ').trim().toUpperCase();};" +
+                "var g=null;" +
+                "for(var i=0;i<80&&!g;i++){g=document.getElementById('gridRelatorios');if(!g){await dorme(250);}}" +
+                "if(!g){return 'FALHA;a lista de relatorios do Power BI nao abriu';}" +
+                "function linhas(){return [].slice.call(g.querySelectorAll('tbody tr'));}" +
+                "function nomes(){var ls=linhas();var out=[];" +
+                "for(var i=0;i<ls.length;i++){out.push(norm(ls[i].innerText));}return out;}" +
+                "function casar(achados){" +
+                "var ls=nomes();" +
+                "for(var i=0;i<ls.length;i++){" +
+                "for(var j=0;j<ALVOS.length;j++){" +
+                "var nome=norm(ALVOS[j][1]);var p1=norm(ALVOS[j][2]);var p2=norm(ALVOS[j][3]);" +
+                "if(ls[i].indexOf(nome)===0&&(!p1||ls[i].indexOf(p1)<0)" +
+                "&&(!p2||ls[i].indexOf(p2)<0)&&achados.indexOf(ALVOS[j][0])<0){" +
+                "achados.push(ALVOS[j][0]);}}}}" +
+                "for(var j=0;j<40&&!linhas().length;j++){await dorme(250);}" +
+                "var achados=[];" +
+                "var sel=document.querySelector('select[name=gridRelatorios_length]');" +
+                "if(sel){try{sel.value='100';sel.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}" +
+                "try{if(window.jQuery){jQuery(sel).val('100').trigger('change');}}catch(e){}}" +
+                "var antes=-1,parado=0;" +
+                "for(var k=0;k<40;k++){" +
+                "var n=linhas().length;" +
+                "if(n===antes&&n>0){parado++;if(parado>=6){break;}}else{parado=0;antes=n;}" +
+                "await dorme(250);}" +
+                "casar(achados);" +
+                "var faltam=[];" +
+                "for(var x=0;x<ALVOS.length;x++){if(achados.indexOf(ALVOS[x][0])<0){faltam.push(x);}}" +
+                "if(faltam.length&&linhas().length>0){" +
+                "var inp=document.querySelector('#gridRelatorios_filter input');" +
+                "if(inp){" +
+                "for(var y=0;y<faltam.length;y++){" +
+                "var alvo=ALVOS[faltam[y]];" +
+                "try{inp.value=alvo[1];inp.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "inp.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'a'}));" +
+                "if(window.jQuery){jQuery(inp).val(alvo[1]).trigger('keyup').trigger('input').trigger('change');}}" +
+                "catch(e){}" +
+                "for(var z=0;z<12;z++){await dorme(200);var ls=nomes();var achou=false;" +
+                "var nome2=norm(alvo[1]);var p1=norm(alvo[2]);var p2=norm(alvo[3]);" +
+                "for(var q=0;q<ls.length;q++){" +
+                "if(ls[q].indexOf(nome2)===0&&(!p1||ls[q].indexOf(p1)<0)" +
+                "&&(!p2||ls[q].indexOf(p2)<0)){achou=true;break;}}" +
+                "if(achou){achados.push(alvo[0]);break;}}" +
+                "}" +
+                "try{inp.value='';inp.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "if(window.jQuery){jQuery(inp).val('').trigger('keyup').trigger('input').trigger('change');}}" +
+                "catch(e){}" +
+                "}" +
+                "}" +
+                "var partes=[];" +
+                "for(var w=0;w<ALVOS.length;w++){" +
+                "partes.push(ALVOS[w][0]+'='+(achados.indexOf(ALVOS[w][0])>=0?'1':'0'));}" +
+                "return 'OK|'+linhas().length+'|'+partes.join(';');" +
+                "})()";
         }
 
         /* A grade de relatórios pagina de 10 em 10. Digita o nome procurado na
@@ -1548,6 +1689,15 @@ namespace AcompanhamentoConsultas
                   .Append("\",\"relatorio\":\"").Append(Json(a.Relatorio))
                   .Append("\",\"linhas\":").Append(a.Linhas)
                   .Append(",\"chars\":").Append(a.Texto.Length).Append('}');
+            }
+            sb.Append("],\"relatorios\":[");
+            for (int i = 0; i < resultado.Relatorios.Count; i++)
+            {
+                JaciCadastroLista r = resultado.Relatorios[i];
+                if (i > 0) sb.Append(',');
+                sb.Append("{\"chave\":\"").Append(Json(r.Chave))
+                  .Append("\",\"nome\":\"").Append(Json(r.Nome))
+                  .Append("\",\"nalista\":").Append(r.NaLista ? "true" : "false").Append('}');
             }
             sb.Append("]}");
             return sb.ToString();

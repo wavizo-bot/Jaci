@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.12 (beta) - 13/12/2026
+Versão 0.1.13 (beta) - 13/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.12 - beta)
+2. ESTADO ATUAL (0.1.13 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,29 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.13 — beta):
+
+- O teste de acesso também ficou curto no Power BI. A lista de relatórios do
+  Power BI usa a mesma grade paginada do SISS e aceita mostrar 100 registros
+  pelo próprio seletor; o Jaci agora lê essa lista e confere cadastro,
+  duplicidades, procedimentos, tempo de admissão e admissões sem baixar
+  arquivo nenhum. Se algum nome não estiver na primeira leva, a busca da
+  própria grade confirma o restante.
+- Isso substitui as duas etapas que baixavam os cadastros e o painel de
+  procedimentos. O teste de acesso deixou de abrir quatro sessões e passou a
+  abrir três (lista do SISS, agenda e lista do Power BI), sem os minutos de
+  exportação.
+- Teste ao vivo no app 0.1.13.0: a conta de apoio viu os cinco relatórios do
+  Power BI (cadastro, duplicidades, procedimentos, tempo de admissão e
+  admissões) em 22 s, contando o login. A conta principal viu só o cadastro
+  em 24 s; duplicidades, procedimentos, tempo de admissão e admissões não
+  aparecem para ela.
+- Teste completo do acesso no app 0.1.13.0: a conta de apoio passou por tudo
+  em 1 min 20 s — 12/12 relatórios de atendimento, agenda, cadastro,
+  duplicidades e procedimentos — sem baixar os arquivos do Power BI.
+- Pacote: entregas/windows/Jaci_0.1.13.0_x64.msix, SHA256
+  11373199CB39A59DC7453CA523808F9C1F6F72B47A71ACAC74016D63B10F94BC.
 
 Nesta entrega (0.1.12 — beta):
 
@@ -877,7 +900,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.12.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.13.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

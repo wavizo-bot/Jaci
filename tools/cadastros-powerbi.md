@@ -86,6 +86,12 @@ Chaves Varjão (uma única linha em `/unidades`).
 4. **Relatório embutido** (`/PowerBI/ReportEmbedded.html`): página → menu do
    visual → **Exportar dados** → **.xlsx** → **Exportar**.
 
+A grade pagina de 10 em 10 como a do `/Relatorios`, mas o seletor
+**Exibir 10/25/50/100 registros** do próprio site mostra todos de uma vez. O
+Jaci usa isso para conferir acesso sem baixar nada: `alvo: "lista"` lê os
+nomes das linhas e, se algum não vier na primeira leva, pesquisa o nome na
+caixa da grade (`#gridRelatorios_filter input`).
+
 Navegar direto para `/PowerBI/RelatoriosPowerBI` **não** popula a grade. O
 caminho que funciona é `/start` e então
 `MenuController.CallSubmit('PowerBI/RelatoriosPowerBI?10113')`.
@@ -168,7 +174,8 @@ dd/mm/aaaa e acentos preservados.
   (o `SissCapture.cs` dele não é alterado nem copiado).
 - `MSIX/src/Launcher.cs` → `StartCadastros`, `CadastroState`, `CadastroInfo`,
   `CadastroChunk`.
-- `prototipo/js/siss-bridge.js` → `sissNativeCadastros`.
+- `prototipo/js/siss-bridge.js` → `sissNativeCadastros` e
+  `sissNativeListaPowerBi` (só a lista, sem exportar).
 - `prototipo/js/siss-download.js` → fluxo de download, segundo acesso e
   mensagens.
 - `prototipo/js/import-siss.js` → importador que lê `.csv`, `.tsv`, `.txt` e
