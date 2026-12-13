@@ -647,6 +647,10 @@ namespace AcompanhamentoConsultas
                 "if(n&&c3&&drop){" +
                 "var chks=[].slice.call(drop.querySelectorAll('input[type=checkbox]'));" +
                 "var escolhida=null;" +
+                "if(ctl==='03'){" +
+                /* ctl03 é o estabelecimento: vale só a unidade do Perfil (ou a
+                   única disponível na conta de apoio). Marcar todas aqui é o
+                   que fazia o PC0005 rodar para todas as unidades. */
                 "for(var q=0;q<chks.length;q++){" +
                 "var cq=chks[q];" +
                 "var rotq=String((cq.parentElement&&cq.parentElement.innerText)||cq.value||'').replace(/\\s+/g,' ').trim();" +
@@ -654,7 +658,28 @@ namespace AcompanhamentoConsultas
                 ".replace(/[\\u0300-\\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');" +
                 "if(UEN&&vq.indexOf(UEN)>=0){escolhida=cq;break;}}" +
                 "if(!escolhida&&chks.length===1){escolhida=chks[0];}" +
-                "if(escolhida){" +
+                "}" +
+                /* Demais listas (cargo, especialidade, profissional…) o SISS
+                   abre vazias. Relatório com parâmetro obrigatório em branco
+                   não gera: o View Report dispara um postback que nunca
+                   responde e o WebView para de aceitar scripts. Marcar todas
+                   é o mesmo que "Selecionar tudo" e é o que os relatórios
+                   de atendimento/agendamento esperam. */
+                "var todas=(ctl!=='03'&&chks.length>0);" +
+                "if(todas){" +
+                "var all=$id(base+'_divDropDown_ctl00');" +
+                "if(all){" +
+                "chks.forEach(function(c){c.checked=true;});" +
+                "all.checked=true;" +
+                "try{c3.OnSelectAllClick(all);}catch(e){}" +
+                "}else{" +
+                "chks.forEach(function(c){c.checked=true;});" +
+                "try{c3.OnValidValueClick(chks[0],null);}catch(e){}" +
+                "}" +
+                "try{c3.UpdateTextBoxWithDisplayValue();}catch(e){}" +
+                "if(!(await postComum(function(){c3.TriggerPostBackScript();}))){" +
+                "vazias.push(ctl+':postback');}" +
+                "}else if(escolhida){" +
                 "escolhida.checked=true;" +
                 "try{c3.OnValidValueClick(escolhida,null);}catch(e){}" +
                 "try{c3.UpdateTextBoxWithDisplayValue();}catch(e){}" +
@@ -863,7 +888,7 @@ namespace AcompanhamentoConsultas
             int anterior = -1;
             int estavel = 0;
             int vazios = 0;
-            int falhasSeguidas = 0;
+            DateTime falhasDesde = DateTime.MinValue;
             string ultimo = "";
             List<string> vistos = new List<string>();
             while (DateTime.UtcNow < limite)
@@ -875,20 +900,22 @@ namespace AcompanhamentoConsultas
                 ultimo = estado;
                 if (estado.StartsWith("FALHA", StringComparison.Ordinal))
                 {
-                    falhasSeguidas++;
-                    /* 60 leituras seguidas sem resposta (90 s) já provam que
-                       o viewer travou; não adianta esperar o teto inteiro. */
-                    if (falhasSeguidas >= 60)
+                    if (falhasDesde == DateTime.MinValue) falhasDesde = DateTime.UtcNow;
+                    /* Cada leitura sem resposta já custou 20 s. Contar falhas
+                       não serve (15 tentativas = 5 minutos): o teto é o tempo
+                       real sem a página responder. 2 minutos bastam para
+                       provar que o viewer travou. */
+                    if ((DateTime.UtcNow - falhasDesde).TotalSeconds >= 120)
                     {
                         string url = "";
                         try { url = core.Source ?? ""; } catch { }
-                        throw new Exception("Geração de " + codigo + ": o Report Viewer não respondeu em 90 s ("
+                        throw new Exception("Geração de " + codigo + ": o Report Viewer não respondeu em 2 minutos ("
                             + SissLogin.Sanear(url) + ").");
                     }
                 }
                 else
                 {
-                    falhasSeguidas = 0;
+                    falhasDesde = DateTime.MinValue;
                 }
                 if (estado.StartsWith("FALHA", StringComparison.Ordinal) &&
                     _dialogo.IndexOf("cannot be blank", StringComparison.OrdinalIgnoreCase) >= 0)

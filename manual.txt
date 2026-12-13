@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.10 (beta) - 13/12/2026
+Versão 0.1.11 (beta) - 13/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.10 - beta)
+2. ESTADO ATUAL (0.1.11 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,31 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.11 — beta):
+
+- Correção do AT0000 (Listagem de Agendamentos), que falhava com "o
+  relatório não terminou em 5 minutos". Causa: desde a 0.1.1.8, ao ajustar
+  o PC0005, o preenchimento dos parâmetros de múltipla escolha passou a
+  marcar só o valor que contivesse o nome da unidade. Cargo, especialidade
+  e profissional (ctl05, ctl07 e ctl09) não têm nada a ver com a unidade e
+  ficavam vazios; o SISS aceita o clique em View Report, mas nunca gera o
+  relatório e o Report Viewer para de responder a scripts. O log de
+  captura dos dias 01 a 07/12 mostrava 05=1974c, 07=1407c e 09=152c
+  (selecionar tudo); em 13/12 apareceu "sem-correspondência" e o travamento.
+- Agora só o ctl03 (estabelecimento) usa a regra da unidade. As demais
+  listas marcam todas as opções, como "Selecionar tudo", que é o que os
+  relatórios esperam. A regra antiga do PC0005 continua valendo.
+- A espera de 5 minutos virou 2 minutos quando a página para de responder,
+  contando tempo real e não número de tentativas (cada leitura custa 20 s,
+  então o corte antigo de 60 leituras nunca disparava).
+- Teste ao vivo no app 0.1.11.0: AT0000 com a conta salva, período de
+  12/10/2026 a 13/01/2027, unidade Clínica da Família II Almerinda Chaves
+  Varjão; filtros 05=1974c, 07=1382c, 09=152c; relatório pronto em 9 s,
+  1.129.175 caracteres, 3.303 linhas guardadas em 41 s; registro técnico
+  sem falhas.
+- Pacote: entregas/windows/Jaci_0.1.11.0_x64.msix, SHA256
+  FEE41634D618BBF035988CA3E5CA07E01241E9CE055EFD930AF2223839628899.
 
 Nesta entrega (0.1.10 — beta):
 
@@ -826,7 +851,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.10.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.11.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.
