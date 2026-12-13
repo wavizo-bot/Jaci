@@ -52,7 +52,7 @@ const WA_RULE_EVENTS = [
   },
   {
     id: 'cadastros', group: 'base', title: 'Cadastro mudou',
-    hint: 'Envia um resumo das mudanças dentro do território escolhido.',
+    hint: 'Envia um resumo das alterações dentro do território escolhido.',
     icon: 'database', tone: 'amber'
   },
   {
@@ -66,7 +66,7 @@ const WA_RULE_GROUPS = [
   { id: 'agenda', title: 'Agenda e consultas', description: 'Lembretes, faltas e cancelamentos da Minha agenda e do SISS.' },
   { id: 'grupos', title: 'Grupos e encontros', description: 'Datas dos grupos do Jaci e faltas informadas pelo SISS.' },
   { id: 'guias', title: 'Guias de exames', description: 'Guias com a equipe e exames de quem já recebeu a guia.' },
-  { id: 'base', title: 'Cadastros', description: 'O que muda na base de cadastros deste computador.' },
+  { id: 'base', title: 'Cadastros', description: 'O que muda nas fichas que já estão na base deste computador.' },
   { id: 'campanha', title: 'Campanhas', description: 'Mensagens pontuais para um público escolhido.' }
 ];
 
@@ -105,6 +105,18 @@ function waRulesEnsure() {
   if (!wa.ruleLast || typeof wa.ruleLast !== 'object') wa.ruleLast = {};
   if (!wa.cadastroSnapshot || typeof wa.cadastroSnapshot !== 'object') wa.cadastroSnapshot = null;
   if (!Array.isArray(wa.cadastroPending)) wa.cadastroPending = [];
+  /* O formato antigo da conferência podia marcar cadastro novo como
+     alterado e não guardava a versão. Ao atualizar, recomeça a referência
+     sem enviar avisos retroativos da base inteira. */
+  if (wa.cadastroSnapshot && wa.cadastroSnapshot.v !== 2) {
+    wa.cadastroSnapshot = null;
+    wa.cadastroPending = [];
+  }
+  /* "Cadastro mudou" trabalha só com ficha que já existia e teve um dado
+     alterado. Entradas e saídas antigas na fila não entram no resumo. */
+  if (wa.cadastroPending.some(event => !event || event.kind !== 'alterado')) {
+    wa.cadastroPending = wa.cadastroPending.filter(event => event && event.kind === 'alterado');
+  }
   if (typeof wa.ruleRunning !== 'boolean') wa.ruleRunning = false;
   if (typeof wa.ui !== 'object') wa.ui = {};
   if (typeof wa.ui.rulesFilter !== 'string') wa.ui.rulesFilter = '';
@@ -737,11 +749,27 @@ function waCadastroHash(text) {
   return (hash >>> 0).toString(36);
 }
 
+/* A mesma ficha precisa ser reconhecida entre duas conferências. O id
+   interno (pr1, pr2…) muda quando a base é reordenada ou um cadastro novo
+   entra no meio; por isso a chave usa o cartão, o CNS, o CPF ou, por
+   último, nome + nascimento. */
+function waCadastroKey(patient) {
+  const cadastro = waDigits(patient.cadastro);
+  if (cadastro) return `c:${cadastro}`;
+  const cns = waDigits(patient.cns);
+  if (cns) return `s:${cns}`;
+  const cpf = waDigits(patient.cpf);
+  if (cpf) return `f:${cpf}`;
+  return `n:${normalize(patient.name || '')}|${patient.birth || ''}`;
+}
+
 function waCadastroSignature(patient) {
+  /* Só dados da própria ficha. Área, microárea e "incompleto" são
+     derivados do território importado e mudam em massa quando a planilha
+     é atualizada; isso não é uma alteração de cadastro. */
   return waCadastroHash([
     patient.name, patient.phone, patient.cns, patient.cpf, patient.birth,
-    patient.street, patient.number, patient.neighborhood, patient.team,
-    patient.microarea, patient.incomplete ? '1' : '0'
+    patient.street, patient.number, patient.neighborhood
   ].join('\u0001'));
 }
 
@@ -770,32 +798,32 @@ function waCadastroScan() {
   const byKey = {};
   const areas = {};
   patients.forEach(patient => {
-    const key = waDigits(patient.cadastro) || patient.id;
-    const sig = waCadastroSignature(patient);
-    current[key] = sig;
+    const key = waCadastroKey(patient);
+    current[key] = waCadastroSignature(patient);
     byKey[key] = patient;
     areas[key] = waCadastroSnapshotEntry(patient);
   });
   const before = wa.cadastroSnapshot;
-  const beforeAreas = before && before.areas ? before.areas : {};
-  wa.cadastroSnapshot = { at: new Date().toISOString(), map: current, areas };
-  if (!before || !before.map) return;
+  wa.cadastroSnapshot = { v: 2, at: new Date().toISOString(), map: current, areas };
+  /* Primeira conferência ou formato antigo: só grava a referência, sem
+     transformar a base inteira em aviso. */
+  if (!before || before.v !== 2 || !before.map) return;
   const events = [];
   Object.keys(current).forEach(key => {
+    /* Cadastro que não existia na conferência anterior é novo, não é
+       modificação. "Cadastro mudou" avisa apenas ficha que já existia e
+       teve um dado alterado. */
+    if (!before.map[key] || before.map[key] === current[key]) return;
     const patient = byKey[key];
     const info = areas[key] || {};
-    if (!before.map[key]) {
-      events.push(Object.assign({ kind: 'novo', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) }, info));
-    } else if (before.map[key] !== current[key]) {
-      events.push(Object.assign({ kind: 'alterado', key, cadastro: key, name: patient.name, detail: waCadastroDetail(patient) }, info));
-    }
+    events.push(Object.assign({
+      kind: 'alterado', key,
+      cadastro: patient.cadastro || patient.cns || '',
+      name: patient.name, detail: waCadastroDetail(patient)
+    }, info));
   });
-  Object.keys(before.map).forEach(key => {
-    if (!current[key]) {
-      const info = beforeAreas[key] || {};
-      events.push(Object.assign({ kind: 'removido', key, cadastro: key, name: info.name || '', detail: '' }, info));
-    }
-  });
+  /* Quem saiu da base também não é uma modificação de ficha. O aviso é
+     sobre dado alterado, não sobre entrada ou saída de cadastro. */
   if (events.length) {
     wa.cadastroPending = wa.cadastroPending.concat(events.map(item => Object.assign({ at: new Date().toISOString() }, item)));
   }
@@ -807,7 +835,11 @@ function waCadastroScan() {
 function waCadastroEventScopeInfo(event) {
   if (event && (event.area || event.micro || event.team)) return event;
   const patients = typeof PATIENTS !== 'undefined' ? PATIENTS : [];
-  const patient = patients.find(item => (waDigits(item.cadastro) || item.id) === String(event.key));
+  const key = String(event && event.key || '');
+  const patient = patients.find(item =>
+    waCadastroKey(item) === key ||
+    (waDigits(item.cadastro) || item.id) === key
+  );
   return patient ? Object.assign({}, event, waCadastroSnapshotEntry(patient)) : event;
 }
 
@@ -824,16 +856,12 @@ function waRuleCadastroEventInScope(rule, event) {
 }
 
 function waCadastroEventLabel(event) {
-  if (event.kind === 'novo') return `Novo cadastro: ${event.name || event.cadastro}`;
-  if (event.kind === 'removido') return `Cadastro saiu da base: ${event.cadastro}`;
-  return `Cadastro alterado: ${event.name || event.cadastro}`;
+  return `Cadastro alterado: ${event.name || event.cadastro || ''}`;
 }
 
 function waCadastroDigestText(events) {
-  const added = events.filter(item => item.kind === 'novo').length;
-  const removed = events.filter(item => item.kind === 'removido').length;
-  const changed = events.filter(item => item.kind === 'alterado').length;
-  const lines = [`${added} novo(s), ${removed} saída(s), ${changed} alteração(ões).`];
+  const changed = events.length;
+  const lines = [`${changed} cadastro${changed === 1 ? '' : 's'} com dado alterado.`];
   events.slice(0, 25).forEach(event => {
     lines.push(`${waCadastroEventLabel(event)}${event.detail ? ` — ${event.detail}` : ''}`);
   });
@@ -896,9 +924,12 @@ function waRuleRender(rule, job) {
 
 async function waRuleProcessCadastros(rule, limit) {
   const wa = waRulesEnsure();
-  /* Só as mudanças dentro do território escolhido entram no resumo. As
-     demais continuam na fila para outra programação ou outro momento. */
-  const events = wa.cadastroPending.filter(event => waRuleCadastroEventInScope(rule, event));
+  /* Só as alterações de fichas que já existiam entram no resumo. Cadastro
+     novo ou que saiu da base não é "cadastro mudou". Quem está fora do
+     território escolhido continua na fila para outra programação. */
+  const events = wa.cadastroPending.filter(event =>
+    event && event.kind === 'alterado' && waRuleCadastroEventInScope(rule, event)
+  );
   if (!events.length) return { sent: 0, errors: 0 };
   if (!rule.notifyPhone) return { sent: 0, errors: 0, note: 'Informe o número que recebe os avisos.' };
   let sent = 0;
@@ -926,7 +957,7 @@ async function waRuleProcessCadastros(rule, limit) {
     return { sent, errors };
   }
   const text = waRenderText(rule.text, null, {})
-    .replace(/\{evento\}/gi, 'Mudanças nos cadastros')
+    .replace(/\{evento\}/gi, 'Cadastros alterados')
     .replace(/\{detalhes\}/gi, waCadastroDigestText(events));
   try {
     await waDeliver(alias, null, rule.notifyPhone, text, 'cadastros');
@@ -1510,7 +1541,7 @@ function waRuleWhenFields(rule) {
           </select>
         </label>
       </div>
-      <p class="wa-rule-note">${icon('info')}<span>O Jaci compara a base a cada conferência e envia só o que mudou desde a última vez.</span></p>
+      <p class="wa-rule-note">${icon('info')}<span>O Jaci compara a base a cada conferência e avisa só quando um dado de uma ficha que já existia muda. Cadastro novo ou que saiu da base não entra neste aviso.</span></p>
     `)}
     ${block('avulsa', `
       <label class="field"><span>Começar a enviar</span><input class="input" type="datetime-local" name="startAt" value="${esc(rule.startAt || '')}"><span class="field-hint">Deixe em branco para começar agora. A campanha entra na fila e respeita a cota e o intervalo entre mensagens.</span></label>
