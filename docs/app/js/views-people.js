@@ -354,10 +354,19 @@ function patientSissHistory(patient) {
           const diagnosticos = (item.diagnosticos && item.diagnosticos.length)
             ? item.diagnosticos.join(' • ')
             : '';
+          let codigos = '';
+          if (typeof sissDiagCodigosRegistro === 'function') {
+            codigos = sissDiagCodigosRegistro(item).map(entry => {
+              const rotulo = typeof sissDiagTabelaLabel === 'function' ? sissDiagTabelaLabel(entry.tabela) : 'CID';
+              return `${rotulo} ${entry.codigo}`;
+            }).join(' · ');
+          } else if (/^[A-Z][0-9]{2,3}/i.test(item.cid || '')) {
+            codigos = `CID ${item.cid}`;
+          }
           const ficha = [
             /^\d{1,3}$/.test(item.idade || '') && Number(item.idade) <= 130 ? `${item.idade} anos` : '',
             item.sexo ? (item.sexo === 'M' ? 'masculino' : item.sexo === 'F' ? 'feminino' : item.sexo) : '',
-            /^[A-Z][0-9]{2,3}/i.test(item.cid || '') ? `CID ${item.cid}` : ''
+            codigos
           ].filter(Boolean).join(' · ');
           const servicos = (item.servicos && item.servicos.length ? item.servicos : (item.servico ? [item.servico] : [])).join(' • ');
           /* Procedimento e diagnóstico podem vir de relatórios diferentes do

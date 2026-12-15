@@ -879,7 +879,9 @@ function openCarePerson(patientId, groupId) {
     : '';
   const calc = kind === 'gestante'
     ? `<div class="care-person-calc">
-        <span><small>Idade gestacional</small><strong data-care-calc="weeks">${gestation.weeks !== null ? `${gestation.weeks} semanas` : 'Informe a DUM ou a DPP'}</strong></span>
+        <span><small>Idade gestacional</small><strong data-care-calc="weeks">${gestation.weeks !== null
+          ? `${gestation.weeks} semanas`
+          : (gestation.dpp ? `DPP ${fmtDate(gestation.dpp)}` : (gestation.dum ? `DUM ${fmtDate(gestation.dum)}` : 'Informe a DUM ou a DPP'))}</strong></span>
         <span><small>DPP calculada</small><strong data-care-calc="dpp">${gestation.dpp ? fmtDate(gestation.dpp) : '—'}</strong></span>
         <span><small>Próximo marco</small><strong data-care-calc="expected">${expectation && expectation.expected ? fmtDate(expectation.expected) : 'A definir'}${expectation && expectation.mesversarioRule === 'mesversario' ? '<span class="care-sub">mesversário do 1º atendimento</span>' : ''}</strong></span>
         <span><small>Profissional indicado</small><strong data-care-calc="professional">${expectation && expectation.professional ? `${expectation.professionalLabel} • ${expectation.professional}` : 'A definir'}</strong></span>
@@ -892,7 +894,7 @@ function openCarePerson(patientId, groupId) {
       </div>`;
   const fields = kind === 'gestante'
     ? `<div class="form-grid">
-        ${fieldBox('DUM — última menstruação', 'dum', record.dum || '', 'date')}
+        ${fieldBox('DUM — última menstruação', 'dum', record.dum || gestation.dum || '', 'date')}
         ${fieldBox('DPP — data provável do parto', 'dpp', record.dpp || gestation.dpp || '', 'date')}
         ${fieldBox('Data do parto', 'birthDate', record.birthDate || '', 'date')}
         ${fieldBox('1ª consulta após a DUM', 'firstAttendanceDate', gestAnchor || record.firstAttendanceDate || '', 'date')}
@@ -985,6 +987,15 @@ function carePersonRefreshCalc(patientId, groupId) {
   set('professional', expectation.professional
     ? `${expectation.professionalLabel} • ${expectation.professional}`
     : 'A definir');
+  if (groupCareKind(group) === 'gestante') {
+    /* A célula de semanas acompanha a lista: com DPP/DUM fora da janela de
+       semanas, mostra a data em vez de "informe a DUM ou a DPP". */
+    const gestation = careGestationState(person);
+    set('weeks', gestation.weeks !== null
+      ? `${gestation.weeks} semanas`
+      : careAgeLabel(person, 'gestante'));
+    set('dpp', gestation.dpp ? fmtDate(gestation.dpp) : '—');
+  }
   if (groupCareKind(group) === 'crianca') {
     const last = careLastAttended(person);
     set('last', last ? fmtDate(last.date) : 'Sem registro');

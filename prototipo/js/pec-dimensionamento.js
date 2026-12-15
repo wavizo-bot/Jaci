@@ -685,7 +685,7 @@ function dimPecCard(project) {
             <div><strong>Power BI — Tempo de admissão e admissões</strong><span>Dois painéis que completam o dimensionamento.</span></div>
             ${source.tempoAmb && (state.sissDiagCatalog || (state.settings && state.settings.sissDiagMeta)) ? `<span class="tag green">lidos</span>` : `<span class="tag gray">aguardando a próxima carga</span>`}
           </div>
-          <p class="tiny muted"><strong>Tempo de admissão e atendimento — AMB:</strong> traz a média de tempo por profissional e especialidade. Quando o recorte tiver uma coluna de código, só entram ${DIM_ADMISSAO_CODIGOS.join(', ')}; ficam de fora ${DIM_ADMISSAO_FORA.join(', ')}. <strong>Admissões da atenção básica e especializada:</strong> a página de diagnóstico, faixa etária e sexo completa CID/CIAP2/CIPESC dos atendimentos que vieram só com o nome do diagnóstico.</p>
+          <p class="tiny muted"><strong>Tempo de admissão e atendimento - AMB:</strong> traz a média de tempo por profissional e especialidade. Quando o recorte tiver uma coluna de código, só entram ${DIM_ADMISSAO_CODIGOS.join(', ')}; ficam de fora ${DIM_ADMISSAO_FORA.join(', ')}. <strong>Admissões da atenção básica e especializada:</strong> a página de diagnóstico, faixa etária e sexo completa CID-10/CIAP2/CIPESC/NANDA dos atendimentos que vieram só com o nome do diagnóstico.</p>
           <div class="dim-pec-actions">
             <button class="btn btn-secondary btn-sm" data-dim-pec="import-extras" type="button" ${native ? '' : 'disabled title="Disponível no Jaci instalado"'}>${icon('download')}Buscar no SissOnline</button>
             <button class="btn btn-ghost btn-sm" data-dim-pec="import-tempo-file" type="button">${icon('upload')}Tempo (arquivo)</button>
@@ -695,7 +695,7 @@ function dimPecCard(project) {
           <input type="file" accept=".xlsx,.csv,text/csv" id="dim-tempo-file" hidden>
           <input type="file" accept=".xlsx,.csv,text/csv" id="dim-admissoes-file" hidden>
           ${source.tempoAmb ? `<p class="tiny muted">Tempo de atendimento: ${Number((source.tempoAmb.rows || []).length).toLocaleString('pt-BR')} profissionais/especialidades lidos${source.tempoAmb.porCodigo && source.tempoAmb.porCodigo.length ? ` • códigos: ${source.tempoAmb.porCodigo.map(item => `${item.codigo}: ${Number(item.quantidade).toLocaleString('pt-BR')}${item.conta ? '' : ' (fora)'}`).join(' • ')}` : ` • ${Number((source.tempoAmb.porEspecialidade || []).length).toLocaleString('pt-BR')} especialidades`}.</p>` : ''}
-          ${state.sissDiagCatalog ? `<p class="tiny muted">Admissões: ${Number(state.sissDiagCatalog.rows.length).toLocaleString('pt-BR')} combinações de diagnóstico, faixa e sexo • catálogo com ${Object.keys(state.sissDiagCatalog.byCid || {}).length.toLocaleString('pt-BR')} CID.</p>` : (state.settings && state.settings.sissDiagMeta ? `<p class="tiny muted">Admissões: ${Number(state.settings.sissDiagMeta.combinacoes || 0).toLocaleString('pt-BR')} combinações lidas em ${esc(fmtDate(dimStampDate(state.settings.sissDiagMeta.at)))} • ${Number(state.settings.sissDiagMeta.cids || 0).toLocaleString('pt-BR')} CID no catálogo.</p>` : '')}
+          ${state.sissDiagCatalog ? `<p class="tiny muted">Admissões: ${Number(state.sissDiagCatalog.rows.length).toLocaleString('pt-BR')} combinações de diagnóstico, faixa e sexo • catálogo com ${dimDiagCatalogoResumo(state.sissDiagCatalog)}.</p>` : (state.settings && state.settings.sissDiagMeta ? `<p class="tiny muted">Admissões: ${Number(state.settings.sissDiagMeta.combinacoes || 0).toLocaleString('pt-BR')} combinações lidas em ${esc(fmtDate(dimStampDate(state.settings.sissDiagMeta.at)))} • ${dimDiagCatalogoResumo(null, state.settings.sissDiagMeta)} no catálogo.</p>` : '')}
         </article>
       </div>
 
@@ -1429,7 +1429,7 @@ function dimPbiStoreRaw(raw, file) {
       dimensionamento. 01,02,05,17 e 18 ficam de fora.
    2) MONITORAMENTO DE ATENDIMENTOS (ADMISSÕES) - ATENÇÃO BÁSICA E
       ESPECIALIZADA — página ATENDIMENTOS POR DIAGNÓSTICO, FAIXA ETÁRIA
-      E SEXO. Serve para completar o CID/CIAP2/CIPESC dos atendimentos.
+      E SEXO. Serve para completar o CID-10/CIAP2/CIPESC/NANDA dos atendimentos.
 
    O layout exato do Power BI pode mudar. Por isso a leitura procura as
    colunas pelo nome (sem acento, maiúsculas) e guarda o que encontrou.
@@ -1566,6 +1566,16 @@ function dimPbiStoreTempoAmb(texto, arquivo) {
 }
 
 /* ---- 2) admissões: diagnóstico, faixa etária e sexo ---- */
+function dimDiagCatalogoResumo(catalogo, meta) {
+  const counts = catalogo && typeof sissDiagCatalogCounts === 'function'
+    ? sissDiagCatalogCounts(catalogo)
+    : null;
+  const cid = counts ? counts.cid : Number(catalogo && catalogo.byCid && Object.keys(catalogo.byCid).length || meta && meta.cids || 0);
+  const ciap = counts ? counts.ciap : Number(meta && meta.ciaps || 0);
+  const cipesc = counts ? counts.cipesc : Number(meta && meta.cipescs || 0);
+  const nanda = counts ? counts.nanda : Number(meta && meta.nandas || 0);
+  return `${cid.toLocaleString('pt-BR')} CID-10 • ${ciap.toLocaleString('pt-BR')} CIAP2 • ${cipesc.toLocaleString('pt-BR')} CIPESC • ${nanda.toLocaleString('pt-BR')} NANDA`;
+}
 function dimAdmissoesRows(texto) {
   const tabela = dimTabelaGenerica(texto, ['DIAGNOSTICO'])
     || dimTabelaGenerica(texto, ['CID'])
@@ -1579,39 +1589,106 @@ function dimAdmissoesRows(texto) {
   const colCid = dimColuna(header, 'CID');
   const colCiap = dimColuna(header, 'CIAP');
   const colCipesc = dimColuna(header, 'CIPESC');
+  const colNanda = dimColuna(header, 'NANDA');
   const colFaixa = dimColuna(header, 'FAIXA');
   const colSexo = dimColuna(header, 'SEXO');
   const colMes = dimColuna(header, 'MESANO', 'MÊSANO', 'MES/ANO');
   const colQtd = dimColuna(header, 'QUANTIDADE', 'QTD', 'TOTAL', 'ATENDIMENTOS', 'ADMISSOES');
+  const normTabela = t => typeof sissDiagTabelaNormalizar === 'function'
+    ? sissDiagTabelaNormalizar(t)
+    : String(t || '').trim().toUpperCase().replace(/.*CIPESC.*/, 'CIPESC').replace(/.*CIAP.*/, 'CIAP2').replace(/.*CID.*/, 'CID10').replace(/.*NANDA.*/, 'NANDA');
   const rows = [];
   body.forEach(row => {
     const diagnostico = colDiag >= 0 ? String(row[colDiag] || '').trim() : '';
-    const tabela = colTabela >= 0 ? String(row[colTabela] || '').trim().toUpperCase() : '';
-    const cid = colCid >= 0 ? String(row[colCid] || '').trim().toUpperCase() : '';
-    const ciap = colCiap >= 0 ? String(row[colCiap] || '').trim().toUpperCase() : '';
-    const cipesc = colCipesc >= 0 ? String(row[colCipesc] || '').trim().toUpperCase() : '';
-    if (!diagnostico && !cid && !ciap && !cipesc) return;
+    const tabelaBruta = colTabela >= 0 ? String(row[colTabela] || '').trim().toUpperCase() : '';
+    const tabelaNorm = normTabela(tabelaBruta);
+    const tabelaConhecida = typeof sissDiagTabelaConhecida === 'function'
+      ? sissDiagTabelaConhecida(tabelaNorm)
+      : ['CID10', 'CIAP2', 'CIPESC', 'NANDA'].includes(tabelaNorm);
+    const brutos = [
+      ['cid', colCid],
+      ['ciap', colCiap],
+      ['cipesc', colCipesc],
+      ['nanda', colNanda]
+    ];
+    const campos = { cid: [], ciap: [], cipesc: [], nanda: [] };
+    const adicionar = (codigo, origem) => {
+      const c = String(codigo || '').trim().replace(',', '.').replace(/\.$/, '').toUpperCase();
+      if (!c) return;
+      const tipo = typeof sissDiagTipoCodigo === 'function' ? sissDiagTipoCodigo(c) : '';
+      let destino = '';
+      if (tabelaConhecida && typeof sissDiagCampoPorTabela === 'function') {
+        /* A coluna TABELA DIAGNÓSTICO manda: CIAP2 com letra (R05, A01) é
+           CIAP2, CIPESC com ponto é CIPESC, CID-10 é CID-10. */
+        destino = sissDiagCampoPorTabela(tabelaNorm);
+      } else if (origem === 'ciap' && (tipo === 'alpha' || tipo === 'inteiro' || tipo === 'decimal')) {
+        destino = 'ciap';
+      } else if (origem === 'cipesc' && tipo) {
+        destino = 'cipesc';
+      } else if (origem === 'nanda' && tipo === 'inteiro') {
+        destino = 'nanda';
+      } else if (origem === 'cid' && tipo === 'alpha') {
+        destino = 'cid';
+      } else if (typeof sissDiagCampoPorTabela === 'function') {
+        destino = sissDiagCampoPorTabela(sissDiagTabelaPorTipo(c)) || origem || 'cid';
+      } else {
+        destino = origem || 'cid';
+      }
+      if (!campos[destino]) destino = 'cid';
+      if (!campos[destino].includes(c)) campos[destino].push(c);
+    };
+    if (tabelaConhecida && typeof sissDiagRowCodigo === 'function') {
+      /* Tabela declarada: o mesmo leitor do catálogo escolhe o código certo
+         (CIAP2 em coluna CID por versão antiga, CIPESC \"10.10\" no lugar do
+         truncado \"10\", NANDA no texto). */
+      const codigo = sissDiagRowCodigo({
+        tabela: tabelaBruta || tabelaNorm,
+        diagnostico,
+        cid: colCid >= 0 ? String(row[colCid] || '').trim() : '',
+        ciap: colCiap >= 0 ? String(row[colCiap] || '').trim() : '',
+        cipesc: colCipesc >= 0 ? String(row[colCipesc] || '').trim() : '',
+        nanda: colNanda >= 0 ? String(row[colNanda] || '').trim() : '',
+        codigo: ''
+      });
+      if (codigo) adicionar(codigo, typeof sissDiagCampoPorTabela === 'function' ? sissDiagCampoPorTabela(tabelaNorm) : '');
+    } else {
+      brutos.forEach(([origem, coluna]) => {
+        if (coluna < 0) return;
+        const bruto = String(row[coluna] || '').trim();
+        if (!bruto) return;
+        const lista = typeof sissDiagCampoCodigosLista === 'function'
+          ? sissDiagCampoCodigosLista(bruto)
+          : [bruto];
+        lista.forEach(codigo => adicionar(codigo, origem));
+      });
+      const temCodigo = Object.values(campos).some(lista => lista.length);
+      if (!temCodigo && diagnostico) {
+        if (typeof sissDiagInfoTexto === 'function') {
+          const info = sissDiagInfoTexto(diagnostico);
+          if (info.codigo) adicionar(info.codigo, info.tabela ? (typeof sissDiagCampoPorTabela === 'function' ? sissDiagCampoPorTabela(info.tabela) : '') : '');
+        } else if (typeof sissDiagCodigo === 'function') {
+          const codigo = sissDiagCodigo(diagnostico, tabelaNorm);
+          if (codigo) adicionar(codigo, /CIAP/.test(tabelaNorm) ? 'ciap' : /CIPESC/.test(tabelaNorm) ? 'cipesc' : 'cid');
+        }
+      }
+    }
+    const temCodigo = Object.values(campos).some(lista => lista.length);
+    if (!diagnostico && !temCodigo) return;
     const quantidade = colQtd >= 0 ? dimNum(row[colQtd]) : 1;
     const registro = {
-      diagnostico: diagnostico.replace(/^[-\s]+/, ''),
-      tabela,
-      cid,
-      ciap,
-      cipesc,
+      /* Mantém o hífen dos códigos CIAP2 negativos (-30, -46); só limpa
+         apóstrofo/espaço e traços usados como marcador antes do nome. */
+      diagnostico: diagnostico.replace(/^['\u2019\s]+/, '').replace(/^[-\u2013]\s*(?=[A-Za-z\u00c0-\u00ff])/, ''),
+      tabela: tabelaNorm || tabelaBruta,
+      cid: campos.cid.join(', '),
+      ciap: campos.ciap.join(', '),
+      cipesc: campos.cipesc.join(', '),
+      nanda: campos.nanda.join(', '),
       faixa: colFaixa >= 0 ? String(row[colFaixa] || '').trim() : '',
       sexo: colSexo >= 0 ? String(row[colSexo] || '').trim() : '',
       mes: colMes >= 0 ? String(row[colMes] || '').trim() : '',
       quantidade: Number.isFinite(quantidade) ? quantidade : 1
     };
-    if (!registro.cid && !registro.ciap && !registro.cipesc && typeof sissDiagCodigo === 'function') {
-      const codigo = sissDiagCodigo(registro.diagnostico, tabela);
-      if (codigo) {
-        if (/^[A-Z]/.test(codigo)) registro.cid = codigo;
-        else if (/CIAP/.test(tabela)) registro.ciap = codigo;
-        else if (/CIPESC/.test(tabela)) registro.cipesc = codigo;
-        else registro.cid = codigo;
-      }
-    }
     rows.push(registro);
   });
   if (!rows.length) throw new Error('O arquivo não trouxe nenhuma linha de diagnóstico.');
@@ -1626,23 +1703,35 @@ function dimPbiStoreAdmissoes(texto, arquivo) {
     file: arquivo || 'SissOnline',
     rows,
     byCid: {},
+    byCiap: {},
+    byCipesc: {},
+    byNanda: {},
     byDescription: {},
     total: rows.reduce((soma, row) => soma + row.quantidade, 0)
   };
   if (typeof sissDiagMapasCatalogo === 'function') {
     const mapas = sissDiagMapasCatalogo(catalogo);
     catalogo.byCid = mapas.porCid;
+    catalogo.byCiap = mapas.porCiap;
+    catalogo.byCipesc = mapas.porCipesc;
+    catalogo.byNanda = mapas.porNanda;
     catalogo.byDescription = mapas.porDescricao;
   }
   state.sissDiagCatalog = catalogo;
   if (typeof sissDiagCatalogSalvar === 'function') sissDiagCatalogSalvar(catalogo);
   if (!state.settings) state.settings = {};
+  const counts = typeof sissDiagCatalogCounts === 'function'
+    ? sissDiagCatalogCounts(catalogo)
+    : { cid: Object.keys(catalogo.byCid || {}).length, ciap: 0, cipesc: 0, nanda: 0 };
   state.settings.sissDiagMeta = {
     at: catalogo.at,
     file: catalogo.file,
     combinacoes: rows.length,
     total: catalogo.total,
-    cids: Object.keys(catalogo.byCid).length
+    cids: counts.cid,
+    ciaps: counts.ciap,
+    cipescs: counts.cipesc,
+    nandas: counts.nanda
   };
   if (typeof savePrefs === 'function') savePrefs();
   let aplicados = 0;
@@ -1836,7 +1925,7 @@ async function dimPbiImportAdmissoes(file) {
     const texto = /\.csv$/i.test(file.name) ? await file.text() : '';
     if (!texto) throw new Error('Traga o arquivo em CSV (“Dados resumidos”). A planilha .xlsx deste painel não é lida aqui.');
     const aplicados = dimPbiStoreAdmissoes(texto, file.name);
-    toast(`Admissões lidas: ${aplicados.toLocaleString('pt-BR')} atendimento${aplicados === 1 ? '' : 's'} completado${aplicados === 1 ? '' : 's'} com CID.`);
+    toast(`Admissões lidas: ${aplicados.toLocaleString('pt-BR')} atendimento${aplicados === 1 ? '' : 's'} completado${aplicados === 1 ? '' : 's'} com diagnóstico (CID-10, CIAP2, CIPESC ou NANDA).`);
     render();
   } catch (error) {
     toast(String(error && error.message || error), 'error');

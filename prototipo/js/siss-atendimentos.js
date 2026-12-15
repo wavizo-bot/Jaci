@@ -437,6 +437,9 @@ function atdParseAgendaXml(codigo, texto, meta) {
       idade: '',
       sexo: '',
       cid: '',
+      ciap: '',
+      cipesc: '',
+      nanda: '',
       descricao: '',
       servico,
       procedure: procedimento,
@@ -627,7 +630,7 @@ function atdParseXml(codigo, texto, meta) {
       : (codigo === 'AT0019' || codigo === 'PC0004' ? String(mapa.Textbox315 || mapa.Textbox9 || '').trim() : '');
     const idade = /^\d{1,3}$/.test(idadeBruta) && Number(idadeBruta) <= 130 ? idadeBruta : '';
     const cidBruto = String(mapa.CID || '').trim();
-    const cid = /^[A-Z][0-9]{2,3}([.,][0-9A-Z]+)?(\s*,\s*[A-Z][0-9]{2,3}([.,][0-9A-Z]+)?)*$/i.test(cidBruto) ? cidBruto : '';
+    const codigosCampo = sissDiagSepararPorTipo(sissDiagCampoCodigosLista(cidBruto).join(', '));
 
     if (!pessoa.nome && !cadastro && !pessoa.cns && !pessoa.cpf) return;
 
@@ -669,7 +672,10 @@ function atdParseXml(codigo, texto, meta) {
       birth: atdIsoDate(nascimento),
       idade,
       sexo: codigo === 'AT0008' ? String(mapa.Textbox137 || '').trim() : '',
-      cid,
+      cid: codigosCampo.cid,
+      ciap: codigosCampo.ciap,
+      cipesc: codigosCampo.cipesc,
+      nanda: codigosCampo.nanda,
       descricao,
       servico,
       procedure: /^\d+$/.test(procedimentoFinal) ? '' : procedimentoFinal,
@@ -694,40 +700,279 @@ function atdDiagLimpar(valor) {
   return texto;
 }
 
-function atdDiagCid(texto) {
-  const achado = String(texto || '').match(/^([A-Z]\s?\d{2,3}(?:[.,]\d{1,2})?)/i);
-  return achado ? achado[1].replace(/\s+/g, '').toUpperCase() : '';
+const SISS_DIAG_TABELA_NOME = { CID10: 'CID-10', CIAP2: 'CIAP2', CIPESC: 'CIPESC', NANDA: 'NANDA' };
+function sissDiagTabelaNormalizar(tabela) {
+  const t = String(tabela || '').trim().toUpperCase();
+  if (!t) return '';
+  if (/CIPESC/.test(t)) return 'CIPESC';
+  if (/CIAP/.test(t)) return 'CIAP2';
+  if (/CID/.test(t)) return 'CID10';
+  if (/NANDA/.test(t)) return 'NANDA';
+  return t;
 }
-
-function atdDiagSemCodigo(texto, cid) {
-  if (!cid) return String(texto || '').trim();
-  return String(texto || '').replace(/^[A-Z]\s?\d{2,3}(?:[.,]\d{1,2})?\s*/i, '').trim() || String(texto || '').trim();
+function sissDiagTabelaConhecida(tabela) {
+  return tabela === 'CID10' || tabela === 'CIAP2' || tabela === 'CIPESC' || tabela === 'NANDA';
+}
+function sissDiagTabelaLabel(tabela) {
+  const t = sissDiagTabelaNormalizar(tabela);
+  return SISS_DIAG_TABELA_NOME[t] || (t || 'Diagnóstico');
+}
+function sissDiagTipoCodigo(codigo) {
+  const c = String(codigo || '').trim().replace(',', '.').toUpperCase();
+  if (!c) return '';
+  /* CIPESC também usa códigos com letra e ponto ("A.2", "A.6"). */
+  if (/^[A-Z]\.\d{1,2}$/.test(c)) return 'letterdot';
+  if (/^[A-Z]\d{2,3}(?:\.\d{1,2})?$/.test(c)) return 'alpha';
+  if (/^-?\d{1,3}\.\d{1,3}$/.test(c)) return 'decimal';
+  if (/^-?\d{1,6}$/.test(c)) return 'inteiro';
+  return '';
+}
+/* Tabela provável quando só o formato do código é conhecido. Código com
+   letra + dígitos ainda pode ser CID-10 ou CIAP2; o catálogo (coluna TABELA
+   DIAGNÓSTICO) é quem decide quando está presente. */
+function sissDiagTabelaPorTipo(codigo) {
+  const c = String(codigo || '').trim().replace(',', '.').toUpperCase();
+  const tipo = sissDiagTipoCodigo(c);
+  if (tipo === 'alpha') return 'CID10';
+  if (tipo === 'letterdot' || tipo === 'decimal') return 'CIPESC';
+  if (tipo === 'inteiro') return c.replace(/[^0-9]/g, '').length > 3 ? 'NANDA' : 'CIAP2';
+  return '';
+}
+function sissDiagTabelaCompativel(tabela, codigo) {
+  const t = sissDiagTabelaNormalizar(tabela);
+  if (!t) return true;
+  const c = String(codigo || '').trim().replace(',', '.').toUpperCase();
+  const tipo = sissDiagTipoCodigo(c);
+  if (!tipo) return false;
+  if (t === 'CID10') return tipo === 'alpha';
+  if (t === 'CIAP2') return tipo === 'alpha' || (tipo === 'inteiro' && c.replace(/[^0-9]/g, '').length <= 3)
+    || tipo === 'decimal';
+  if (t === 'CIPESC') return tipo === 'letterdot' || tipo === 'decimal' || tipo === 'inteiro';
+  if (t === 'NANDA') return tipo === 'inteiro' && c.replace(/[^0-9]/g, '').length >= 4;
+  return true;
+}
+function sissDiagCampoPorTabela(tabela) {
+  const t = sissDiagTabelaNormalizar(tabela);
+  if (t === 'CID10') return 'cid';
+  if (t === 'CIAP2') return 'ciap';
+  if (t === 'CIPESC') return 'cipesc';
+  if (t === 'NANDA') return 'nanda';
+  return '';
+}
+/* Lista de códigos separados por vírgula/espaço em um campo do atendimento.
+   Só aceita a string inteira formada por códigos conhecidos; qualquer outro
+   texto é descartado (não vira código por acidente). */
+function sissDiagNormalizarCampoCodigos(valor) {
+  const bruto = String(valor || '').trim();
+  if (!bruto) return '';
+  const re = /-?[A-Z]\.\d{1,2}|-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?|\d{4,6}|-?\d{1,3}(?:[.,]\d{1,3})?/gi;
+  let resto = bruto;
+  const codigos = [];
+  let achado;
+  while ((achado = re.exec(bruto)) !== null) {
+    codigos.push(achado[0]);
+    resto = resto.replace(achado[0], ' ');
+  }
+  if (/[A-Za-z0-9]/.test(resto)) return '';
+  return [...new Set(codigos.map(item => item.replace(',', '.').replace(/\.$/, '').toUpperCase()))].join(', ');
+}
+/* Leitura tolerante de um campo que pode misturar código e descrição
+   ("J02 - AMIGDALITE AGUDA") ou trazer vários códigos separados. */
+function sissDiagCampoCodigosLista(valor) {
+  const bruto = String(valor || '').trim();
+  if (!bruto) return [];
+  const normalizado = sissDiagNormalizarCampoCodigos(bruto);
+  if (normalizado) return normalizado.split(', ');
+  const out = [];
+  const vistos = new Set();
+  bruto.split(/[\n;|]+|,(?=\s)/).forEach(parte => {
+    const info = sissDiagInfoTexto(String(parte || '').trim());
+    if (info.codigo && !vistos.has(info.codigo)) {
+      vistos.add(info.codigo);
+      out.push(info.codigo);
+    }
+  });
+  return out;
+}
+/* Extrai o código e a tabela provável do começo de um texto de diagnóstico.
+   A ordem dos formatos importa: "10.10" não pode virar "10"; "00002" é NANDA;
+   "-46CONSULTA..." tem código colado ao nome. */
+function sissDiagInfoTexto(texto) {
+  let bruto = String(texto || '').trim().replace(/^['\u2019]\s*/, '');
+  if (!bruto) return { codigo: '', tipo: '', tabela: '' };
+  /* Alguns relatórios repetem o código: "10. - 10.10 INTEGRIDADE..." ou
+     "A.2 - A.2 ANSIEDADE...". O segundo é o mais completo. */
+  let repetido = bruto.match(/^(\d{1,3})\.\s*[-\u2013]\s*(\d{1,3}(?:[.,]\d{1,3})?)\b/);
+  if (repetido) {
+    const codigo = repetido[2].replace(',', '.').replace(/\.$/, '').toUpperCase();
+    const tipo = sissDiagTipoCodigo(codigo);
+    return { codigo, tipo, tabela: sissDiagTabelaPorTipo(codigo) };
+  }
+  repetido = bruto.match(/^([A-Z]\.\d{1,2})\s*[-\u2013]\s*\1\b/i);
+  if (repetido) {
+    const codigo = repetido[1].toUpperCase();
+    return { codigo, tipo: sissDiagTipoCodigo(codigo), tabela: 'CIPESC' };
+  }
+  const achado = bruto.match(/^(-?[A-Z]\.\d{1,2}|-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?|-?\d{4,6}|-?\d{1,3}(?:[.,]\d{1,3})?)(?![\d])/i);
+  if (!achado) return { codigo: '', tipo: '', tabela: '' };
+  const resto = bruto.slice(achado[0].length);
+  /* Um código só é aceito no começo quando é o texto inteiro ou termina em
+     separador/pontuação, ou quando a descrição vem colada em maiúsculas
+     ("-46CONSULTA..."). Números soltos no meio de uma frase não valem. */
+  if (resto && !/^[\s.,;:\-\u2013]/.test(resto) && !/^[A-Z\u00c0-\u00da]/.test(resto)) {
+    return { codigo: '', tipo: '', tabela: '' };
+  }
+  const codigo = achado[1].replace(',', '.').replace(/\.$/, '').toUpperCase();
+  if (/^0+$/.test(codigo)) return { codigo: '', tipo: '', tabela: '' };
+  const tipo = sissDiagTipoCodigo(codigo);
+  return { codigo, tipo, tabela: sissDiagTabelaPorTipo(codigo) };
+}
+function sissDiagJuntarCampos(a, b) {
+  const lista = [...sissDiagCampoCodigosLista(a), ...sissDiagCampoCodigosLista(b)];
+  return sissDiagNormalizarCampoCodigos(lista.join(', '));
+}
+function sissDiagPrimeiroCodigo(valor) {
+  return sissDiagCampoCodigosLista(valor)[0] || '';
+}
+function sissDiagSepararPorTipo(valor) {
+  const listas = { cid: [], ciap: [], cipesc: [], nanda: [] };
+  sissDiagCampoCodigosLista(valor).forEach(codigo => {
+    const campo = sissDiagCampoPorTabela(sissDiagTabelaPorTipo(codigo));
+    if (campo) listas[campo].push(codigo);
+  });
+  const saida = {};
+  Object.keys(listas).forEach(campo => { saida[campo] = sissDiagNormalizarCampoCodigos(listas[campo].join(', ')); });
+  return saida;
 }
 
 /* O Power BI exporta o diagnóstico com o código junto: "K02 - CARIE
-   DENTÁRIA", "4.7 - 4.7 CORRIMENTO VAGINAL", "'-45 - EDUCAÇÃO...". Separa o
-   código do rótulo para o catálogo conseguir cruzar com o CID dos
-   atendimentos. */
+   DENTÁRIA", "4.7 - 4.7 CORRIMENTO VAGINAL", "'-30 - EXAME...". A tabela
+   (CID10, CIAP2, CIPESC, NANDA) muda o formato do código: CIAP2/CIPESC usam
+   números e letras de 3 posições; CID10 usa letra + 2/3 dígitos. */
 function sissDiagCodigo(texto, tabela) {
   const bruto = String(texto || '').trim().replace(/^['\u2019]\s*/, '');
   if (!bruto) return '';
-  const tipo = String(tabela || '').toUpperCase();
-  let achado = null;
-  if (tipo.includes('CIAP')) achado = bruto.match(/^(-?\d{1,3})\b/);
-  else if (tipo.includes('CIPESC')) achado = bruto.match(/^(\d{1,3}(?:[.,]\d{1,2})?)\b/);
-  else if (tipo.includes('CID')) achado = bruto.match(/^([A-Z]\d{2,3}(?:[.,]\d{1,2})?)\b/i);
-  if (!achado) {
-    achado = bruto.match(/^(-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?|-?\d{1,3}(?:[.,]\d{1,2})?)\s*[-\u2013]/i)
-      || bruto.match(/^(-?\d{1,3})\s+[A-Z\u00c0-\u00da]/);
+  const tipoTabela = sissDiagTabelaNormalizar(tabela);
+  const info = sissDiagInfoTexto(bruto);
+  if (!info.codigo) return '';
+  if (!tipoTabela || sissDiagTabelaCompativel(tipoTabela, info.codigo)) return info.codigo;
+  /* A tabela da linha manda; quando o texto não bate com ela, tenta a
+     leitura genérica de um código no começo. */
+  if (tipoTabela === 'CIPESC') {
+    const cipesc = bruto.match(/^([A-Z]\.\d{1,2}|-?\d{1,3}[.,]\d{1,3})/i);
+    if (cipesc) return cipesc[1].replace(',', '.').replace(/\.$/, '').toUpperCase();
   }
-  return achado ? achado[1].replace(',', '.').toUpperCase() : '';
+  return '';
 }
 function sissDiagSemCodigo(texto) {
-  const bruto = String(texto || '').trim().replace(/^['\u2019]\s*/, '');
-  return bruto
-    .replace(/^(-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?|-?\d{1,3}(?:[.,]\d{1,2})?)\s*[-\u2013]\s*/i, '')
-    .replace(/^(\d{1,3}(?:[.,]\d{1,2})?)\s+(?=[A-Z\u00c0-\u00da])/, '')
-    .trim();
+  let s = String(texto || '').trim().replace(/^['\u2019]\s*/, '');
+  /* Alguns relatórios repetem o código no começo ("1.1 - 1.1 - ...",
+     "10. - 10.10 ...", "A.2 - A.2 ...") e outros colam código e nome
+     ("-46CONSULTA..."). Remove só o prefixo de código. */
+  for (let i = 0; i < 5; i += 1) {
+    const antes = s;
+    s = s
+      .replace(/^\d{1,3}\.\s*[-\u2013]\s*\d{1,3}(?:[.,]\d{1,3})?\.?\s*/, '')
+      .replace(/^[A-Z]\.\d{1,2}\s*[-\u2013]\s*/i, '')
+      .replace(/^-?[A-Z]\.\d{1,2}\.?\s*[-\u2013]?\s*/i, '')
+      .replace(/^-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?\.?\s*[-\u2013]\s*/i, '')
+      .replace(/^-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?\.?\s+(?=[A-Z\u00c0-\u00da])/i, '')
+      .replace(/^\d{4,6}\s*[-\u2013]\s*/, '')
+      .replace(/^-?\d{1,3}(?:[.,]\d{1,3})?\.?\s*[-\u2013]\s*/, '')
+      .replace(/^-?\d{1,3}(?:[.,]\d{1,3})?\.?\s+(?=[A-Z\u00c0-\u00da])/, '')
+      .replace(/^-?\d{1,3}(?=[A-Z\u00c0-\u00da])/, '');
+    if (s === antes) break;
+  }
+  return s.trim();
+}
+function atdDiagCodigoInfo(texto) {
+  const info = sissDiagInfoTexto(texto);
+  return { codigo: info.codigo, tipo: info.tipo, tabela: info.tabela };
+}
+function atdDiagCid(texto) {
+  const info = sissDiagInfoTexto(texto);
+  return info.tipo === 'alpha' ? info.codigo : '';
+}
+function atdDiagSemCodigo(texto) {
+  return sissDiagSemCodigo(texto) || String(texto || '').trim();
+}
+
+/* Código de uma linha do catálogo de admissões. O catálogo guardado por
+   versões antigas colocava o código CIAP2 na coluna "cid"; a tabela da linha
+   manda mais que o nome da coluna. Linhas sem tabela reconhecida têm a
+   tabela inferida pelo formato do código. */
+function sissDiagRowTabela(row) {
+  if (!row) return '';
+  const declarada = sissDiagTabelaNormalizar(row.tabela);
+  if (sissDiagTabelaConhecida(declarada)) return declarada;
+  if (sissDiagPrimeiroCodigo(row.cipesc)) return 'CIPESC';
+  if (sissDiagPrimeiroCodigo(row.ciap)) return 'CIAP2';
+  if (sissDiagPrimeiroCodigo(row.nanda)) return 'NANDA';
+  const doCampo = sissDiagPrimeiroCodigo(row.codigo) || sissDiagPrimeiroCodigo(row.cid);
+  const doTexto = sissDiagInfoTexto(row.diagnostico).codigo;
+  const primeiro = doCampo || doTexto;
+  if (!primeiro) return '';
+  const tipo = sissDiagTipoCodigo(primeiro);
+  if (tipo === 'alpha') return sissDiagPrimeiroCodigo(row.cid) ? 'CID10' : 'CIAP2';
+  return sissDiagTabelaPorTipo(primeiro);
+}
+function sissDiagRowCodigo(row) {
+  if (!row) return '';
+  const tabela = sissDiagRowTabela(row);
+  const doTexto = sissDiagCodigo(row.diagnostico, tabela) || sissDiagInfoTexto(row.diagnostico).codigo;
+  const campo = nome => sissDiagPrimeiroCodigo(row[nome]);
+  const escolher = (...valores) => {
+    for (let i = 0; i < valores.length; i += 1) {
+      const c = String(valores[i] || '').trim();
+      if (c) return c;
+    }
+    return '';
+  };
+  if (tabela === 'CID10') return escolher(campo('cid'), doTexto, campo('codigo'));
+  if (tabela === 'CIAP2') return escolher(campo('ciap'), doTexto, campo('cid'), campo('codigo'));
+  if (tabela === 'CIPESC') {
+    const doCampo = campo('cipesc');
+    /* "10" guardado por versão antiga perde para o "10.10" do texto. */
+    if (doTexto && (!doCampo || doTexto.length > doCampo.length || doTexto.includes('.'))) return doTexto;
+    return escolher(doCampo, doTexto, campo('cid'));
+  }
+  if (tabela === 'NANDA') return escolher(doTexto, campo('nanda'), campo('codigo'), campo('cid'));
+  return escolher(campo('codigo'), campo('cid'), campo('ciap'), campo('cipesc'), doTexto);
+}
+/* Todos os códigos de diagnóstico de um atendimento, com a terminologia.
+   Inclui os campos atuais (cid/ciap/cipesc/nanda) e, por segurança, códigos
+   que ainda estejam no texto de diagnosticos de registros antigos. */
+function sissDiagCodigosRegistro(record) {
+  if (!record) return [];
+  const out = [];
+  const vistos = new Set();
+  const adicionar = (codigo, tabela) => {
+    const c = String(codigo || '').trim().replace(',', '.').replace(/\.$/, '').toUpperCase();
+    if (!c) return;
+    const t = sissDiagTabelaNormalizar(tabela);
+    const chave = `${t}|${c}`;
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    out.push({ codigo: c, tabela: t });
+  };
+  const campos = [
+    ['cid', 'CID10'],
+    ['ciap', 'CIAP2'],
+    ['cipesc', 'CIPESC'],
+    ['nanda', 'NANDA']
+  ];
+  campos.forEach(([campo, tabela]) => {
+    sissDiagCampoCodigosLista(record && record[campo]).forEach(codigo => adicionar(codigo, tabela));
+  });
+  const bruto = Array.isArray(record && record.diagnosticos)
+    ? record.diagnosticos
+    : [record && record.diagnosticos];
+  bruto.forEach(texto => {
+    const info = sissDiagInfoTexto(texto);
+    if (!info.codigo || out.some(item => item.codigo === info.codigo)) return;
+    adicionar(info.codigo, info.tabela);
+  });
+  return out;
 }
 
 /* O mesmo diagnóstico pode vir do AT0024 e do AT0016 com acento, caixa ou
@@ -750,8 +995,17 @@ function atdDiagUnicos(listas) {
 function atdDiagRegistro(codigo, dados) {
   const fonte = ATD_FONTES[codigo] || { tipo: 'agendada', rotulo: 'Atendimento' };
   const diagBruto = atdDiagLimpar(dados.diagnostico);
-  const cid = atdDiagCid(diagBruto);
-  const diag = atdDiagSemCodigo(diagBruto, cid);
+  const info = atdDiagCodigoInfo(diagBruto);
+  /* Código de 2/3 posições começando por letra pode ser CID10 ou CIAP2;
+     fica em cid até o catálogo de admissões dizer a tabela certa. Códigos
+     numéricos, com ponto (CIPESC) e com 4+ dígitos (NANDA) já entram no
+     campo da sua terminologia. */
+  const campo = sissDiagCampoPorTabela(info.tabela);
+  const cid = campo === 'cid' ? info.codigo : '';
+  const ciap = campo === 'ciap' ? info.codigo : '';
+  const cipesc = campo === 'cipesc' ? info.codigo : '';
+  const nanda = campo === 'nanda' ? info.codigo : '';
+  const diag = atdDiagSemCodigo(diagBruto);
   return {
     fonte: codigo,
     tipo: fonte.tipo,
@@ -768,6 +1022,9 @@ function atdDiagRegistro(codigo, dados) {
     idade: dados.idade || '',
     sexo: '',
     cid,
+    ciap,
+    cipesc,
+    nanda,
     descricao: diag,
     diagnosticos: diag ? [diag] : [],
     procedure: '',
@@ -976,7 +1233,10 @@ function atdFundir(base, item) {
     specialty: base.specialty || item.specialty,
     idade: base.idade || item.idade,
     sexo: base.sexo || item.sexo,
-    cid: base.cid || item.cid,
+    cid: sissDiagJuntarCampos(base.cid, item.cid),
+    ciap: sissDiagJuntarCampos(base.ciap, item.ciap),
+    cipesc: sissDiagJuntarCampos(base.cipesc, item.cipesc),
+    nanda: sissDiagJuntarCampos(base.nanda, item.nanda),
     descricao: base.descricao || item.descricao,
     diagnosticos: diagsUnicos,
     diagnosticoNomeSomente: Boolean(base.diagnosticoNomeSomente || item.diagnosticoNomeSomente),
@@ -1037,7 +1297,10 @@ function atdJuntarAtendimento(base, item) {
     specialty: base.specialty || item.specialty,
     idade: base.idade || item.idade,
     sexo: base.sexo || item.sexo,
-    cid: base.cid || item.cid,
+    cid: sissDiagJuntarCampos(base.cid, item.cid),
+    ciap: sissDiagJuntarCampos(base.ciap, item.ciap),
+    cipesc: sissDiagJuntarCampos(base.cipesc, item.cipesc),
+    nanda: sissDiagJuntarCampos(base.nanda, item.nanda),
     descricao: base.descricao || item.descricao,
     diagnosticos: diagsUnicos,
     diagnosticoNomeSomente: Boolean(base.diagnosticoNomeSomente || item.diagnosticoNomeSomente),
@@ -1127,7 +1390,10 @@ function atdConsolidar(lista) {
     return {
       ...item,
       idade: confiavel && /^\d{1,3}$/.test(String(item.idade || '')) && Number(item.idade) <= 130 ? item.idade : '',
-      cid: /^[A-Z][0-9]{2,3}([.,][0-9A-Z]+)?(\s*,\s*[A-Z][0-9]{2,3}([.,][0-9A-Z]+)?)*$/i.test(String(item.cid || '')) ? item.cid : ''
+      cid: sissDiagNormalizarCampoCodigos(item.cid),
+      ciap: sissDiagNormalizarCampoCodigos(item.ciap),
+      cipesc: sissDiagNormalizarCampoCodigos(item.cipesc),
+      nanda: sissDiagNormalizarCampoCodigos(item.nanda)
     };
   }).sort((a, b) =>
     String(a.date).localeCompare(String(b.date)) || String(a.professional).localeCompare(String(b.professional), 'pt-BR'));
@@ -1195,52 +1461,172 @@ function sissAtendimentos() {
   return SISS_ATENDIMENTOS_STORED;
 }
 
-/* Completa CID e descrição dos atendimentos com o catálogo do Power BI de
-   admissões (diagnóstico, faixa etária e sexo). Só preenche o que está
-   vazio; nunca troca um dado que já veio do SISS. */
+/* Mapas do catálogo de admissões separados por terminologia. O CIAP2 usa
+   códigos de 3 posições que podem repetir um CID10 (R05, por exemplo);
+   por isso cada tabela tem o seu mapa e a descrição aponta qual tabela. */
+let sissDiagMapCache = { catalogo: null, at: '', total: 0, mapas: null };
 function sissDiagMapasCatalogo(catalogo) {
+  const rows = (catalogo && Array.isArray(catalogo.rows)) ? catalogo.rows : [];
+  if (sissDiagMapCache.catalogo === catalogo && sissDiagMapCache.at === String(catalogo && catalogo.at || '')
+      && sissDiagMapCache.total === rows.length && sissDiagMapCache.mapas) {
+    return sissDiagMapCache.mapas;
+  }
   const normalizar = typeof searchNormalize === 'function'
     ? searchNormalize
     : texto => String(texto || '').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const porCid = Object.assign({}, catalogo && catalogo.byCid || {});
-  const porDescricao = Object.assign({}, catalogo && catalogo.byDescription || {});
-  ((catalogo && catalogo.rows) || []).forEach(row => {
+  const porCid = {};
+  const porCiap = {};
+  const porCipesc = {};
+  const porNanda = {};
+  const porCodigo = {};
+  const porDescricao = {};
+  rows.forEach(row => {
     const texto = String(row && row.diagnostico || '').trim();
-    const codigo = sissDiagCodigo(texto, row && row.tabela);
+    let codigo = sissDiagRowCodigo(row);
+    if (!codigo) {
+      const info = sissDiagInfoTexto(texto);
+      codigo = info.codigo;
+    }
     if (!codigo) return;
-    if (!porCid[codigo]) porCid[codigo] = texto;
+    let tabela = sissDiagRowTabela(row) || '';
+    if (!sissDiagTabelaConhecida(tabela)) tabela = sissDiagTabelaPorTipo(codigo);
+    const entrada = { codigo, tabela, texto };
+    if (!porCodigo[codigo]) porCodigo[codigo] = [];
+    if (!porCodigo[codigo].some(item => item.tabela === tabela && item.codigo === codigo)) {
+      porCodigo[codigo].push(entrada);
+    }
+    if (tabela === 'CID10' && !porCid[codigo]) porCid[codigo] = texto;
+    else if (tabela === 'CIAP2' && !porCiap[codigo]) porCiap[codigo] = texto;
+    else if (tabela === 'CIPESC' && !porCipesc[codigo]) porCipesc[codigo] = texto;
+    else if (tabela === 'NANDA' && !porNanda[codigo]) porNanda[codigo] = texto;
     const limpo = sissDiagSemCodigo(texto);
     const chave = normalizar(limpo);
-    if (chave && !porDescricao[chave]) porDescricao[chave] = codigo;
-  });
-  return { normalizar, porCid, porDescricao };
-}
-
-function sissAplicarCatalogoDiagnosticos(catalogo) {
-  if (!catalogo || !Array.isArray(catalogo.rows) || !SISS_ATENDIMENTOS_STORED.length) return 0;
-  const { normalizar, porCid, porDescricao } = sissDiagMapasCatalogo(catalogo);
-  let mudou = 0;
-  SISS_ATENDIMENTOS_STORED.forEach(item => {
-    let alterou = false;
-    const diags = Array.isArray(item.diagnosticos) ? item.diagnosticos.slice() : [];
-    if (!item.cid) {
-      for (const diag of diags) {
-        const cid = porDescricao[normalizar(diag)];
-        if (cid) { item.cid = cid; alterou = true; break; }
+    if (chave) {
+      if (!porDescricao[chave]) porDescricao[chave] = [];
+      if (!porDescricao[chave].some(item => item.tabela === tabela && item.codigo === codigo)) {
+        porDescricao[chave].push(entrada);
       }
     }
-    const jaTem = valor => diags.some(diag => normalizar(diag) === normalizar(valor));
-    const codigos = String(item.cid || '').toUpperCase().match(/[A-Z]\d{2,3}(?:[.,]\d{1,2})?/g) || [];
-    codigos.forEach(codigo => {
-      const descricao = porCid[codigo.replace(',', '.')];
-      if (descricao && !jaTem(descricao)) { diags.push(descricao); alterou = true; }
+  });
+  const mapas = { normalizar, porCid, porCiap, porCipesc, porNanda, porCodigo, porDescricao };
+  sissDiagMapCache = { catalogo, at: String(catalogo && catalogo.at || ''), total: rows.length, mapas };
+  return mapas;
+}
+
+function sissDiagCatalogCounts(catalogo) {
+  const mapas = sissDiagMapasCatalogo(catalogo);
+  return {
+    cid: Object.keys(mapas.porCid).length,
+    ciap: Object.keys(mapas.porCiap).length,
+    cipesc: Object.keys(mapas.porCipesc).length,
+    nanda: Object.keys(mapas.porNanda).length,
+    total: Object.keys(mapas.porCodigo).length
+  };
+}
+
+/* Completa códigos e descrições dos atendimentos com o catálogo do Power BI
+   de admissões (diagnóstico, faixa etária e sexo). Reconhece CID-10, CIAP2,
+   CIPESC e NANDA: o código continua no campo da sua terminologia e a
+   descrição é guardada sem repetir o código. Nunca apaga um diagnóstico que
+   já veio do SISS. */
+function sissAplicarCatalogoDiagnosticos(catalogo) {
+  if (!catalogo || !Array.isArray(catalogo.rows) || !SISS_ATENDIMENTOS_STORED.length) return 0;
+  const mapas = sissDiagMapasCatalogo(catalogo);
+  const { normalizar, porCid, porCiap, porCipesc, porNanda, porCodigo, porDescricao } = mapas;
+  const ordem = { CID10: 0, CIAP2: 1, CIPESC: 2, NANDA: 3 };
+  const mapasTexto = { CID10: porCid, CIAP2: porCiap, CIPESC: porCipesc, NANDA: porNanda };
+  const campos = { CID10: 'cid', CIAP2: 'ciap', CIPESC: 'cipesc', NANDA: 'nanda' };
+  let mudou = 0;
+  SISS_ATENDIMENTOS_STORED.forEach(item => {
+    if (!item) return;
+    let alterou = false;
+    const diagsOriginais = Array.isArray(item.diagnosticos) ? item.diagnosticos.slice() : [];
+    const diagsLimpos = atdDiagUnicos(diagsOriginais.map(diag => sissDiagSemCodigo(diag) || String(diag || '').trim()));
+    const descNorm = new Set(diagsLimpos.map(diag => normalizar(diag)).filter(Boolean));
+    const origem = [];
+    Object.keys(campos).forEach(tabela => {
+      sissDiagCampoCodigosLista(item[campos[tabela]]).forEach(codigo => origem.push({ codigo, origem: tabela }));
     });
-    if (!item.descricao && diags.length) { item.descricao = diags[0]; alterou = true; }
-    if (alterou) {
-      item.diagnosticos = atdDiagUnicos(diags);
-      mudou += 1;
+    diagsOriginais.forEach(texto => {
+      const info = sissDiagInfoTexto(texto);
+      if (!info.codigo || origem.some(origemItem => origemItem.codigo === info.codigo)) return;
+      origem.push({ codigo: info.codigo, origem: info.tabela });
+    });
+    const novos = { CID10: [], CIAP2: [], CIPESC: [], NANDA: [] };
+    const vistos = new Set();
+    origem.forEach(({ codigo, origem: origemTabela }) => {
+      const entradas = porCodigo[codigo] || [];
+      let tabela = '';
+      if (entradas.length) {
+        const porDesc = entradas.filter(entrada => descNorm.has(normalizar(sissDiagSemCodigo(entrada.texto))));
+        const candidatas = porDesc.length ? porDesc : entradas;
+        const tabelas = [...new Set(candidatas.map(entrada => entrada.tabela).filter(Boolean))];
+        if (tabelas.length === 1) tabela = tabelas[0];
+        else if (origemTabela && tabelas.includes(origemTabela)) tabela = origemTabela;
+        else if (tabelas.includes('CID10') && sissDiagTipoCodigo(codigo) === 'alpha') tabela = 'CID10';
+        else tabela = tabelas[0] || origemTabela || '';
+      } else {
+        tabela = origemTabela || '';
+      }
+      if (!tabela || !novos[tabela]) {
+        tabela = sissDiagTabelaPorTipo(codigo) || origemTabela || 'CID10';
+      }
+      if (!novos[tabela]) novos[tabela] = [];
+      const chave = `${tabela}|${codigo}`;
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      novos[tabela].push(codigo);
+    });
+    /* Uma descrição que veio sem código ganha o código do catálogo; quando
+       o mesmo nome existe em mais de uma tabela, escolhe uma só para não
+       duplicar o mesmo diagnóstico em CID10 e CIAP2. */
+    diagsLimpos.forEach(desc => {
+      const entradas = porDescricao[normalizar(desc)] || [];
+      if (!entradas.length) return;
+      if (entradas.some(entrada => vistos.has(`${entrada.tabela}|${entrada.codigo}`))) return;
+      const escolhido = entradas.slice().sort((a, b) => (ordem[a.tabela] ?? 9) - (ordem[b.tabela] ?? 9))[0];
+      if (!escolhido || !novos[escolhido.tabela]) return;
+      if (novos.CID10.includes(escolhido.codigo) || novos.CIAP2.includes(escolhido.codigo)
+          || novos.CIPESC.includes(escolhido.codigo) || novos.NANDA.includes(escolhido.codigo)) return;
+      novos[escolhido.tabela].push(escolhido.codigo);
+      vistos.add(`${escolhido.tabela}|${escolhido.codigo}`);
+    });
+    /* O catálogo antigo guardava o código CIPESC truncado (\"10\" para
+       \"10.10\"). Quando o texto trouxe o código completo, fica só o
+       completo, sem duplicar o mesmo diagnóstico. */
+    if (novos.CIPESC.length > 1) {
+      novos.CIPESC = novos.CIPESC.filter(codigo => !/^\d{1,3}$/.test(codigo)
+        || !novos.CIPESC.some(outro => outro !== codigo && outro.startsWith(`${codigo}.`)));
     }
+    const diagsFinal = diagsLimpos.slice();
+    const jaTem = valor => diagsFinal.some(diag => normalizar(diag) === normalizar(valor));
+    Object.keys(novos).forEach(tabela => {
+      (novos[tabela] || []).forEach(codigo => {
+        const texto = (mapasTexto[tabela] || {})[codigo] || '';
+        if (!texto) return;
+        const limpo = sissDiagSemCodigo(texto) || texto;
+        if (!limpo || jaTem(limpo)) return;
+        diagsFinal.push(limpo);
+      });
+    });
+    const finais = atdDiagUnicos(diagsFinal);
+    if (finais.join('\u0001') !== diagsOriginais.join('\u0001')) alterou = true;
+    if (finais.length) item.diagnosticos = finais;
+    else if (diagsOriginais.length) { item.diagnosticos = []; alterou = true; }
+    Object.keys(campos).forEach(tabela => {
+      const campo = campos[tabela];
+      const novo = novos[tabela].join(', ');
+      const atual = String(item[campo] || '');
+      if (novo) {
+        if (atual !== novo) { item[campo] = novo; alterou = true; }
+      } else if (atual) {
+        item[campo] = '';
+        alterou = true;
+      }
+    });
+    if (!item.descricao && finais.length) { item.descricao = finais[0]; alterou = true; }
+    if (alterou) mudou += 1;
   });
   if (mudou) {
     SISS_ATENDIMENTOS_STORED = atdConsolidar(SISS_ATENDIMENTOS_STORED);
@@ -1249,6 +1635,59 @@ function sissAplicarCatalogoDiagnosticos(catalogo) {
     sissAtendimentosSalvar();
   }
   return mudou;
+}
+
+/* Reorganiza um atendimento guardado por versão antiga: separa os códigos
+   por terminologia, remove o código do começo das descrições e mantém o
+   texto original quando não há descrição sobrando. */
+function sissDiagMigrarRegistro(item) {
+  if (!item) return item;
+  const campos = { cid: [], ciap: [], cipesc: [], nanda: [] };
+  const adicionar = (codigo, tabela) => {
+    const c = String(codigo || '').trim().replace(',', '.').replace(/\.$/, '').toUpperCase();
+    if (!c) return;
+    const campo = sissDiagCampoPorTabela(tabela);
+    if (!campo) return;
+    if (!campos[campo].includes(c)) campos[campo].push(c);
+  };
+  [['cid', 'CID10'], ['ciap', 'CIAP2'], ['cipesc', 'CIPESC'], ['nanda', 'NANDA']].forEach(([campo, tabela]) => {
+    sissDiagCampoCodigosLista(item[campo]).forEach(codigo => {
+      const tipo = sissDiagTipoCodigo(codigo);
+      const doTipo = sissDiagTabelaPorTipo(codigo);
+      /* Código com letra + dígitos em "cid" continua em cid até o catálogo
+         decidir se é CID-10 ou CIAP2; formato claramente de outra tabela
+         (número, decimal, NANDA) já vai para o campo certo. Em "cipesc",
+         número inteiro positivo é código CIPESC truncado por versão antiga
+         (\"10\" para \"10.10\") e não vira CIAP2. */
+      if (tabela === 'CID10' && tipo !== 'alpha' && doTipo) adicionar(codigo, doTipo);
+      else if (tabela === 'CIAP2' && tipo !== 'alpha' && tipo !== 'inteiro' && doTipo) adicionar(codigo, doTipo);
+      else if (tabela === 'CIPESC') {
+        if (tipo === 'decimal' || tipo === 'letterdot'
+            || (tipo === 'inteiro' && !codigo.startsWith('-') && codigo.length <= 3)) {
+          adicionar(codigo, 'CIPESC');
+        } else if (doTipo) adicionar(codigo, doTipo);
+        else adicionar(codigo, 'CIPESC');
+      } else if (tabela === 'NANDA' && !(tipo === 'inteiro' && codigo.replace(/[^0-9]/g, '').length >= 4) && doTipo) {
+        adicionar(codigo, doTipo);
+      } else adicionar(codigo, tabela);
+    });
+  });
+  const bruto = Array.isArray(item.diagnosticos) ? item.diagnosticos : (item.diagnosticos ? [item.diagnosticos] : []);
+  const descricoes = [];
+  bruto.forEach(diag => {
+    const texto = String(diag || '').trim();
+    if (!texto) return;
+    const info = sissDiagInfoTexto(texto);
+    if (info.codigo) adicionar(info.codigo, info.tabela);
+    descricoes.push(sissDiagSemCodigo(texto) || texto);
+  });
+  const diagnosticos = atdDiagUnicos(descricoes);
+  const descricao = sissDiagSemCodigo(item.descricao || '') || diagnosticos[0] || '';
+  const saida = { ...item, diagnosticos, descricao };
+  Object.keys(campos).forEach(campo => {
+    saida[campo] = sissDiagNormalizarCampoCodigos(campos[campo].join(', '));
+  });
+  return saida;
 }
 
 function sissAtendimentosForCNS(cns) {
@@ -1304,27 +1743,17 @@ async function sissAtendimentosLoad() {
     db.close();
     SISS_ATENDIMENTOS_STORED = lista;
     /* Uma vez só: reorganiza o que já estava guardado pela regra nova, que
-       reconhece a mesma pessoa por cadastro, CNS, CPF ou nome. A regra 5
-       separa o CID do texto e junta diagnósticos repetidos que só diferem
-       em acento, caixa ou pontuação. */
-    const REGRA = '6';
+       reconhece a mesma pessoa por cadastro, CNS, CPF ou nome. A regra 7
+       separa os códigos por terminologia (CID-10, CIAP2, CIPESC, NANDA),
+       limpa o código repetido no texto e junta diagnósticos que só diferem
+       em acento, caixa ou pontuação — sem apagar nenhum atendimento. */
+    const REGRA = '7';
     const CHAVE_REGRA = 'jaci-siss-atendimentos-regra';
     let regraSalva = '';
     try { regraSalva = localStorage.getItem(CHAVE_REGRA) || ''; } catch (error) { regraSalva = REGRA; }
     if (regraSalva !== REGRA && lista.length) {
       try {
-        const limpaDiagnostico = item => {
-          if (!item || !Array.isArray(item.diagnosticos) || !item.diagnosticos.length) return item;
-          const diags = atdDiagUnicos(item.diagnosticos.map(diag => {
-            const cid = atdDiagCid(diag);
-            return atdDiagSemCodigo(diag, cid) || diag;
-          }));
-          const cid = item.cid || item.diagnosticos.map(diag => atdDiagCid(diag)).find(Boolean) || '';
-          const cidAtual = cid || atdDiagCid(item.descricao || '');
-          const descricao = atdDiagSemCodigo(item.descricao || '', cidAtual) || diags[0] || '';
-          return { ...item, cid, diagnosticos: diags, descricao };
-        };
-        SISS_ATENDIMENTOS_STORED = atdConsolidar(lista.map(limpaDiagnostico));
+        SISS_ATENDIMENTOS_STORED = atdConsolidar(lista.map(sissDiagMigrarRegistro));
         await sissAtendimentosSalvar();
         try { localStorage.setItem(CHAVE_REGRA, REGRA); } catch (error) { /* sem localStorage */ }
       } catch (error) { /* mantém o que já estava */ }
@@ -1384,7 +1813,10 @@ async function sissAtendimentosMerge(registros) {
       situacao: registro.situacao || (anterior && anterior.situacao) || '',
       idade: registro.idade || (anterior && anterior.idade) || '',
       sexo: registro.sexo || (anterior && anterior.sexo) || '',
-      cid: registro.cid || (anterior && anterior.cid) || '',
+      cid: sissDiagJuntarCampos(registro.cid, anterior && anterior.cid),
+      ciap: sissDiagJuntarCampos(registro.ciap, anterior && anterior.ciap),
+      cipesc: sissDiagJuntarCampos(registro.cipesc, anterior && anterior.cipesc),
+      nanda: sissDiagJuntarCampos(registro.nanda, anterior && anterior.nanda),
       descricao: registro.descricao || (anterior && anterior.descricao) || '',
       diagnosticos: diagsUnicos,
       diagnosticoNomeSomente: Boolean((anterior && anterior.diagnosticoNomeSomente) || registro.diagnosticoNomeSomente),
@@ -1609,7 +2041,7 @@ function sissAtendimentosForPatient(patient) {
        ficha; só o diagnóstico vindo de um relatório sem identificador fica
        de fora quando o nome é ambíguo. */
     if (nomeRepetido && item.diagnosticoNomeSomente) {
-      return { ...item, cid: '', descricao: '', diagnosticos: [] };
+      return { ...item, cid: '', ciap: '', cipesc: '', nanda: '', descricao: '', diagnosticos: [] };
     }
     return item;
   }).sort((a, b) => String(b.date).localeCompare(String(a.date)));

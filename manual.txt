@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.14 (beta) - 15/12/2026
+Versão 0.1.15 (beta) - 15/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.14 - beta)
+2. ESTADO ATUAL (0.1.15 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,35 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.15 — beta):
+
+- Diagnósticos passaram a ser reconhecidos nas quatro terminologias do
+  SISS e do Power BI: CID-10, CIAP2, CIPESC e NANDA. O leitor usa a coluna
+  TABELA DIAGNÓSTICO do catálogo para classificar o código (inclusive A01,
+  U08, R05, -30, -46, 4.7, 10.10, A.2, A.4 e 00002), guarda cada código no
+  campo da sua terminologia e preserva o histórico dos atendimentos.
+- A migração interna da regra 7 reorganiza os atendimentos já guardados
+  sem apagar nenhum registro: separa os códigos, completa descrições sem
+  repetir o prefixo do código, junta descrições duplicadas só por acento,
+  caixa ou pontuação e corrige o CIPESC truncado (ex.: "10" quando o texto
+  traz "10.10").
+- Relatórios, sugestões e filtros de diagnósticos aceitam qualquer das
+  quatro terminologias, com o rótulo da tabela (CID-10, CIAP2, CIPESC,
+  NANDA), código ou nome do diagnóstico. Consultas e a ficha da pessoa
+  mostram os códigos com a terminologia certa; o dimensionamento e o
+  catálogo de admissões também leem e resumem as quatro tabelas.
+- Listas de cuidado já salvas no computador passam pela regra atual ao
+  reabrir: Gestantes só mantém quem está marcada como gestante na base
+  atual, com sexo feminino informado e da área do território; Bebês só
+  mantém menores de 2 anos da área. Nenhum id antigo traz de volta uma
+  pessoa fora das regras.
+- Gestantes com DPP/DUM fora da janela de semanas passaram a mostrar a
+  data (DPP dd/mm/aaaa ou DUM dd/mm/aaaa) na lista e na ficha, em vez de
+  "DUM/DPP não informadas". Editar a DUM ou a DPP recalcula a outra data e
+  a idade gestacional, e a ficha guarda DUM e DPP coerentes.
+- Pacote: entregas/windows/Jaci_0.1.15.0_x64.msix, SHA256
+  6995CAB561B607194558751EB48029E4431C80A1337E669A14AF4A120E524570.
 
 Nesta entrega (0.1.14 — beta):
 
@@ -933,7 +962,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.14.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.15.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

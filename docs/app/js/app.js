@@ -3445,7 +3445,7 @@ document.addEventListener('submit', event => {
     const patientId = form.dataset.patient;
     if (!patientId) return;
     const record = careRecord(patientId, true);
-    record.dum = values.dum || '';
+    record.dum = values.dum || (values.dpp ? addDays(values.dpp, -280) : '');
     record.dpp = values.dpp || (record.dum ? addDays(record.dum, 280) : '');
     record.birthDate = values.birthDate || '';
     record.firstAttendanceDate = values.firstAttendanceDate || '';
@@ -3900,7 +3900,23 @@ document.addEventListener('input', event => {
     if (dppCell) dppCell.textContent = fmtDate(dppDate);
     if (weeksCell) {
       const days = Math.floor((parseISO(TODAY) - parseISO(el.value)) / 86400000);
-      weeksCell.textContent = days >= 0 ? `${Math.floor(days / 7)} semanas` : 'Data no futuro';
+      weeksCell.textContent = days >= 0 && days <= 315 ? `${Math.floor(days / 7)} semanas` : (days > 315 ? `DPP ${fmtDate(dppDate)}` : 'Data no futuro');
+    }
+  }
+  if (careForm && el.name === 'dpp') {
+    /* DPP e DUM são a mesma conta (280 dias): editar a DPP atualiza a DUM
+       para a ficha não guardar as duas datas discordando. */
+    const dum = careForm.querySelector('[name="dum"]');
+    const weeksCell = careForm.querySelector('[data-care-calc="weeks"]');
+    const dppCell = careForm.querySelector('[data-care-calc="dpp"]');
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(el.value);
+    if (!valid) return;
+    if (dum) dum.value = addDays(el.value, -280);
+    if (dppCell) dppCell.textContent = fmtDate(el.value);
+    if (weeksCell) {
+      const base = addDays(el.value, -280);
+      const days = Math.floor((parseISO(TODAY) - parseISO(base)) / 86400000);
+      weeksCell.textContent = days >= 0 && days <= 315 ? `${Math.floor(days / 7)} semanas` : (days > 315 ? `DPP ${fmtDate(el.value)}` : 'Data no futuro');
     }
   }
 });

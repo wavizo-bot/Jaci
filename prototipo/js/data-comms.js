@@ -1242,7 +1242,7 @@ function careExpectation(group, person) {
       decisionExpected: pending ? (pending.expected || mesversario) : '',
       decisionGap: pending ? pending.gap : null,
       decisionReason: pendingRealized ? 'realizada-fora' : pendingBooked ? 'agendada-fora' : '',
-      detail: gestation.weeks !== null ? `${gestation.weeks} semanas` : person.detail
+      detail: careAgeLabel(person, kind)
     };
   }
 
@@ -1403,6 +1403,10 @@ function careAgeLabel(person, kind) {
     const gestation = careGestationState(person);
     if (gestation.done) return `Parto em ${fmtDateShort(gestation.parto)}`;
     if (gestation.weeks !== null) return `${gestation.weeks} semanas`;
+    /* Uma DPP já passada (ou DUM antiga) não vira "não informada": a data
+       continua visível na lista para a equipe perceber que precisa revisar. */
+    if (gestation.dpp) return `DPP ${fmtDate(gestation.dpp)}`;
+    if (gestation.dum) return `DUM ${fmtDate(gestation.dum)}`;
     return 'DUM/DPP não informadas';
   }
   if (kind === 'crianca') {
@@ -1474,7 +1478,7 @@ function applyCarePrefs() {
       const area = currentTerritoryArea();
       const ids = saved.memberIds.filter(id => {
         const patient = typeof patientById === 'function' ? patientById(id) : null;
-        return Boolean(patient) && groupCarePatientAllowed(patient, kind, area);
+        return Boolean(patient) && groupCareSavedPatientAllowed(patient, kind, area);
       });
       group.memberIds = ids;
       group.memberNames = ids.map(id => patientById(id).name);
@@ -1696,6 +1700,15 @@ function groupCarePatientAllowed(patient, kind, area) {
   }
   return true;
 }
+/* Listas salvas por versões antigas podem guardar mulheres que não estão
+   mais marcadas como gestantes na base atual. Ao restaurar a lista, a
+   condição da base vale junto com sexo/área; a pessoa não volta só porque
+   o id ficou guardado no computador. */
+function groupCareSavedPatientAllowed(patient, kind, area) {
+  if (!groupCarePatientAllowed(patient, kind, area)) return false;
+  if (kind === 'gestante') return Boolean(patient && (patient.conditions || []).includes('gestante'));
+  return true;
+}
 
 function realBaseCriteria() {
   const tagList = patient => (patient.tags || []).map(tag => Array.isArray(tag) ? tag[0] : tag);
@@ -1768,7 +1781,7 @@ function applyGroupTerritoryScope() {
     const ids = (group.memberIds || []).filter(id => {
       const patient = typeof patientById === 'function' ? patientById(id) : null;
       if (!patient) return false;
-      return kind ? groupCarePatientAllowed(patient, kind, area) : patientInGroupArea(patient, area);
+      return kind ? groupCareSavedPatientAllowed(patient, kind, area) : patientInGroupArea(patient, area);
     });
     const previous = new Map((group.carePeople || []).filter(item => item.patientId).map(item => [item.patientId, item]));
     group.memberIds = ids;

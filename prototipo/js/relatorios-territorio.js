@@ -294,57 +294,166 @@ function terrCidInRanges(codes, ranges) {
     return ranges.some(([rangeLetter, min, max]) => letter === rangeLetter && number >= min && number <= max);
   });
 }
+function terrDiagFieldText(record) {
+  const diagnosticos = Array.isArray(record && record.diagnosticos)
+    ? record.diagnosticos.join(' ')
+    : String(record && record.diagnosticos || '');
+  return `${record && record.cid || ''} ${record && record.ciap || ''} ${record && record.cipesc || ''} ${record && record.nanda || ''} ${record && record.descricao || ''} ${diagnosticos}`;
+}
 function terrDiagText(record) {
-  const diagnosticos = (record && record.diagnosticos || []).join(' ');
-  return terrNorm(`${record && record.cid || ''} ${record && record.descricao || ''} ${diagnosticos} ${record && record.procedure || ''} ${record && record.servico || ''}`);
+  return terrNorm(`${terrDiagFieldText(record)} ${record && record.procedure || ''} ${record && record.servico || ''}`);
+}
+function terrDiagTableLabel(tabela) {
+  if (typeof sissDiagTabelaLabel === 'function') return sissDiagTabelaLabel(tabela);
+  const t = String(tabela || '').toUpperCase();
+  if (t === 'CID10') return 'CID-10';
+  if (t === 'CIAP2') return 'CIAP2';
+  if (t === 'CIPESC') return 'CIPESC';
+  if (t === 'NANDA') return 'NANDA';
+  return t || 'Diagnóstico';
+}
+function terrDiagToken(tabela, codigo) {
+  const t = String(tabela || '').toUpperCase();
+  const c = String(codigo || '').trim().replace(',', '.').toUpperCase();
+  return c ? `${t}|${c}` : '';
+}
+function terrParseDiagCodeTerm(term) {
+  let texto = String(term || '').trim();
+  let tabela = '';
+  const prefixo = texto.match(/^(CID[\s-]?10|CID|CIAP2|CIAP|CIPESC|NANDA)\s*[:\-]?\s*(.+)$/i);
+  if (prefixo) {
+    tabela = typeof sissDiagTabelaNormalizar === 'function'
+      ? sissDiagTabelaNormalizar(prefixo[1])
+      : (/CIPESC/.test(prefixo[1]) ? 'CIPESC' : /CIAP/.test(prefixo[1]) ? 'CIAP2' : /CID/.test(prefixo[1]) ? 'CID10' : 'NANDA');
+    texto = prefixo[2].trim();
+  }
+  let info = null;
+  if (typeof sissDiagInfoTexto === 'function') info = sissDiagInfoTexto(texto);
+  let codigo = info && info.codigo ? info.codigo : '';
+  if (!codigo) {
+    const soCodigo = texto.match(/^(-?[A-Z]\.\d{1,2}|-?[A-Z]\d{2,3}(?:[.,]\d{1,2})?|-?\d{4,6}|-?\d{1,3}(?:[.,]\d{1,3})?)$/i);
+    if (soCodigo) codigo = soCodigo[1].replace(',', '.').replace(/\.$/, '').toUpperCase();
+  }
+  if (!codigo) return null;
+  if (!tabela && info && info.tabela && info.tabela !== 'CID10') tabela = info.tabela;
+  else if (!tabela && typeof sissDiagTipoCodigo === 'function') {
+    const tipo = sissDiagTipoCodigo(codigo);
+    if (tipo === 'letterdot' || tipo === 'decimal') tabela = 'CIPESC';
+    else if (tipo === 'inteiro') tabela = codigo.replace(/[^0-9]/g, '').length > 3 ? 'NANDA' : 'CIAP2';
+  }
+  return { codigo, tabela };
 }
 /* O catálogo de admissões traz o diagnóstico com o código ("K02 - CARIE
    DENTÁRIA", "4.7 - CORRIMENTO VAGINAL"). Quando a pessoa digita o nome do
-   diagnóstico, esta ponte encontra o código e compara com o CID/CIAP/CIPESC
-   gravado no atendimento — inclusive quando o relatório de atendimento só
-   trouxe o código, sem o nome por extenso. */
+   diagnóstico, esta ponte encontra o código e compara com o CID-10, CIAP2,
+   CIPESC ou NANDA gravado no atendimento — inclusive quando o relatório de
+   atendimento só trouxe o código, sem o nome por extenso. */
 let terrDiagCrosswalkCache = new Map();
 function terrDiagCatalogCodes(query) {
-  const q = terrNorm(query);
-  if (q.length < 3) return [];
+  const bruto = String(query || '').trim();
+  if (!bruto) return [];
   const rows = state && state.sissDiagCatalog && Array.isArray(state.sissDiagCatalog.rows)
     ? state.sissDiagCatalog.rows : [];
-  if (!rows.length) return [];
-  const key = `${rows.length}|${q}`;
-  /* Vários diagnósticos são consultados alternadamente, um por registro.
-     Um único espaço de cache faria cada termo remontar a ponte a cada
-     atendimento; o mapa guarda os termos marcados lado a lado. */
+  const catalogoAt = state && state.sissDiagCatalog ? String(state.sissDiagCatalog.at || '') : '';
+  const key = `${rows.length}|${catalogoAt}|${bruto}`;
   if (terrDiagCrosswalkCache.has(key)) return terrDiagCrosswalkCache.get(key);
-  const codes = new Set();
+  const tokens = new Set();
+  const parsed = terrParseDiagCodeTerm(bruto);
+  if (parsed) {
+    const acharCodigo = () => {
+      let achou = false;
+      rows.forEach(row => {
+        const texto = String(row && row.diagnostico || '');
+        let code = typeof sissDiagRowCodigo === 'function' ? sissDiagRowCodigo(row) : '';
+        if (!code) code = String(row.cid || row.ciap || row.cipesc || '').trim().toUpperCase().replace(',', '.');
+        if (!code) {
+          const info = typeof sissDiagInfoTexto === 'function' ? sissDiagInfoTexto(texto) : null;
+          code = info && info.codigo ? info.codigo : '';
+        }
+        if (code !== parsed.codigo) return;
+        let tab = typeof sissDiagRowTabela === 'function' ? sissDiagRowTabela(row) : String(row.tabela || '').toUpperCase();
+        if (typeof sissDiagTabelaConhecida === 'function' && !sissDiagTabelaConhecida(tab)) {
+          tab = typeof sissDiagTabelaPorTipo === 'function' ? sissDiagTabelaPorTipo(code) : '';
+        }
+        if (parsed.tabela && tab && tab !== parsed.tabela) return;
+        tokens.add(terrDiagToken(tab || parsed.tabela, code));
+        achou = true;
+      });
+      return achou;
+    };
+    if (!rows.length || !acharCodigo()) {
+      tokens.add(terrDiagToken(parsed.tabela, parsed.codigo));
+    }
+    if (terrDiagCrosswalkCache.size > 60) terrDiagCrosswalkCache.clear();
+    const lista = [...tokens].filter(Boolean);
+    terrDiagCrosswalkCache.set(key, lista);
+    return lista;
+  }
+  const q = terrNorm(bruto);
+  if (q.length < 3 || !rows.length) return [];
   rows.forEach(row => {
     const texto = String(row && row.diagnostico || '');
-    if (!terrNorm(texto).includes(q)) return;
-    const code = String(row.cid || row.ciap || row.cipesc || '').trim().toUpperCase()
-      || (typeof sissDiagCodigo === 'function' ? sissDiagCodigo(texto, row.tabela) : '');
-    if (code) codes.add(code.replace(',', '.'));
+    const code = typeof sissDiagRowCodigo === 'function' ? sissDiagRowCodigo(row) : '';
+    const codeNorm = terrNorm(code);
+    if (!terrNorm(texto).includes(q) && !(codeNorm && codeNorm === q)) return;
+    let tab = typeof sissDiagRowTabela === 'function' ? sissDiagRowTabela(row) : String(row.tabela || '').toUpperCase();
+    if (typeof sissDiagTabelaConhecida === 'function' && !sissDiagTabelaConhecida(tab)) {
+      tab = typeof sissDiagTabelaPorTipo === 'function' ? sissDiagTabelaPorTipo(code) : tab;
+    }
+    const token = terrDiagToken(tab, code || String(row.cid || row.ciap || row.cipesc || '').trim().toUpperCase().replace(',', '.'));
+    if (token) tokens.add(token);
   });
-  if (terrDiagCrosswalkCache.size > 40) terrDiagCrosswalkCache.clear();
-  const lista = [...codes];
+  if (terrDiagCrosswalkCache.size > 60) terrDiagCrosswalkCache.clear();
+  const lista = [...tokens];
   terrDiagCrosswalkCache.set(key, lista);
   return lista;
 }
+function terrDiagCodeEntries(record) {
+  if (!record) return [];
+  if (typeof sissDiagCodigosRegistro === 'function') return sissDiagCodigosRegistro(record);
+  const out = [];
+  const vistos = new Set();
+  const adicionar = (codigo, tabela) => {
+    const c = String(codigo || '').trim().replace(',', '.').replace(/\.$/, '').toUpperCase();
+    if (!c) return;
+    const t = String(tabela || '').toUpperCase();
+    const chave = `${t}|${c}`;
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    out.push({ codigo: c, tabela: t });
+  };
+  [['cid', 'CID10'], ['ciap', 'CIAP2'], ['cipesc', 'CIPESC'], ['nanda', 'NANDA']].forEach(([campo, tabela]) => {
+    String(record[campo] || '').toUpperCase().split(/\s*,\s*/).forEach(code => adicionar(code, tabela));
+  });
+  return out;
+}
 function terrRecordCodes(record) {
-  const codes = new Set();
-  const cid = String(record && record.cid || '').toUpperCase();
-  (cid.match(/[A-Z]\d{2,3}(?:[.,]\d{1,2})?/g) || []).forEach(code => codes.add(code.replace(',', '.')));
-  const texto = String(record && record.diagnosticos || '').toUpperCase();
-  (texto.match(/-?\d{1,3}(?:[.,]\d{1,2})?/g) || []).forEach(code => codes.add(code.replace(',', '.')));
-  return [...codes];
+  return terrDiagCodeEntries(record).map(item => terrDiagToken(item.tabela, item.codigo)).filter(Boolean);
+}
+function terrCodeTokenMatch(queryToken, recordToken) {
+  const [qt, qc] = String(queryToken || '').split('|');
+  const [rt, rc] = String(recordToken || '').split('|');
+  if (!qc || !rc) return false;
+  if (qt && rt && qt !== rt) return false;
+  if (rc === qc) return true;
+  if (qc.length >= 3 && rc.startsWith(qc)) return true;
+  if (rc.length >= 3 && qc.startsWith(rc)) return true;
+  return false;
 }
 function terrMatchDiagnosisTerm(record, term, textoPronto) {
   const q = terrNorm(term);
   if (!q) return true;
   const text = textoPronto || terrDiagText(record);
   if (text.includes(q)) return true;
+  const parsed = terrParseDiagCodeTerm(term);
+  if (parsed) {
+    const token = terrDiagToken(parsed.tabela, parsed.codigo);
+    if (token && terrRecordCodes(record).some(item => terrCodeTokenMatch(token, item))) return true;
+  }
   const codes = terrDiagCatalogCodes(term);
   if (!codes.length) return false;
   const doRegistro = terrRecordCodes(record);
-  return codes.some(code => doRegistro.some(item => item === code || item.startsWith(code)));
+  return codes.some(code => doRegistro.some(item => terrCodeTokenMatch(code, item)));
 }
 /* Vários diagnósticos valem como "qualquer um deles": a pessoa marca
    ansiedade e diabetes e vê os dois grupos juntos, sem perder nada. */
@@ -360,7 +469,7 @@ function terrMatchDiagnosis(record, group, query) {
   if (!group) return true;
   const text = terrDiagText(record);
   const codes = terrCidCodes(record);
-  return terrCidInRanges(codes, group.cid) || group.text.test(`${text} ${record && record.cid || ''}`);
+  return terrCidInRanges(codes, group.cid) || group.text.test(text);
 }
 function terrDiagTerms(cfg) {
   return Array.isArray(cfg.diagnoses) ? cfg.diagnoses.slice() : [];
@@ -423,23 +532,52 @@ function terrDistributionHtml(records) {
 }
 
 /* Nome do diagnóstico a partir do código, usando o catálogo de admissões.
-   É o que faz o campo sugerir "ansiedade" e não só "F41". */
-function terrDiagCatalogLabel(code) {
-  const alvo = String(code || '').toUpperCase().replace(',', '.');
-  if (!alvo || !state || !state.sissDiagCatalog) return '';
-  const catalogo = state.sissDiagCatalog;
-  const porCid = catalogo.byCid || {};
-  const bruto = porCid[alvo] || '';
+   É o que faz o campo sugerir "ansiedade" e não só "F41". Aceita também o
+   termo com a terminologia ("CIAP2 A01", "CIPESC 4.7", "CID-10 F41") para
+   não confundir códigos iguais de tabelas diferentes (R05, A01...). */
+function terrDiagCatalogLabel(code, tabelaPedida) {
+  const bruto = String(code || '').trim();
+  if (!bruto || !state || !state.sissDiagCatalog) return '';
+  const parsed = terrParseDiagCodeTerm(bruto) || { codigo: bruto.toUpperCase().replace(',', '.'), tabela: '' };
+  const alvo = parsed.codigo;
+  const tabela = String(tabelaPedida || parsed.tabela || '').toUpperCase();
+  if (!alvo) return '';
   const limpar = texto => typeof sissDiagSemCodigo === 'function'
     ? sissDiagSemCodigo(texto)
     : String(texto || '').replace(/^['’]?\s*-?[A-Z]?\d{1,3}(?:[.,]\d{1,2})?\s*[-–]\s*/i, '').trim();
-  if (bruto) return limpar(bruto) || bruto;
+  const catalogo = state.sissDiagCatalog;
+  const mapas = typeof sissDiagMapasCatalogo === 'function' ? sissDiagMapasCatalogo(catalogo) : null;
+  const mapasTabela = mapas
+    ? { CID10: mapas.porCid, CIAP2: mapas.porCiap, CIPESC: mapas.porCipesc, NANDA: mapas.porNanda }
+    : {
+      CID10: catalogo.byCid || {},
+      CIAP2: catalogo.byCiap || {},
+      CIPESC: catalogo.byCipesc || {},
+      NANDA: catalogo.byNanda || {}
+    };
+  if (tabela && mapasTabela[tabela] && mapasTabela[tabela][alvo]) {
+    const texto = mapasTabela[tabela][alvo];
+    return limpar(texto) || texto;
+  }
+  if (!tabela) {
+    for (const ordem of ['CID10', 'CIAP2', 'CIPESC', 'NANDA']) {
+      const texto = mapasTabela[ordem] && mapasTabela[ordem][alvo];
+      if (texto) return limpar(texto) || texto;
+    }
+  }
   const rows = Array.isArray(catalogo.rows) ? catalogo.rows : [];
   for (const row of rows) {
     const texto = String(row && row.diagnostico || '');
-    const codigo = String(row.cid || row.ciap || row.cipesc || '').trim().toUpperCase().replace(',', '.')
-      || (typeof sissDiagCodigo === 'function' ? sissDiagCodigo(texto, row.tabela) : '');
-    if (codigo && codigo.replace(',', '.') === alvo) return limpar(texto) || texto;
+    const codigo = typeof sissDiagRowCodigo === 'function'
+      ? sissDiagRowCodigo(row)
+      : (String(row.cid || row.ciap || row.cipesc || '').trim().toUpperCase().replace(',', '.')
+        || (typeof sissDiagCodigo === 'function' ? sissDiagCodigo(texto, row.tabela) : ''));
+    if (!codigo || codigo.replace(',', '.') !== alvo) continue;
+    const tab = typeof sissDiagRowTabela === 'function'
+      ? sissDiagRowTabela(row)
+      : String(row.tabela || '').toUpperCase();
+    if (tabela && tab && tab !== tabela) continue;
+    return limpar(texto) || texto;
   }
   return '';
 }
@@ -483,19 +621,29 @@ function terrDiagnosisSuggestionItems(records) {
   const primeiro = records && records.length ? String(records[0] && records[0].date || '') : '';
   const ultimo = records && records.length ? String(records[records.length - 1] && records[records.length - 1].date || '') : '';
   const catalogLen = state && state.sissDiagCatalog && Array.isArray(state.sissDiagCatalog.rows) ? state.sissDiagCatalog.rows.length : 0;
-  const cacheKey = `${records ? records.length : 0}|${primeiro}|${ultimo}|${catalogLen}`;
+  const catalogAt = state && state.sissDiagCatalog ? String(state.sissDiagCatalog.at || '') : '';
+  const cacheKey = `${records ? records.length : 0}|${primeiro}|${ultimo}|${catalogLen}|${catalogAt}`;
   if (terrDiagSuggestCache.key === cacheKey) return terrDiagSuggestCache.items;
   const porCodigo = new Map();
   const porNome = new Map();
   records.forEach(record => {
     const rotulo = String(record && record.procedure || record && record.descricao || '').trim();
     const doRegistro = terrDiagNomesDoRegistro(record);
-    [...new Set(terrCidCodes(record))].forEach(code => {
-      const chave = String(code || '').toUpperCase().replace(',', '.');
-      if (!chave) return;
-      const nome = terrDiagCatalogLabel(chave) || doRegistro[0] || rotulo;
-      const atual = porCodigo.get(chave) || { value: chave, label: nome || chave, hint: chave, count: 0 };
-      if (nome && atual.label === chave) atual.label = nome;
+    terrDiagCodeEntries(record).forEach(entry => {
+      const code = String(entry && entry.codigo || '').trim().replace(',', '.').toUpperCase();
+      if (!code) return;
+      const tabela = String(entry && entry.tabela || '').trim().toUpperCase();
+      const chave = `${tabela}|${code}`;
+      const rotuloCodigo = `${terrDiagTableLabel(tabela)} ${code}`.trim();
+      const valor = rotuloCodigo;
+      const nome = terrDiagCatalogLabel(code, tabela) || doRegistro[0] || rotulo;
+      const atual = porCodigo.get(chave) || {
+        value: valor,
+        label: nome || rotuloCodigo,
+        hint: rotuloCodigo,
+        count: 0
+      };
+      if (nome && atual.label === rotuloCodigo) atual.label = nome;
       atual.count += 1;
       porCodigo.set(chave, atual);
     });
@@ -541,9 +689,9 @@ function terrDiagSuggestionPool(items, query) {
 
 function terrDiagOptionsHtml(lista, cfg) {
   if (!lista.length) return '<p class="terr-diag-option-empty">Nenhum diagnóstico corresponde a esta busca.</p>';
-  const marcados = new Set((Array.isArray(cfg.diagnoses) ? cfg.diagnoses : []).map(item => terrNorm(item)));
+  const marcados = Array.isArray(cfg.diagnoses) ? cfg.diagnoses : [];
   return lista.map(item => {
-    const marcado = marcados.has(terrNorm(item.value)) || marcados.has(terrNorm(item.label));
+    const marcado = marcados.some(term => terrTermSame(term, item.value) || terrTermSame(term, item.label));
     const detalhe = item.hint && terrNorm(item.hint) !== terrNorm(item.label) ? item.hint : '';
     return `<label class="terr-diag-option${marcado ? ' is-selected' : ''}">
       <input type="checkbox" data-terr-diag-value value="${esc(item.value)}"${marcado ? ' checked' : ''}>
@@ -664,8 +812,8 @@ function territoryReportsHtml() {
   const diagnosticos = inPeriod.filter(record => terrMatchDiagnosis(record, diagGroup, diagTerms));
   const diagTitle = diagGroup ? diagGroup.label : 'Diagnósticos registrados';
   const diagDesc = diagTerms.length
-    ? `Registros que mencionam ${diagTerms.map(item => `“${terrDiagTermLabel(item)}”`).join(', ')} no CID ou na descrição, por território.`
-    : 'Registros com CID ou descrição de diagnóstico, por território.';
+    ? `Registros que mencionam ${diagTerms.map(item => `“${terrDiagTermLabel(item)}”`).join(', ')} no CID-10, CIAP2, CIPESC, NANDA ou na descrição, por território.`
+    : 'Registros com diagnóstico (CID-10, CIAP2, CIPESC, NANDA) ou descrição, por território.';
 
   return `<section class="card report-card report-card--wide terr-report">
     <div class="report-card-head">
@@ -733,7 +881,7 @@ function territoryReportsHtml() {
         <option value="">Todos os diagnósticos</option>
         ${TERR_DIAG_GROUPS.map(group => `<option value="${esc(group.id)}"${group.id === cfg.group ? ' selected' : ''}>${esc(group.label)}</option>`).join('')}
       </select>
-      <input class="input" id="terr-diag-query" type="search" autocomplete="off" placeholder="Filtrar por CID ou descrição (ex.: I10, asma, pré-natal)" value="${esc(cfg.query)}" aria-controls="terr-diag-options">
+      <input class="input" id="terr-diag-query" type="search" autocomplete="off" placeholder="Filtrar por CID-10, CIAP2, CIPESC, NANDA ou descrição (ex.: I10, R05, 4.7, 00002, asma)" value="${esc(cfg.query)}" aria-controls="terr-diag-options">
     </div>
     ${terrDiagSuggestionPanelHtml(terrDiagnosisSuggestionItems(inPeriod), cfg)}
     ${terrDiagChipsHtml(cfg)}
@@ -746,15 +894,36 @@ function terrDiagnosisResultHtml(diagnosticos, cfg, diagTitle) {
     ${diagnosticos.length ? `${terrTableHtml(diagnosticos, cfg.scope)}${terrDistributionHtml(diagnosticos)}` : '<p class="tiny muted">Nenhum registro corresponde a este filtro no período.</p>'}`;
 }
 
+function terrTermSame(a, b) {
+  const na = terrNorm(a);
+  const nb = terrNorm(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const pa = terrParseDiagCodeTerm(a);
+  const pb = terrParseDiagCodeTerm(b);
+  if (!pa || !pb || pa.codigo !== pb.codigo) return false;
+  if (pa.tabela && pb.tabela && pa.tabela !== pb.tabela) return false;
+  return true;
+}
 /* Diagnósticos marcados: cada sugestão escolhida vira uma etiqueta que pode
    ser removida. Somar "ansiedade" e "diabetes" mostra os dois juntos. */
 function terrDiagTermLabel(term) {
-  const chave = terrNorm(term);
   const items = Array.isArray(terrDiagSuggestCache.items) ? terrDiagSuggestCache.items : [];
-  const achado = items.find(item => terrNorm(item.value) === chave || terrNorm(item.label) === chave);
-  if (achado) return achado.label;
+  const achado = items.find(item => terrTermSame(item.value, term) || terrTermSame(item.label, term));
+  if (achado) {
+    return achado.hint && terrNorm(achado.hint) !== terrNorm(achado.label)
+      ? `${achado.label} (${achado.hint})`
+      : achado.label;
+  }
   const peloCodigo = typeof terrDiagCatalogLabel === 'function' ? terrDiagCatalogLabel(term) : '';
-  return peloCodigo || String(term || '');
+  if (peloCodigo) {
+    const parsed = terrParseDiagCodeTerm(term);
+    const hint = parsed && parsed.tabela ? `${terrDiagTableLabel(parsed.tabela)} ${parsed.codigo}` : '';
+    return hint && terrNorm(hint) !== terrNorm(peloCodigo) ? `${peloCodigo} (${hint})` : peloCodigo;
+  }
+  const parsed = terrParseDiagCodeTerm(term);
+  if (parsed) return `${terrDiagTableLabel(parsed.tabela)} ${parsed.codigo}`.trim();
+  return String(term || '');
 }
 function terrDiagChipsHtml(cfg) {
   const lista = Array.isArray(cfg.diagnoses) ? cfg.diagnoses : [];
@@ -770,9 +939,9 @@ function terrDiagChipsHtml(cfg) {
 }
 function terrSyncDiagnosisChecks() {
   const cfg = terrReportState();
-  const marcados = new Set((Array.isArray(cfg.diagnoses) ? cfg.diagnoses : []).map(item => terrNorm(item)));
+  const marcados = Array.isArray(cfg.diagnoses) ? cfg.diagnoses : [];
   document.querySelectorAll('input[data-terr-diag-value]').forEach(input => {
-    const marcado = marcados.has(terrNorm(input.value));
+    const marcado = marcados.some(term => terrTermSame(term, input.value));
     input.checked = marcado;
     const linha = input.closest('.terr-diag-option');
     if (linha) linha.classList.toggle('is-selected', marcado);
@@ -782,8 +951,8 @@ function terrSyncDiagnosisChecks() {
 function terrDiagDescribe(cfg) {
   const termos = terrDiagTerms(cfg).map(term => terrDiagTermLabel(term));
   return termos.length
-    ? `Registros que mencionam ${termos.map(item => `“${item}”`).join(', ')} no CID ou na descrição, por território.`
-    : 'Registros com CID ou descrição de diagnóstico, por território.';
+    ? `Registros que mencionam ${termos.map(item => `“${item}”`).join(', ')} no CID-10, CIAP2, CIPESC, NANDA ou na descrição, por território.`
+    : 'Registros com diagnóstico (CID-10, CIAP2, CIPESC, NANDA) ou descrição, por território.';
 }
 
 /* Só a parte de diagnósticos, para trocar o filtro sem remontar os cinco

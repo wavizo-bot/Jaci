@@ -264,6 +264,19 @@ function consultaEntries() {
         if (!alvo.cadastro && atendimento.cadastro) alvo.cadastro = atendimento.cadastro;
         if (!alvo.cpf && atendimento.cpf) alvo.cpf = atendimento.cpf;
         if (!alvo.cns && atendimento.cns) alvo.cns = atendimento.cns;
+        if (!alvo.idade && atendimento.idade) alvo.idade = atendimento.idade;
+        if (!alvo.sexo && atendimento.sexo) alvo.sexo = atendimento.sexo;
+        if (!alvo.descricao && atendimento.descricao) alvo.descricao = atendimento.descricao;
+        ['cid', 'ciap', 'cipesc', 'nanda'].forEach(campo => {
+          if (!atendimento[campo]) return;
+          alvo[campo] = typeof sissDiagJuntarCampos === 'function'
+            ? sissDiagJuntarCampos(alvo[campo], atendimento[campo])
+            : (alvo[campo] || atendimento[campo]);
+        });
+        if (Array.isArray(atendimento.diagnosticos) && atendimento.diagnosticos.length) {
+          const atuais = Array.isArray(alvo.diagnosticos) ? alvo.diagnosticos : [];
+          alvo.diagnosticos = [...new Set([...atuais, ...atendimento.diagnosticos])];
+        }
         return;
       }
       const paciente = typeof atdPatientFor === 'function' ? atdPatientFor(atendimento) : null;
@@ -295,6 +308,10 @@ function consultaEntries() {
         idade: atendimento.idade || '',
         sexo: atendimento.sexo || '',
         cid: atendimento.cid || '',
+        ciap: atendimento.ciap || '',
+        cipesc: atendimento.cipesc || '',
+        nanda: atendimento.nanda || '',
+        diagnosticos: Array.isArray(atendimento.diagnosticos) ? atendimento.diagnosticos.slice() : [],
         descricao: atendimento.descricao || '',
         sources: [atendimento.fonte]
       };
@@ -586,12 +603,19 @@ function consultaEventPill(event) {
   const proc = totalProc
     ? `<span class="consulta-proc" title="${esc((event.procedures || []).join(' • '))}">${totalProc} ${totalProc === 1 ? 'procedimento' : 'procedimentos'}</span>`
     : '';
-  /* Ficha de atendimento (AT0008): idade, sexo, CID e a descrição do
-     atendimento vêm junto com a consulta. */
+  /* Ficha de atendimento (AT0008): idade, sexo, diagnóstico (CID-10, CIAP2,
+     CIPESC ou NANDA) e a descrição do atendimento vêm junto com a consulta. */
   const ficha = [];
   if (/^\d{1,3}$/.test(event.idade || '') && Number(event.idade) <= 130) ficha.push(`${esc(event.idade)} anos`);
   if (event.sexo) ficha.push(esc(event.sexo === 'M' ? 'masculino' : event.sexo === 'F' ? 'feminino' : event.sexo));
-  if (/^[A-Z][0-9]{2,3}/i.test(event.cid || '')) ficha.push(`CID ${esc(event.cid)}`);
+  if (typeof sissDiagCodigosRegistro === 'function') {
+    sissDiagCodigosRegistro(event).forEach(item => {
+      const rotulo = typeof sissDiagTabelaLabel === 'function' ? sissDiagTabelaLabel(item.tabela) : 'CID';
+      ficha.push(`${esc(rotulo)} ${esc(item.codigo)}`);
+    });
+  } else if (/^[A-Z][0-9]{2,3}/i.test(event.cid || '')) {
+    ficha.push(`CID ${esc(event.cid)}`);
+  }
   const descricao = event.descricao
     ? `<span class="consulta-proc" title="Descrição do atendimento">${esc(event.descricao)}</span>`
     : '';
