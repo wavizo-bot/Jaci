@@ -20,7 +20,7 @@ GROUPS.push(
   },
   {
     id: 'g2', name: 'Bebês', type: 'Lista de acompanhamento individual', icon: 'baby', tone: 'amber', careMode: 'lista',
-    description: 'Bebês de 0 a 2 anos acompanhados individualmente em puericultura e vacinação. A lista organiza mensagens, busca ativa e registro; as consultas seguem o Caderno de Cuidado do Bebê.',
+    description: 'Bebês menores de 2 anos acompanhados individualmente em puericultura e vacinação. A lista organiza mensagens, busca ativa e registro; as consultas seguem o Caderno de Cuidado do Bebê.',
     participants: 18, capacity: 24, frequency: 'Acompanhamento individual • sem encontro coletivo',
     nextDate: null, nextTime: null, place: 'Atendimento individual',
     memberIds: ['p4', 'p12'],
@@ -1272,7 +1272,7 @@ function careExpectation(group, person) {
     const engine = careApplyPosture(rules, person, kind, base, flow) || base;
     if (!engine && !milestone) {
       return {
-        interval: 0, expected: '', daysLate: 0, state: 'encerrado', label: 'Fora da faixa de 0 a 2 anos',
+        interval: 0, expected: '', daysLate: 0, state: 'encerrado', label: 'Fora da faixa de menores de 2 anos',
         professional: '', professionalRole: '', available: '', booked: null, outsideBooked: null,
         mesversario: '', decisionPending: false,
         detail: careAgeLabel(person, kind)
@@ -1468,7 +1468,14 @@ function applyCarePrefs() {
     if (saved && saved.rules) group.rules = saved.rules;
     const kind = groupCareKind(group);
     if (saved && Array.isArray(saved.memberIds) && real && kind) {
-      const ids = saved.memberIds.filter(id => typeof patientById === 'function' && patientById(id));
+      /* Preferências antigas também passam pelas regras fortes e pela área
+         da planilha: homem em Gestantes, pessoa com 2+ anos em Bebês ou
+         alguém de outra área não volta para a lista. */
+      const area = currentTerritoryArea();
+      const ids = saved.memberIds.filter(id => {
+        const patient = typeof patientById === 'function' ? patientById(id) : null;
+        return Boolean(patient) && groupCarePatientAllowed(patient, kind, area);
+      });
       group.memberIds = ids;
       group.memberNames = ids.map(id => patientById(id).name);
       group.participants = ids.length;
@@ -1646,12 +1653,59 @@ function patientAgeYears(birth) {
   return age;
 }
 
+/* Sexo gravado nos relatórios do SISS (M/F). Vazio significa não informado. */
+function patientSexCode(patient) {
+  const raw = String((patient && (patient.sex || patient.sexo)) || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\.$/, '');
+  if (['m', 'masc', 'masculino'].includes(raw)) return 'M';
+  if (['f', 'fem', 'feminino'].includes(raw)) return 'F';
+  return '';
+}
+
+/* Área do profissional que abriu o Jaci, tirada só da planilha do território.
+   Sem nome/área reconhecidos na planilha, devolve vazio: os grupos ficam sem
+   participantes em vez de usar o nome de equipe do SISS. */
+function currentTerritoryArea() {
+  if (typeof TERRITORY === 'undefined' || !Array.isArray(TERRITORY) || !TERRITORY.length) return '';
+  const identity = typeof state !== 'undefined' && state ? state.identity : null;
+  const valid = area => Boolean(area) && (typeof isTerritoryArea !== 'function' || isTerritoryArea(area));
+  const name = String((identity && identity.name) || '').trim();
+  if (name && typeof territoryAssignmentFor === 'function') {
+    const assignment = territoryAssignmentFor(name);
+    if (assignment && valid(assignment.area)) return String(assignment.area).trim();
+  }
+  const team = String((identity && identity.team) || '').trim();
+  if (team && valid(team)) return team;
+  return '';
+}
+function patientInGroupArea(patient, area) {
+  if (!patient) return false;
+  const scope = area === undefined ? currentTerritoryArea() : String(area || '').trim();
+  if (!scope) return false;
+  const patientArea = typeof patientAreaLabel === 'function'
+    ? patientAreaLabel(patient)
+    : String(patient.territoryArea || '').trim();
+  return Boolean(patientArea) && patientArea === scope;
+}
+function groupCarePatientAllowed(patient, kind, area) {
+  if (!patientInGroupArea(patient, area)) return false;
+  if (kind === 'gestante') return patientSexCode(patient) === 'F';
+  if (kind === 'crianca') {
+    const age = patientAgeYears(patient.birth);
+    return age !== null && age < 2;
+  }
+  return true;
+}
+
 function realBaseCriteria() {
   const tagList = patient => (patient.tags || []).map(tag => Array.isArray(tag) ? tag[0] : tag);
   const hasCondition = (patient, name) => (patient.conditions || []).includes(name);
   return {
-    g1: patient => hasCondition(patient, 'gestante'),
-    g2: patient => hasCondition(patient, 'infantil') && patientAgeYears(patient.birth) !== null && patientAgeYears(patient.birth) <= 2,
+    /* Gestantes: só sexo feminino informado. Masculino e sexo desconhecido
+       ficam fora para a lista nunca misturar homens. */
+    g1: patient => hasCondition(patient, 'gestante') && patientSexCode(patient) === 'F',
+    /* Bebês: de 0 a 1 ano completo (menos de 2 anos). */
+    g2: patient => hasCondition(patient, 'infantil') && patientAgeYears(patient.birth) !== null && patientAgeYears(patient.birth) < 2,
     g3: patient => hasCondition(patient, 'domiciliado'),
     g4: patient => hasCondition(patient, 'mental'),
     g5: patient => { const tags = tagList(patient); return tags.includes('Hipertensão') || tags.includes('Diabetes'); },
@@ -1677,10 +1731,13 @@ function syncGroupsToRealBase() {
     return;
   }
   const criteria = realBaseCriteria();
+  const area = currentTerritoryArea();
+  /* Grupos por equipe/área: só entram pessoas da área do profissional na
+     planilha do território. Sem área válida, nenhum grupo recebe pessoas. */
   GROUPS.forEach(group => {
     const test = criteria[group.id];
     if (!test) return;
-    const members = PATIENTS.filter(test);
+    const members = area ? PATIENTS.filter(patient => patientInGroupArea(patient, area) && test(patient)) : [];
     group.memberIds = members.map(patient => patient.id);
     group.memberNames = members.map(patient => patient.name);
     group.participants = members.length;
@@ -1700,6 +1757,32 @@ function syncGroupsToRealBase() {
   realThreads.forEach(thread => { thread.name = patientById(thread.patientId).name; });
   THREADS.length = 0;
   realThreads.forEach(thread => THREADS.push(thread));
+}
+
+/* Depois que o território ou a identidade muda, refaz os grupos da área. */
+function applyGroupTerritoryScope() {
+  if (typeof LARGE_BASE_META === 'undefined' || !LARGE_BASE_META || !(Number(LARGE_BASE_META.total) > 0)) return;
+  const area = currentTerritoryArea();
+  GROUPS.forEach(group => {
+    const kind = typeof groupCareKind === 'function' ? groupCareKind(group) : '';
+    const ids = (group.memberIds || []).filter(id => {
+      const patient = typeof patientById === 'function' ? patientById(id) : null;
+      if (!patient) return false;
+      return kind ? groupCarePatientAllowed(patient, kind, area) : patientInGroupArea(patient, area);
+    });
+    const previous = new Map((group.carePeople || []).filter(item => item.patientId).map(item => [item.patientId, item]));
+    group.memberIds = ids;
+    group.memberNames = ids.map(id => patientById(id).name);
+    group.participants = ids.length;
+    if (kind) group.carePeople = ids.map(id => previous.get(id) || carePersonBase(patientById(id), kind));
+  });
+}
+function refreshGroupsForTerritory() {
+  if (typeof LARGE_BASE_META === 'undefined' || !LARGE_BASE_META || !(Number(LARGE_BASE_META.total) > 0)) return;
+  if (typeof state !== 'undefined' && state && (state.dataMode === 'empty' || state.dataMode === 'demo')) return;
+  syncGroupsToRealBase();
+  applyCarePrefs();
+  applyGroupTerritoryScope();
 }
 
 function restoreDemoGroups() {

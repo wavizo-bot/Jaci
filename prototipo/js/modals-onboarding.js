@@ -398,6 +398,9 @@ async function onboardingSissLogin() {
     if (typeof sissExtraSave === 'function' && (!extraOk || extraAtual.user === user)) {
       sissExtraSave({ user, password, challenge });
     }
+    /* Assim que o login é aceito, os cadastros começam a baixar em segundo
+       plano: o usuário não precisa chegar ao fim da abertura para isso. */
+    onboardingStartCadastros({ user, password, challenge }, unit);
     ONBOARDING.sissName = String((agenda.info && agenda.info.usuario) || '').trim();
     if (ONBOARDING.sissName) {
       /* Preenche a identidade só se a pessoa ainda não escreveu nada. */
@@ -412,8 +415,7 @@ async function onboardingSissLogin() {
       state.agendaProfessionals = agendaSelectionForTeam(user, '', '');
     }
     onboardingSafeRender();
-    /* Cadastros em segundo plano, enquanto os termos são lidos. */
-    onboardingStartCadastros({ user, password, challenge }, unit);
+    if (!document.getElementById('welcome-modal') && typeof state !== 'undefined' && state && state.onboarded && typeof render === 'function') render(true);
   } catch (error) {
     const detail = String(error && error.message || error);
     /* Se o SissOnline recusou o login, o aviso aparece sem tirar a pessoa
@@ -448,6 +450,7 @@ async function onboardingSissLogin() {
     }
     addLog(user, 'Entrou no SissOnline; a agenda não abriu nesta tentativa', 'SISS');
     onboardingSafeRender();
+    if (!document.getElementById('welcome-modal') && typeof state !== 'undefined' && state && state.onboarded && typeof render === 'function') render(true);
     onboardingStartCadastros({ user, password, challenge }, unit);
   }
 }
@@ -464,7 +467,7 @@ async function onboardingStartCadastros(acesso, unit) {
   ONBOARDING.cadastrosUnit = unit;
   ONBOARDING.cadastrosState = 'running';
   ONBOARDING.cadastrosNote = 'Baixando os cadastros do SissOnline…';
-  if (ONBOARDING.step === 'welcome') {
+  if (ONBOARDING.step === 'welcome' && document.getElementById('welcome-modal')) {
     renderOnboarding();
   } else {
     const boxInicio = document.querySelector('[data-onboarding-progress-box]');
@@ -476,10 +479,12 @@ async function onboardingStartCadastros(acesso, unit) {
     if (label) label.textContent = texto;
   };
   let cadastrosOk = false;
+  let cadastrosCancelado = false;
   try {
     const inicioCadastros = Date.now();
     const result = await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
     if (result.cancelado) {
+      cadastrosCancelado = true;
       ONBOARDING.cadastrosState = 'cancelado';
       ONBOARDING.cadastrosNote = 'Busca de cadastros interrompida.';
     } else if (result.ok) {
@@ -517,45 +522,42 @@ async function onboardingStartCadastros(acesso, unit) {
     ONBOARDING.cadastrosNote = `Os cadastros não vieram agora (${String(error && error.message || error).slice(0, 120)}). A agenda está pronta.`;
   }
   /* O login acabou de funcionar: aproveita a MESMA sessão do SissOnline
-     para baixar os atendimentos enquanto a pessoa termina de ler os
-     termos. É a etapa mais longa da primeira carga; feita agora, a
-     próxima abertura não começa tudo de novo. */
-  const cancelado = typeof sissCancelarDownload !== 'undefined' && sissCancelarDownload;
+     para baixar a agenda, os atendimentos e os relatórios do dimensionamento
+     enquanto a pessoa termina de ler os termos. É a etapa mais longa da
+     primeira carga; feita agora, a próxima abertura não começa tudo de novo. */
+  const cancelado = cadastrosCancelado || (typeof sissCancelarDownload !== 'undefined' && sissCancelarDownload);
   const semSiss = typeof state !== 'undefined' && state && state.dataMode === 'empty';
-  const recentes = typeof sissAtendimentosRecente === 'function' && sissAtendimentosRecente(12);
-  if (cadastrosOk && !cancelado && !semSiss && !recentes && typeof sissBaixarAtendimentos === 'function') {
-    const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
-    const de = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
-    ONBOARDING.cadastrosNote = `${String(ONBOARDING.cadastrosNote || '').replace(/\.$/, '')}. Baixando os atendimentos do SISS…`;
-    const rotulo = document.querySelector('[data-onboarding-cadastros]');
-    if (rotulo) rotulo.textContent = ONBOARDING.cadastrosNote;
-    const inicioAtendimentos = Date.now();
+  if (!cancelado && !semSiss && typeof sissPlanoInicial === 'function') {
+    ONBOARDING.cadastrosNote = cadastrosOk
+      ? 'Cadastros prontos. Baixando a agenda, os atendimentos e os relatórios do SISS…'
+      : 'Baixando a agenda e os demais relatórios do SISS…';
+    const rotuloPlano = document.querySelector('[data-onboarding-cadastros]');
+    if (rotuloPlano) rotuloPlano.textContent = ONBOARDING.cadastrosNote;
     try {
-      await sissBaixarAtendimentos({
-        user: acesso.user,
-        password: acesso.password,
-        challenge: acesso.challenge,
-        from: de,
-        to: hoje,
-        onStep: texto => {
-          ONBOARDING.cadastrosNote = texto;
-          const alvo = document.querySelector('[data-onboarding-cadastros]');
-          if (alvo) alvo.textContent = texto;
-        }
-      });
-      if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('atendimentos', Date.now() - inicioAtendimentos);
-      ONBOARDING.cadastrosNote = 'Cadastros e atendimentos do SISS prontos.';
+      const plano = await sissPlanoInicial({ skipCadastros: true, permitirSemModo: true });
+      if (plano && plano.ok) {
+        ONBOARDING.cadastrosNote = cadastrosOk
+          ? 'Cadastros e agenda do SISS prontos. Os demais relatórios entram em segundo plano.'
+          : 'Agenda do SISS pronta. Os cadastros entram na próxima atualização.';
+      } else if (plano && plano.cancelado) {
+        ONBOARDING.cadastrosNote = 'Busca do SISS interrompida.';
+      }
     } catch (error) {
-      ONBOARDING.cadastrosNote = 'Cadastros prontos. Os atendimentos entram na próxima atualização.';
+      if (!ONBOARDING.cadastrosNote) ONBOARDING.cadastrosNote = 'Os relatórios entram na próxima atualização.';
     }
   }
   const label = document.querySelector('[data-onboarding-cadastros]');
   if (label) label.textContent = ONBOARDING.cadastrosNote;
   const box = document.querySelector('[data-onboarding-progress-box]');
   if (box) box.innerHTML = onboardingProgressHtml();
-  /* Se a pessoa já chegou nas boas-vindas, atualiza a opção "Usar as
-     informações do SISS" tanto quando a base termina quanto quando falha. */
-  if (ONBOARDING.step === 'welcome') renderOnboarding();
+  /* Se a pessoa já chegou às boas-vindas, atualiza a opção "Usar as
+     informações do SISS". Se a abertura já foi fechada, atualiza a tela
+     com a base e os atendimentos que acabaram de chegar. */
+  if (ONBOARDING.step === 'welcome' && document.getElementById('welcome-modal')) {
+    renderOnboarding();
+  } else if (!document.getElementById('welcome-modal') && typeof state !== 'undefined' && state && state.onboarded && typeof render === 'function') {
+    render(true);
+  }
 }
 
 /* Usado pelo botão "Buscar nomes no SISS" (Configurações/etapas antigas). */
@@ -622,6 +624,7 @@ async function fetchPublicTerritory(force = false) {
     saveTerritory();
     if (typeof applyTerritoryToPatients === 'function') applyTerritoryToPatients();
     if (typeof syncTeamWithTerritory === 'function') syncTeamWithTerritory();
+    if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
     ONBOARDING.teams = typeof territoryAreas === 'function' ? territoryAreas() : [];
     if (!ONBOARDING.names.length || ONBOARDING.nameSource !== 'siss') {
       ONBOARDING.names = onboardingTerritoryNames();
@@ -933,18 +936,20 @@ function onboardingIdentityHtml() {
 
 function onboardingWelcomeHtml() {
   const base = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META ? Number(LARGE_BASE_META.total) || 0 : 0;
-  /* Basta o login ter terminado: a agenda já está pronta. Os cadastros podem
-     continuar baixando (ou ser tentados de novo depois) sem prender a pessoa. */
-  const sissReady = Boolean(ONBOARDING.sissOk || base > 0);
-  const sissDetail = !sissReady
-    ? 'Disponível quando o login do SISS termina.'
-    : base > 0
-      ? `${Number(base).toLocaleString('pt-BR')} pessoas baixadas nesta abertura, mais a agenda de ±30 dias.`
-      : ONBOARDING.cadastrosState === 'running'
-        ? 'Agenda do SISS pronta. Os cadastros continuam baixando e entram sozinhos quando chegarem.'
+  const baixando = ONBOARDING.cadastrosState === 'running' || ONBOARDING.loginBusy || ONBOARDING.agendaState === 'running';
+  /* A opção fica sempre disponível: se os arquivos ainda estão chegando, a
+     pessoa pode escolher e esperar os downloads terminarem em segundo plano. */
+  const sissDetail = base > 0
+    ? `${Number(base).toLocaleString('pt-BR')} pessoas baixadas nesta abertura, mais a agenda de ±30 dias.${baixando ? ' Os demais relatórios continuam sendo baixados.' : ''}`
+    : ONBOARDING.cadastrosState === 'running'
+      ? 'A agenda e os cadastros continuam sendo baixados do SissOnline; os arquivos entram sozinhos assim que chegarem.'
+      : ONBOARDING.loginBusy || ONBOARDING.agendaState === 'running'
+        ? 'Entrando no SissOnline para baixar a agenda, os cadastros e os relatórios. Você pode escolher e esperar os arquivos chegarem.'
         : ONBOARDING.cadastrosState === 'error'
-          ? 'Agenda do SISS pronta. Os cadastros não vieram agora; você pode tentar de novo em Cadastros.'
-          : 'Agenda do SISS pronta. Os cadastros entram assim que forem baixados.';
+          ? 'Os cadastros não vieram agora; o Jaci continua tentando e você pode tentar de novo depois em Cadastros.'
+          : ONBOARDING.sissOk
+            ? 'Agenda do SISS pronta. Os cadastros e relatórios entram assim que forem baixados.'
+            : 'Os dados do SISS começam a ser baixados com o login. Você pode escolher esta opção e esperar os arquivos chegarem.';
   return `<div class="onboarding-block">
     <div class="onboarding-block-head"><h3>Como você quer começar?</h3><span>Pode mudar depois em Configurações</span></div>
     <div class="onboarding-data-options">
@@ -956,7 +961,7 @@ function onboardingWelcomeHtml() {
         <span class="onboarding-data-icon">${icon('sparkles')}</span>
         <span><strong>Ver com dados fictícios</strong><span>Um retrato de demonstração para conhecer a interface. Nenhum dado real.</span></span>
       </button>
-      <button class="onboarding-data-option" data-action="onboarding-data-mode" data-mode="siss" type="button" ${sissReady ? '' : 'disabled'}>
+      <button class="onboarding-data-option" data-action="onboarding-data-mode" data-mode="siss" type="button">
         <span class="onboarding-data-icon">${icon('database')}</span>
         <span><strong>Usar as informações do SISS</strong><span>${esc(sissDetail)}</span></span>
       </button>
@@ -1216,26 +1221,36 @@ function onboardingApplyIdentity(visitor) {
 /* Escolha final dos dados. Fecha a abertura e aplica o modo. */
 function onboardingFinishDataMode(mode) {
   const clean = mode === 'empty' || mode === 'demo' ? mode : 'siss';
-  const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
-  if (clean === 'siss' && !ONBOARDING.sissOk && !basePronta) {
-    toast('Entre no SissOnline ou baixe os cadastros antes de usar as informações do SISS.', 'error');
-    return;
-  }
   state.onboarded = true;
   savePrefs();
   jaciSetDataMode(clean, { silent: true });
   closeModal();
   if (typeof syncUserChip === 'function') syncUserChip();
   render(true);
-  if (clean === 'siss') jaciCarregarDadosSissGuardados();
+  const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
+  const temAcesso = Boolean(acesso && typeof sissAccessComplete === 'function' && sissAccessComplete(acesso));
+  let iniciouAgora = false;
+  if (clean === 'siss') {
+    jaciCarregarDadosSissGuardados();
+    iniciouAgora = typeof jaciGarantirDownloadsSiss === 'function' && jaciGarantirDownloadsSiss();
+  }
   const firstName = String((state.identity && state.identity.name) || '').split(/\s+/)[0];
+  const base = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META ? Number(LARGE_BASE_META.total) || 0 : 0;
+  const baixando = (typeof sissBaixando !== 'undefined' && sissBaixando)
+    || (typeof state !== 'undefined' && state && (state.sissPlanoBusy || state.sissRefreshAllBusy))
+    || ONBOARDING.cadastrosState === 'running'
+    || iniciouAgora;
   const message = clean === 'empty'
     ? 'Jaci começou em branco. Você pode importar ou baixar os dados quando quiser.'
     : clean === 'demo'
       ? 'Dados fictícios ativos. Use Configurações para voltar ao SISS ou começar em branco.'
-      : basePronta
+      : base > 0
         ? `Tudo pronto${firstName ? `, ${firstName}` : ''}. A agenda e os cadastros do SISS já estão neste computador.`
-        : `Tudo pronto${firstName ? `, ${firstName}` : ''}. A agenda do SISS está neste computador; os cadastros podem ser baixados em Cadastros.`;
+        : baixando
+          ? `Tudo pronto${firstName ? `, ${firstName}` : ''}. Os arquivos e relatórios do SISS continuam sendo baixados e entram sozinhos quando chegarem.`
+          : temAcesso
+            ? `Tudo pronto${firstName ? `, ${firstName}` : ''}. Os dados do SISS entram assim que o download começar.`
+            : `Tudo pronto${firstName ? `, ${firstName}` : ''}. Entre no SissOnline em Configurações → Integrações para baixar os dados do SISS.`;
   toast(message);
 }
 

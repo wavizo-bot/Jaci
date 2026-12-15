@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.13 (beta) - 13/12/2026
+Versão 0.1.14 (beta) - 15/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.13 - beta)
+2. ESTADO ATUAL (0.1.14 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,39 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.14 — beta):
+
+- Grupos e listas passaram a depender só da planilha do território: quando
+  quem abriu o Jaci não pertence a uma equipe/área reconhecida na planilha,
+  os grupos começam vazios; quando pertence, mostram apenas pessoas daquela
+  área, sem usar o nome de equipe do SISS como reserva em nenhum caminho.
+- Regras fortes nas listas de cuidado: Gestantes só aceita sexo feminino
+  informado (masculino e sexo desconhecido ficam fora) e Bebês aceita
+  apenas pessoas com menos de 2 anos (0 a 1 ano completo). As mesmas regras
+  valem no seletor de participantes e no salvamento dos grupos.
+- O importador de cadastros passou a guardar o sexo de cada pessoa vindo
+  dos relatórios do SISS. A base local de teste foi ampliada para 16.000
+  pessoas e o app instalado confirmou a captura do sexo nos cadastros
+  baixados (15.756 pessoas, todas com sexo preenchido). Em Ipê, Gestantes
+  ficou com 2 pessoas válidas e Bebês com 6 pessoas, todas menores de 2
+  anos.
+- "Usar as informações do SISS" ficou sempre disponível, inclusive para
+  quem instalou o Jaci hoje e ainda não tem a base baixada, nas boas-vindas
+  e em Configurações > Dados. Ao escolher, o Jaci mantém os downloads
+  rodando em segundo plano e avisa que os arquivos entram sozinhos quando
+  chegarem.
+- Assim que o login do SISS é aceito na abertura, o Jaci começa na hora os
+  downloads: cadastros e, em seguida, agenda, atendimentos e relatórios do
+  dimensionamento, na fila única, sem esperar a pessoa terminar os termos.
+- As leituras do SISS (cadastros, relatórios, teste de acesso e buscas do
+  PEC/Power BI) entram na fila em vez de responder "já existe uma leitura
+  em andamento"; o dimensionamento durante a carga inicial não fica mais
+  esperando por si mesmo.
+- Ajuste de textos: Bebês descrito como menores de 2 anos e o seletor de
+  grupos sem menções a "unidade ou área" quando o escopo é a área atual.
+- Pacote: entregas/windows/Jaci_0.1.14.0_x64.msix, SHA256
+  A1DC38A27E3DA02086D3D306B18DE4B71156647CECDF2CB8452D0A0AA16B200A.
 
 Nesta entrega (0.1.13 — beta):
 
@@ -900,7 +933,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.13.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.14.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

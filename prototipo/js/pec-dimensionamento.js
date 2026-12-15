@@ -920,12 +920,17 @@ function dimPecPeriodProblem(project) {
 }
 
 /* As buscas do SissOnline usam uma janela só. Em vez de recusar o segundo
-   pedido, ele espera na fila e começa quando o anterior terminar. */
+   pedido, ele espera na fila e começa quando o anterior terminar. A fila
+   devolve uma promessa que resolve quando a tarefa termina. */
 function dimPecEnfileirar(rotulo, tarefa) {
   const vaiEsperar = dimPecFilaRodando || dimPecBusy || dimPecFila.length > 0;
-  dimPecFila.push({ rotulo, tarefa });
+  let resolver;
+  let rejeitar;
+  const promessa = new Promise((resolve, reject) => { resolver = resolve; rejeitar = reject; });
+  dimPecFila.push({ rotulo, tarefa, resolver, rejeitar });
   if (vaiEsperar && typeof toast === 'function') toast(`${rotulo} entrou na fila.`);
   dimPecRodarFila();
+  return promessa;
 }
 /* Espera a janela do SissOnline ficar livre. Assim um pedido feito no meio
    de outro não é recusado: ele aguarda a vez e segue depois. */
@@ -942,9 +947,11 @@ async function dimPecRodarFila() {
   while (dimPecFila.length) {
     const item = dimPecFila.shift();
     try {
-      await item.tarefa();
+      const resultado = await item.tarefa();
+      if (typeof item.resolver === 'function') item.resolver(resultado);
     } catch (error) {
       console.warn('Busca do PEC na fila:', error);
+      if (typeof item.rejeitar === 'function') item.rejeitar(error);
     }
   }
   dimPecFilaRodando = false;
@@ -1097,10 +1104,6 @@ function dimPecRun(kind) {
 }
 async function dimPecRunNow(kind) {
   await dimPecWaitIdle();
-  if (dimPecBusy) {
-    toast('Já existe uma busca do PEC em andamento.');
-    return;
-  }
   const codigo = kind === '4' ? 'PC0004' : 'PC0005';
   const jobId = `dim-pec-${kind}`;
   dimPecBusy = true;
@@ -1160,9 +1163,8 @@ async function dimPecRunNow(kind) {
 /* Chamado pelos botões "Preencher com o SISS" e "Buscar no SISS e na equipe".
    Consulta PC0005, PC0004 e usa o histórico do Power BI já aprendido. Tudo
    em segundo plano, com a barra de progresso da lateral. */
-async function dimPecPullAll({ include4 = true, include5 = true, includePbi = true, jobId = 'dim-pec-all' } = {}) {
-  await dimPecWaitIdle();
-  if (dimPecBusy) return false;
+async function dimPecPullAll({ include4 = true, include5 = true, includePbi = true, jobId = 'dim-pec-all', skipWait = false } = {}) {
+  if (!skipWait) await dimPecWaitIdle();
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) return false;
   const project = dimEnsure();
   if (dimPecPeriodProblem(project) || !dimPecAccess()) return false;
@@ -1171,7 +1173,7 @@ async function dimPecPullAll({ include4 = true, include5 = true, includePbi = tr
   const passo = mensagem => {
     if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
   };
-  if (typeof sissAguardarLeituraLivre === 'function') {
+  if (!skipWait && typeof sissAguardarLeituraLivre === 'function') {
     await sissAguardarLeituraLivre(() => passo('Aguardando a leitura do SISS que já está em andamento…'));
   }
   const falhas = [];
@@ -1243,9 +1245,8 @@ function dimPecAutoFromButtons(scope) {
   if (!dimPecAccess()) return;
   dimPecEnfileirar('Relatórios do PEC', () => dimPecAutoFromButtonsNow(scope));
 }
-async function dimPecAutoFromButtonsNow(scope) {
-  if (dimPecBusy) return;
-  const ok = await dimPecPullAll({ include4: true, include5: true, jobId: 'dim-pec-all' });
+async function dimPecAutoFromButtonsNow(scope, options = {}) {
+  const ok = await dimPecPullAll({ include4: true, include5: true, jobId: 'dim-pec-all', skipWait: Boolean(options && options.skipWait) });
   if (!ok) return;
   const project = dimEnsure();
   const historico = project.source && project.source.pbi ? project.source.pbi : null;
@@ -1744,7 +1745,6 @@ function dimPbiRunFromSiss() {
 }
 async function dimPbiRunFromSissNow() {
   await dimPecWaitIdle();
-  if (dimPecBusy) { toast('Já existe uma busca do SissOnline em andamento.'); return; }
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
     toast('A busca no Power BI só funciona no Jaci instalado.', 'error');
     return;
@@ -1785,7 +1785,6 @@ function dimPbiExtrasRun() {
 }
 async function dimPbiExtrasRunNow() {
   await dimPecWaitIdle();
-  if (dimPecBusy) { toast('Já existe uma busca do SissOnline em andamento.'); return; }
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) {
     toast('A busca no Power BI só funciona no Jaci instalado.', 'error');
     return;

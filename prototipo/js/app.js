@@ -49,6 +49,7 @@ function applyLargeBase(enabled) {
          preferências, toda atualização da base voltava a encher as listas
          com todas as gestantes/bebês da unidade. */
       if (typeof applyCarePrefs === 'function') applyCarePrefs();
+      if (typeof applyGroupTerritoryScope === 'function') applyGroupTerritoryScope();
     } else if (typeof restoreDemoGroups === 'function') restoreDemoGroups();
   }
   if (typeof syncCampaignsToRealBase === 'function') {
@@ -125,6 +126,36 @@ async function jaciCarregarDadosSissGuardados() {
   if (typeof consultaEntriesCache !== 'undefined') consultaEntriesCache.key = '';
   if (mudou && typeof syncReportsToRealBase === 'function') syncReportsToRealBase();
   if (mudou && typeof render === 'function') render(true);
+}
+
+/* Dispara a carga automática do SISS quando a pessoa escolhe "Usar as
+   informações do SISS": cadastros, agenda, atendimentos e dimensionamento
+   entram em segundo plano, em fila, sem travar a tela. */
+function jaciGarantirDownloadsSiss(options = {}) {
+  const avisar = options && options.avisar;
+  if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) return false;
+  if ((typeof sissBaixando !== 'undefined' && sissBaixando) ||
+      (typeof sissLeituraEmAndamento === 'function' && sissLeituraEmAndamento())) {
+    if (avisar && typeof toast === 'function') {
+      toast('Os arquivos e relatórios do SISS continuam sendo baixados; eles entram sozinhos quando chegarem.');
+    }
+    return true;
+  }
+  const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
+  if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) return false;
+  if (typeof sissPlanoInicial !== 'function') return false;
+  const semBase = !(typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0);
+  const planoFeito = Number(state.settings && state.settings.sissPlanoVersao) >= 1;
+  if (!semBase && planoFeito) return false;
+  if (avisar && typeof toast === 'function') {
+    toast('Baixando os arquivos e relatórios do SISS em segundo plano…');
+  }
+  diagInfo('siss', 'Downloads do SISS iniciados ao ativar os dados do SISS', { temBase: !semBase });
+  const disparo = semBase ? sissPlanoInicial({ force: true }) : sissPlanoInicial();
+  disparo.then(resultado => {
+    if (resultado && resultado.ok && typeof render === 'function') render(true);
+  }).catch(() => { /* os avisos ficam na barra de trabalhos */ });
+  return true;
 }
 
 function jaciSetDataMode(mode, options = {}) {
@@ -1229,6 +1260,9 @@ function dispatchAction(action, element) {
     case 'data-mode-set': {
       const alvo = dataset.mode || 'siss';
       jaciSetDataMode(alvo);
+      if (alvo === 'siss' && typeof jaciGarantirDownloadsSiss === 'function') {
+        jaciGarantirDownloadsSiss({ avisar: true });
+      }
       diagInfo('app', 'Modo de dados alterado', { modo: alvo });
       break;
     }
@@ -3270,11 +3304,24 @@ document.addEventListener('submit', event => {
     const iconOption = GROUP_ICON_OPTIONS.find(option => option[0] === values.icon) || GROUP_ICON_OPTIONS[6];
     const iconName = iconOption[0];
     const tone = iconOption[1];
-    const memberIds = (Array.isArray(values.memberIds) ? values.memberIds : values.memberIds ? [values.memberIds] : [])
-      .filter(id => patientById(id));
+    const rawMemberIds = (Array.isArray(values.memberIds) ? values.memberIds : values.memberIds ? [values.memberIds] : []);
+    const editing = form.dataset.group ? groupById(form.dataset.group) : null;
+    const careKindForSave = editing ? groupCareKind(editing) : '';
+    const validArea = currentTerritoryArea();
+    const seenIds = new Set();
+    const memberIds = rawMemberIds.filter(id => {
+      if (seenIds.has(id)) return false;
+      const patient = patientById(id);
+      if (!patient) return false;
+      const allowed = careKindForSave
+        ? groupCarePatientAllowed(patient, careKindForSave, validArea)
+        : patientInGroupArea(patient, validArea);
+      if (allowed) seenIds.add(id);
+      return allowed;
+    });
+    const droppedMembers = rawMemberIds.filter((id, index) => rawMemberIds.indexOf(id) === index && !seenIds.has(id)).length;
     const memberNames = memberIds.map(id => patientById(id).name);
     const chosenDates = dates.length ? dates.slice().sort() : [];
-    const editing = form.dataset.group ? groupById(form.dataset.group) : null;
     const group = editing || {
       id: typeof nextGroupId === 'function' ? nextGroupId() : nextId('g', GROUPS),
       lastMeetingDate: '',
@@ -3329,9 +3376,13 @@ document.addEventListener('submit', event => {
       navigate('grupos', { groupFocus: '' });
       openGroupDrawer(group.id);
     }
-    toast(editing
-      ? `Grupo atualizado. ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'} na lista.`
-      : `Grupo criado com ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'}${careMode === 'lista' ? ' e lista de acompanhamento' : ', agenda e presença'}.`);
+    if (droppedMembers > 0) {
+      toast(`${droppedMembers} pessoa${droppedMembers === 1 ? '' : 's'} fora da área ou das regras da lista não ${droppedMembers === 1 ? 'entrou' : 'entraram'}.`, 'error');
+    } else {
+      toast(editing
+        ? `Grupo atualizado. ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'} na lista.`
+        : `Grupo criado com ${memberNames.length} participante${memberNames.length === 1 ? '' : 's'}${careMode === 'lista' ? ' e lista de acompanhamento' : ', agenda e presença'}.`);
+    }
     return;
   }
 
@@ -4471,6 +4522,7 @@ async function init() {
     loadTerritory();
     applyTerritoryToPatients();
     if (typeof syncTeamWithTerritory === 'function') syncTeamWithTerritory();
+    if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
   }
   applyPrefs();
   /* Em branco ou fictício, nada do SISS entra na tela: nem a agenda guardada,
@@ -4546,8 +4598,9 @@ async function init() {
   const needsBase = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.packaged && !(LARGE_BASE_META.total > 0);
   /* "Manter atualizado": na primeira abertura do dia, usa o acesso salvo
      para buscar a agenda antes da verificação. Falhas não atrapalham a
-     abertura; a busca manual continua disponível. */
-  if (!needsBase && state.onboarded && jaciModoSissAtivo() && !params.get('onboarding') &&
+     abertura; a busca manual continua disponível. Sem base baixada, a
+     mesma carga busca os cadastros e os demais relatórios. */
+  if (state.onboarded && jaciModoSissAtivo() && !params.get('onboarding') &&
       typeof sissPlanoInicial === 'function' && typeof sissNativeAvailable === 'function' && sissNativeAvailable()) {
     setTimeout(() => {
       sissPlanoInicial().then(result => {

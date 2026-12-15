@@ -60,12 +60,28 @@ let sissFaltandoAgora = [];
 let sissBaixando = false;
 let sissAcessosTentados = new Set();
 let sissCancelarDownload = false;
+let sissCancelarGeracao = 0;
 let sissUltimoResultadoCadastros = { arquivos: 0, faltando: [], acessosComFalha: 0, erro: '' };
+let sissCadastrosChain = Promise.resolve();
+
+/* Os pedidos de cadastros entram numa fila única: se já houver um download
+   em andamento, o próximo espera a vez em vez de ser recusado. */
+function sissCadastrosNaFila(executar) {
+  const geracao = sissCancelarGeracao;
+  const run = sissCadastrosChain.then(
+    () => sissCancelarGeracao === geracao ? executar() : { ok: false, cancelado: true },
+    () => sissCancelarGeracao === geracao ? executar() : { ok: false, cancelado: true }
+  );
+  sissCadastrosChain = run.then(() => {}, () => {});
+  return run;
+}
 
 /* Interrompe a rodada em andamento e descarta o que já veio. Usado quando o
    usuário escolhe começar o Jaci em branco. */
 function sissAbortarDownload() {
   sissCancelarDownload = true;
+  sissCancelarGeracao += 1;
+  if (typeof sissPlanoCancelarGeracao === 'number') sissPlanoCancelarGeracao += 1;
   sissArquivosBaixados = [];
   sissFaltandoAgora = [];
   sissPendingBase = null;
@@ -120,8 +136,12 @@ async function sissBaixarDoPec() {
   await sissRodarDownload(acesso, 'todos');
 }
 
-async function sissRodarDownload(acesso, alvo) {
-  if (sissBaixando) return;
+function sissRodarDownload(acesso, alvo) {
+  return sissCadastrosNaFila(() => sissRodarDownloadAgora(acesso, alvo));
+}
+
+async function sissRodarDownloadAgora(acesso, alvo) {
+  sissCancelarDownload = false;
   sissBaixando = true;
   let baixouOk = false;
   if (typeof jaciJobStart === 'function') jaciJobStart('cadastros', 'Cadastros do SISS');
@@ -203,7 +223,11 @@ async function sissRodarDownload(acesso, alvo) {
 
 /* Rodada silenciosa, para a primeira abertura: tenta os acessos já salvos em
    sequência, sem abrir modal, e aplica a base direto. Devolve o resultado. */
-async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
+function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
+  return sissCadastrosNaFila(() => sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks));
+}
+
+async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
   let progresso = 8;
   const aviso = texto => {
     progresso = Math.min(92, progresso + 7);
@@ -211,9 +235,7 @@ async function sissBaixarCadastrosSilencioso(acessoInicial, hooks = {}) {
     if (typeof hooks.onProgress === 'function') hooks.onProgress(progresso);
     if (typeof hooks.onStep === 'function') hooks.onStep(texto);
   };
-  if (sissBaixando) return { ok: false, error: 'Já existe uma busca do SissOnline em andamento.' };
   const completo = item => item && typeof sissAccessComplete === 'function' && sissAccessComplete(item);
-
   sissBaixando = true;
   sissCancelarDownload = false;
   sissArquivosBaixados = [];

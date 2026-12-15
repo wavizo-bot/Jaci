@@ -8,13 +8,22 @@
    compactas) e devolve as fichas completas usadas pelas telas.
    ============================================================ */
 
+function normalizeCompactSex(value) {
+  const text = String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\.$/, '');
+  if (['m', 'masc', 'masculino'].includes(text)) return 'M';
+  if (['f', 'fem', 'feminino'].includes(text)) return 'F';
+  return '';
+}
+
 function expandLargePatients() {
   const source = typeof LARGE_PATIENTS_COMPACT !== 'undefined' && Array.isArray(LARGE_PATIENTS_COMPACT)
     ? LARGE_PATIENTS_COMPACT
     : [];
   const result = new Array(source.length);
   for (let index = 0; index < source.length; index += 1) {
-    const [name, birth, cns, cpf, street, number, neighborhood, team, microarea, flagsText, incomplete, phone, cadastro, complement, cep, mae] = source[index];
+    /* Linhas antigas têm 15 ou 16 campos; o sexo entrou como 17º campo. */
+    const [name, birth, cns, cpf, street, number, neighborhood, team, microarea, flagsText, incomplete, phone, cadastro, complement, cep, mae, sexRaw] = source[index];
+    const sex = normalizeCompactSex(sexRaw);
     const flags = flagsText ? flagsText.split('|') : [];
     const conditions = [];
     const tags = [];
@@ -55,6 +64,8 @@ function expandLargePatients() {
       cpf,
       cns,
       birth,
+      sex,
+      sexo: sex,
       phone,
       phone2: '',
       mae: mae || '',

@@ -737,8 +737,13 @@ function settingsDados() {
         <div class="settings-actions">
           <button class="btn btn-secondary btn-sm" data-action="data-mode-set" data-mode="empty" type="button">${icon('folder')}Começar em branco</button>
           <button class="btn btn-secondary btn-sm" data-action="data-mode-set" data-mode="demo" type="button">${icon('sparkles')}Ver com dados fictícios</button>
-          <button class="btn btn-primary btn-sm" data-action="data-mode-set" data-mode="siss" type="button" ${typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META.total > 0 ? '' : 'disabled'}>${icon('database')}Usar os dados do SISS</button>
+          <button class="btn btn-primary btn-sm" data-action="data-mode-set" data-mode="siss" type="button">${icon('database')}Usar os dados do SISS</button>
         </div>
+        <div class="field-hint" style="margin-top:.6rem">${(() => {
+          const baixando = (typeof sissBaixando !== 'undefined' && sissBaixando) || (typeof state !== 'undefined' && state && (state.sissPlanoBusy || state.sissRefreshAllBusy));
+          if (baixando) return 'Os arquivos e relatórios do SISS continuam sendo baixados; eles entram sozinhos assim que chegarem.';
+          return 'Você pode escolher usar os dados do SISS mesmo sem a base baixada: o Jaci começa a baixar os arquivos e relatórios e entra com eles quando chegarem.';
+        })()}</div>
         <div class="field-hint" style="margin-top:.6rem">Começar em branco interrompe a busca do SISS em andamento e esconde a agenda e os cadastros que vieram dele. O que já está guardado neste computador não é apagado; para apagar tudo, use a Zona de risco.</div>
       </div>
     </section>

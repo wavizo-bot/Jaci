@@ -40,6 +40,12 @@ const isPresenca = value => {
   const text = norm(value);
   return text !== '' && text !== 'nao informado';
 };
+function normalizeSexo(value) {
+  const text = norm(value).replace(/\.$/, '');
+  if (['m', 'masc', 'masculino'].includes(text)) return 'M';
+  if (['f', 'fem', 'feminino'].includes(text)) return 'F';
+  return '';
+}
 const CONECTIVOS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
 const TIPO_LOGR = ['rua', 'r', 'avenida', 'av', 'aven', 'estrada', 'est', 'travessa', 'tv', 'alameda', 'al', 'praca', 'pca', 'beco', 'viela', 'rodovia', 'rod', 'via', 'caminho'];
 
@@ -211,6 +217,7 @@ function processCadastro(report) {
       nascimento: parseDate(cell(row, column(report.head, ['CADASTRO DN', 'DN', 'DATA NASCIMENTO']))),
       cnsTodos: cns,
       cpf: '',
+      sexo: normalizeSexo(cell(row, column(report.head, ['SEXO', 'CADASTRO SEXO']))),
       mae: cell(row, column(report.head, 'NOME DA MÃE')),
       rua,
       tipoLogradouro: cell(row, column(report.head, 'TIPO LOGRADOURO')),
@@ -230,6 +237,7 @@ function processSaude(report) {
       nascimento: parseDate(cell(row, column(report.head, 'DATA NASCIMENTO'))),
       cnsTodos: cns,
       cpf: onlyDigits(cell(row, column(report.head, 'CPF'))),
+      sexo: normalizeSexo(cell(row, column(report.head, ['SEXO', 'CADASTRO SEXO']))),
       flags: {
         cardiaca: isPresenca(cell(row, column(report.head, 'DOENÇA CARDÍACA'))),
         respiratoria: isSim(cell(row, column(report.head, 'TEM DOENÇA RESPIRATÓRIA'))),
@@ -266,6 +274,7 @@ function processCidadao(report) {
       nascimento: parseDate(cell(row, column(report.head, ['CIDADÃO DN', 'DN', 'DATA NASCIMENTO']))),
       cnsTodos: cns,
       cpf: onlyDigits(cell(row, column(report.head, 'CPF'))),
+      sexo: normalizeSexo(cell(row, column(report.head, ['SEXO', 'CADASTRO SEXO']))),
       cadastro: cartao,
       mae: cell(row, column(report.head, 'NOME DA MÃE')),
       equipe: cell(row, column(report.head, 'EQUIPE NOME')),
@@ -285,6 +294,7 @@ function processObito(report) {
       nome: cell(row, column(report.head, ['CADASTRO NOME', 'NOME'])),
       nascimento: parseDate(cell(row, column(report.head, ['CADASTRO DN', 'DN']))),
       cnsTodos: cns,
+      sexo: normalizeSexo(cell(row, column(report.head, ['SEXO', 'CADASTRO SEXO']))),
       mae: cell(row, column(report.head, 'NOME DA MÃE')),
       obito: isSim(cell(row, column(report.head, ['OBITO', 'ÓBITO']))),
       flags: {
@@ -399,6 +409,8 @@ groups.forEach(indices => {
   const microarea = s3 && s3.microarea ? s3.microarea : '00';
   const cadastro = (s3 && s3.cadastro) || '';
   const telefones = s3 ? s3.telefones : [];
+  const mae = [s1, s3, s4].map(member => member && member.mae).find(Boolean) || '';
+  const sexo = [s3, s1, s4].map(member => member && member.sexo).find(Boolean) || members.map(member => member.sexo).find(Boolean) || '';
   const incomplete = !s3 || !s1 || !street || !equipe || s3.completo === false;
   if (incomplete) incompleteCount += 1;
 
@@ -437,7 +449,9 @@ if (flags.has('drogas')) displayFlags.push('Uso de drogas');
     formatPhone(telefones[0]),
     cadastro,
     complement,
-    cep
+    cep,
+    mae,
+    sexo
   ]);
 });
 
@@ -470,7 +484,10 @@ var LARGE_PATIENTS_COMPACT = ${JSON.stringify(rows)};
 function expandLargePatients() {
   const result = new Array(LARGE_PATIENTS_COMPACT.length);
   for (let index = 0; index < LARGE_PATIENTS_COMPACT.length; index += 1) {
-    const [name, birth, cns, cpf, street, number, neighborhood, team, microarea, flagsText, incomplete, phone, cadastro, complement, cep] = LARGE_PATIENTS_COMPACT[index];
+    const row = LARGE_PATIENTS_COMPACT[index];
+    const [name, birth, cns, cpf, street, number, neighborhood, team, microarea, flagsText, incomplete, phone, cadastro, complement, cep, mae, sexRaw] = row;
+    const sexText = String(sexRaw == null ? '' : sexRaw).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim().replace(/\\.$/, '');
+    const sex = ['m', 'masc', 'masculino'].includes(sexText) ? 'M' : ['f', 'fem', 'feminino'].includes(sexText) ? 'F' : '';
     const flags = flagsText ? flagsText.split('|') : [];
     const conditions = [];
     const tags = [];
@@ -509,8 +526,11 @@ function expandLargePatients() {
       cpf,
       cns,
       birth,
+      sex,
+      sexo: sex,
       phone,
       phone2: '',
+      mae: mae || '',
       address: fullAddress || 'Endereço não informado',
       neighborhood,
       city: 'Jundiaí — SP',

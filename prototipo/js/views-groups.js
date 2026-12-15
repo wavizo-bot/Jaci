@@ -104,7 +104,7 @@ const CARE_PAGE_META = {
     source: 'Acompanhamento de Consultas + Caderno de Cuidado',
     peopleLabel: 'bebês',
     expectedLabel: 'Expectativa',
-    guidance: 'O intervalo entre consultas muda conforme a idade do bebê. Vacinação e desenvolvimento entram no resumo de cada pessoa. A lista acompanha bebês de 0 a 2 anos.'
+    guidance: 'O intervalo entre consultas muda conforme a idade do bebê. Vacinação e desenvolvimento entram no resumo de cada pessoa. A lista acompanha bebês de 0 a 1 ano completo (menos de 2 anos).'
   },
   domicilio: {
     eyebrow: 'Visita em Dia — Domiciliados',

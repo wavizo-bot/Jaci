@@ -201,47 +201,38 @@ function groupIconOptions(selected) {
 function groupMemberToggleHtml(selectedCount) {
   return `<button class="btn btn-ghost btn-sm group-member-toggle" data-action="group-members-toggle" type="button">${selectedCount > 0 ? 'Desmarcar todos' : 'Marcar todos'}</button>`;
 }
-/* Filtro de abrangência do seletor: percorre Unidade → áreas → Unidade.
-   A área usa o mesmo território da ficha. */
+/* Os grupos usam só a área da planilha do território do profissional que
+   abriu o Jaci. Não há alternância para "unidade inteira" nem uso do nome
+   de equipe do SISS como fallback. */
 function groupMemberScope() {
-  return String(state.groupMemberScope || '').trim();
+  return currentTerritoryArea();
 }
 function groupMemberPatientArea(patient) {
   if (!patient) return '';
   const direct = String(patient.territoryArea || '').trim();
   if (direct) return direct;
-  /* A área real vem do endereço na planilha do território. Sem isso, quem
-     foi importado sem o campo preenchido ficava de fora do filtro da área. */
+  /* A área real vem do endereço na planilha do território. Sem isso, a
+     pessoa fica sem área; o nome de equipe do SISS nunca entra aqui. */
   if (typeof patientTerritory === 'function') {
     const match = patientTerritory(patient);
     if (match && match.area) return match.area;
   }
-  const team = String(patient.team || '').trim();
-  if (!team) return '';
-  const knownArea = typeof isTerritoryArea === 'function' && isTerritoryArea(team);
-  if (knownArea) return team;
-  /* Sem território importado (por exemplo, depois de limpar os dados ou numa
-     base de demonstração), a equipe do cadastro é a divisão disponível. */
-  if (typeof TERRITORY === 'undefined' || !TERRITORY.length) return team;
   return '';
 }
 function groupMemberAreas() {
-  const set = new Set();
-  PATIENTS.forEach(patient => {
-    const area = groupMemberPatientArea(patient);
-    if (area) set.add(area);
-  });
-  return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const area = groupMemberScope();
+  return area ? [area] : [];
 }
 function groupMemberScopeSteps() {
-  return ['', ...groupMemberAreas()];
+  const area = groupMemberScope();
+  return area ? [area] : [];
 }
 function groupMemberScopeLabel() {
-  return groupMemberScope() || 'Unidade';
+  return groupMemberScope() || 'Sem área na planilha';
 }
 function groupMemberScopeButtonHtml() {
   const current = groupMemberScope();
-  return `<button class="btn btn-secondary btn-sm group-member-scope" data-action="group-member-scope" type="button" aria-pressed="${current ? 'true' : 'false'}" title="Percorre a unidade inteira e cada área do território">${icon('filter')}${esc(groupMemberScopeLabel())}</button>`;
+  return `<button class="btn btn-secondary btn-sm group-member-scope" data-action="group-member-scope" type="button" aria-pressed="${current ? 'true' : 'false'}" title="Os grupos usam só a área da planilha do território">${icon('filter')}${esc(groupMemberScopeLabel())}</button>`;
 }
 function groupMemberPriority() {
   const kind = state.groupMemberPriorityKind || '';
@@ -290,9 +281,9 @@ function groupMemberPriorityHtml() {
 }
 function groupMemberNoteHtml() {
   const kind = state.groupMemberPriorityKind || '';
-  if (kind === 'gestante') return 'A caixa marcada mostra só as gestantes do cadastro SISS. Desmarque para ver o cadastro inteiro. Nome, endereço, telefone e os demais dados da pessoa continuam no SISS.';
-  if (kind === 'crianca') return 'A caixa marcada mostra só crianças menores de 2 anos. Desmarque para ver o cadastro inteiro. Nome, endereço, telefone e os demais dados da pessoa continuam no SISS.';
-  if (kind === 'domicilio') return 'A caixa marcada mostra só pessoas domiciliadas ou acamadas. Desmarque para ver o cadastro inteiro. Nome, endereço, telefone e os demais dados da pessoa continuam no SISS.';
+  if (kind === 'gestante') return 'A caixa marcada mostra só as gestantes do cadastro SISS. Desmarque para ver as demais mulheres da área. A lista não aceita pessoas do sexo masculino e segue só a área da planilha do território.';
+  if (kind === 'crianca') return 'A caixa marcada mostra só crianças menores de 2 anos. Desmarque para ver as demais pessoas da área com menos de 2 anos. A lista não aceita quem tem 2 anos ou mais.';
+  if (kind === 'domicilio') return 'A caixa marcada mostra só pessoas domiciliadas ou acamadas. Desmarque para ver o cadastro inteiro da área. Nome, endereço, telefone e os demais dados da pessoa continuam no SISS.';
   return '';
 }
 function groupMemberMatchesPriority(patient) {
@@ -304,14 +295,21 @@ function groupMemberMatchesPriority(patient) {
   const active = ['gestante', 'crianca', 'domicilio'].filter(key => priority[key]);
   if (!active.length) return true;
   return active.some(key => {
-    if (key === 'gestante') return patient.conditions.includes('gestante');
-    if (key === 'crianca') return Boolean(patient.birth) && ageYears(patient.birth) < 2;
+    if (key === 'gestante') return patient.conditions.includes('gestante') && patientSexCode(patient) === 'F';
+    if (key === 'crianca') { const age = patientAgeYears(patient.birth); return age !== null && age < 2; }
     return patient.conditions.includes('domiciliado') || patient.conditions.includes('acamado');
   });
 }
 function groupMemberMatchesFilters(patient, q, scopeArea) {
   if (!patient) return false;
-  if (scopeArea && groupMemberPatientArea(patient) !== scopeArea) return false;
+  const scope = String(scopeArea || groupMemberScope() || '').trim();
+  if (!scope) return false;
+  if (groupMemberPatientArea(patient) !== scope) return false;
+  /* Regras fortes das listas de cuidado: Gestantes sem homens (e sem sexo
+     desconhecido), Bebês só com menos de 2 anos. */
+  const kind = state.groupMemberPriorityKind || '';
+  if (kind === 'gestante' && !groupCarePatientAllowed(patient, 'gestante', scope)) return false;
+  if (kind === 'crianca' && !groupCarePatientAllowed(patient, 'crianca', scope)) return false;
   if (!groupMemberMatchesPriority(patient)) return false;
   if (q && !patientQuickMatch(patient, q)) return false;
   return true;
@@ -356,7 +354,11 @@ function groupMemberOptionsHtml(query) {
   }
   const priority = groupMemberPriority();
   const activeKeys = ['gestante', 'crianca', 'domicilio'].filter(key => priority[key]);
-  const scopeLabel = scopeArea ? ` na área ${scopeArea}` : ' em toda a unidade';
+  const areaScope = groupMemberScope();
+  if (!areaScope) {
+    return '<div class="list-empty">Seu nome não está na planilha do território. Os grupos ficam sem participantes até a planilha indicar sua equipe/área.</div>';
+  }
+  const scopeLabel = ` na área ${areaScope}`;
   const priorityLabels = { gestante: 'gestantes', crianca: 'menores de 2 anos', domicilio: 'domiciliados ou acamados' };
   const priorityHint = activeKeys.length
     ? ` • prioridade${activeKeys.length === 1 ? '' : 's'}: ${activeKeys.map(key => priorityLabels[key]).join(', ')}`
@@ -400,7 +402,7 @@ function groupMemberOptionsHtml(query) {
     ? `${selectedBlock}${suggestions}`
     : `${suggestions}${selectedBlock}`;
   if (!body) return `<div class="list-empty">Nenhum cadastro encontrado com esses filtros. Tente outro nome ou desmarque uma prioridade.</div>`;
-  return body + `<div class="group-member-hint">${hint}${priorityHint}<br>“Marcar todos” vale para o filtro inteiro — unidade ou área, busca e prioridade —, não só para as sugestões visíveis.</div>`;
+  return body + `<div class="group-member-hint">${hint}${priorityHint}<br>“Marcar todos” vale para o filtro inteiro — área, busca e prioridade —, não só para as sugestões visíveis.</div>`;
 }
 function archivedSpecialGroups() {
   return (state.deletedGroups || [])
@@ -454,7 +456,7 @@ function groupMembersToggle(button) {
   const selection = groupMemberSelection();
   if (!groupMemberFilterActive(picker)) {
     if (!selection.size) {
-      toast('Escolha uma área, uma busca ou uma prioridade para marcar em lote.', 'error');
+      toast('Escolha uma busca ou uma prioridade para marcar em lote.', 'error');
       return;
     }
     const removed = selection.size;
@@ -506,12 +508,10 @@ function refreshGroupMemberPicker(container, query) {
 function groupMembersCycleScope(button) {
   const picker = button.closest('#group-member-picker') || document.getElementById('group-member-picker');
   if (!picker) return;
-  const steps = groupMemberScopeSteps();
-  const current = groupMemberScope();
-  const index = Math.max(0, steps.indexOf(current));
-  state.groupMemberScope = steps[(index + 1) % steps.length] || '';
-  button.setAttribute('aria-pressed', state.groupMemberScope ? 'true' : 'false');
-  button.innerHTML = `${icon('filter')}${esc(groupMemberScopeLabel())}`;
+  if (!groupMemberScope()) {
+    toast('Seu nome não está na planilha do território; os grupos ficam sem participantes.', 'error');
+    return;
+  }
   const search = picker.querySelector('[data-group-member-search]');
   refreshGroupMemberPicker(picker, search ? search.value : '');
 }
@@ -542,10 +542,16 @@ function openGroupForm(groupId = null) {
   const place = group && group.place && group.place !== 'Atendimento individual' ? group.place : 'Sala de grupo 1';
   const archivedSpecial = archivedSpecialGroups();
   const memberKind = group ? groupCareKind(group) : '';
+  const areaScope = currentTerritoryArea();
+  const allowedIds = selectedIds.filter(id => {
+    const patient = patientById(id);
+    if (!patient) return false;
+    return memberKind ? groupCarePatientAllowed(patient, memberKind, areaScope) : patientInGroupArea(patient, areaScope);
+  });
   state.groupMemberPriorityKind = memberKind;
   state.groupMemberPriority = groupMemberPriorityDefaults(memberKind);
-  state.groupMemberScope = '';
-  state.groupMemberSelection = new Set(selectedIds);
+  state.groupMemberScope = areaScope;
+  state.groupMemberSelection = new Set(allowedIds);
 
   /* Nas listas de cuidado, "Editar lista" só inclui ou retira pessoas.
      Nome, cadastro, endereço e os demais dados continuam vindo do SISS. */
@@ -561,13 +567,13 @@ function openGroupForm(groupId = null) {
         <input type="hidden" name="capacity" value="${Number(group.capacity) || 20}">
         <input type="hidden" name="description" value="${esc(group.description)}">
         <div class="form-section">
-          <div class="form-section-head"><h3>Quem participa</h3><span data-group-member-count>${selectedIds.length} selecionado${selectedIds.length === 1 ? '' : 's'}</span></div>
+          <div class="form-section-head"><h3>Quem participa</h3><span data-group-member-count>${allowedIds.length} selecionado${allowedIds.length === 1 ? '' : 's'}</span></div>
           <div class="group-member-picker" id="group-member-picker">
             <div class="group-member-search">
               ${groupMemberScopeButtonHtml()}
               ${icon('search')}
               <input class="input" type="search" data-group-member-search placeholder="Buscar por nome, cadastro, CPF ou CNS..." aria-label="Buscar participante">
-              ${groupMemberToggleHtml(selectedIds.length)}
+              ${groupMemberToggleHtml(allowedIds.length)}
             </div>
             ${groupMemberPriorityHtml()}
             <div data-group-member-inputs hidden>${groupMemberInputsHtml()}</div>
@@ -659,13 +665,13 @@ function openGroupForm(groupId = null) {
       </div>
 
       <div class="form-section">
-        <div class="form-section-head"><h3>Quem participa</h3><span data-group-member-count>${selectedIds.length} selecionado${selectedIds.length === 1 ? '' : 's'}</span></div>
+        <div class="form-section-head"><h3>Quem participa</h3><span data-group-member-count>${allowedIds.length} selecionado${allowedIds.length === 1 ? '' : 's'}</span></div>
         <div class="group-member-picker" id="group-member-picker">
           <div class="group-member-search">
             ${groupMemberScopeButtonHtml()}
             ${icon('search')}
             <input class="input" type="search" data-group-member-search placeholder="Buscar por nome, cadastro, CPF ou CNS..." aria-label="Buscar participante">
-            ${groupMemberToggleHtml(selectedIds.length)}
+            ${groupMemberToggleHtml(allowedIds.length)}
           </div>
           ${groupMemberPriorityHtml()}
           <div data-group-member-inputs hidden>${groupMemberInputsHtml()}</div>

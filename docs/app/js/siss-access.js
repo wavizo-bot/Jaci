@@ -71,11 +71,17 @@ function sissAcessoDelegacao(capsTestada, capsOutra, testadaSlot) {
   return linhas;
 }
 
-async function sissTestarAcesso({ slot = 'principal', user, password, challenge, codigos, onStep } = {}) {
-  if (state.sissAccessTesting) {
-    toast('Já existe um teste de acesso em andamento.', 'error');
-    return null;
-  }
+async function sissTestarAcesso(options = {}) {
+  const run = sissAcessoTesteChain.then(
+    () => sissTestarAcessoAgora(options),
+    () => sissTestarAcessoAgora(options)
+  );
+  sissAcessoTesteChain = run.then(() => {}, () => {});
+  return run;
+}
+let sissAcessoTesteChain = Promise.resolve();
+
+async function sissTestarAcessoAgora({ slot = 'principal', user, password, challenge, codigos, onStep } = {}) {
   const conta = typeof sissAccountRead === 'function' ? sissAccountRead(slot) : null;
   const acesso = {
     user: String(user || (conta && conta.user) || '').trim(),

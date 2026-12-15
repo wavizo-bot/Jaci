@@ -520,6 +520,7 @@ function applyTerritoryToPatients() {
     });
     if (typeof registryCachesInvalidate === 'function') registryCachesInvalidate();
     if (typeof agendaPatientIndexInvalidate === 'function') agendaPatientIndexInvalidate();
+    if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
     return;
   }
   PATIENTS.forEach(patient => {
@@ -543,6 +544,7 @@ function applyTerritoryToPatients() {
      nomes antigos e devolvia lista vazia. */
   if (typeof registryCachesInvalidate === 'function') registryCachesInvalidate();
   if (typeof agendaPatientIndexInvalidate === 'function') agendaPatientIndexInvalidate();
+  if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
 }
 
 /* ---------- Interface ---------- */

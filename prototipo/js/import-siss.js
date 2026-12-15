@@ -39,6 +39,14 @@ function sissIsPresenca(value) {
   const text = sissNorm(value);
   return text !== '' && text !== 'nao informado';
 }
+/* O SISS grava o sexo como Masculino/Feminino (às vezes M/F ou em caixa
+   alta). Qualquer outro valor fica vazio para não virar um sexo por engano. */
+function sissNormalizeSexo(value) {
+  const text = sissNorm(value).replace(/\.$/, '');
+  if (['m', 'masc', 'masculino'].includes(text)) return 'M';
+  if (['f', 'fem', 'feminino'].includes(text)) return 'F';
+  return '';
+}
 function sissDecode(buffer) {
   const bytes = new Uint8Array(buffer);
   try {
@@ -283,6 +291,7 @@ function sissBuildBase(found) {
         nascimento: sissParseDate(sissCell(row, sissColumn(report.head, ['CADASTRO DN', 'DN', 'DATA NASCIMENTO']))),
         cnsTodos: cns,
         cpf: sissOnlyDigits(sissCell(row, sissColumn(report.head, 'CPF'))),
+        sexo: sissNormalizeSexo(sissCell(row, sissColumn(report.head, ['SEXO', 'CADASTRO SEXO']))),
         mae: sissCell(row, sissColumn(report.head, 'NOME DA MÃE')),
         rua,
         tipoLogradouro: sissCell(row, sissColumn(report.head, 'TIPO LOGRADOURO')),
@@ -303,6 +312,7 @@ function sissBuildBase(found) {
         nascimento: sissParseDate(sissCell(row, sissColumn(report.head, ['DATA NASCIMENTO', 'CADASTRO DN', 'DN']))),
         cnsTodos: cns,
         cpf: sissOnlyDigits(sissCell(row, sissColumn(report.head, ['CPF', 'CADASTRO CPF']))),
+        sexo: sissNormalizeSexo(sissCell(row, sissColumn(report.head, ['SEXO', 'CADASTRO SEXO']))),
         obito: sissIsSim(sissCell(row, sissColumn(report.head, ['ÓBITO', 'OBITO']))),
         flags: {
           cardiaca: sissIsPresenca(sissCell(row, sissColumn(report.head, 'DOENÇA CARDÍACA'))),
@@ -340,6 +350,7 @@ function sissBuildBase(found) {
         nascimento: sissParseDate(sissCell(row, sissColumn(report.head, ['CIDADÃO DN', 'DN', 'DATA NASCIMENTO']))),
         cnsTodos: cns,
         cpf: sissOnlyDigits(sissCell(row, sissColumn(report.head, 'CPF'))),
+        sexo: sissNormalizeSexo(sissCell(row, sissColumn(report.head, ['SEXO', 'CADASTRO SEXO']))),
         cadastro: cartao,
         mae: sissCell(row, sissColumn(report.head, 'NOME DA MÃE')),
         equipe: sissCell(row, sissColumn(report.head, 'EQUIPE NOME')),
@@ -359,6 +370,7 @@ function sissBuildBase(found) {
         nome: sissCell(row, sissColumn(report.head, ['CADASTRO NOME', 'NOME'])),
         nascimento: sissParseDate(sissCell(row, sissColumn(report.head, ['CADASTRO DN', 'DN']))),
         cnsTodos: cns,
+        sexo: sissNormalizeSexo(sissCell(row, sissColumn(report.head, ['SEXO', 'CADASTRO SEXO']))),
         mae: sissCell(row, sissColumn(report.head, 'NOME DA MÃE')),
         obito: sissIsSim(sissCell(row, sissColumn(report.head, ['OBITO', 'ÓBITO']))),
         flags: {
@@ -480,6 +492,7 @@ function sissBuildBase(found) {
     /* Nome da mãe vem do próprio SISS e é o dado mais fiel para a ficha do
        bebê; a convivência só é usada quando este campo falta. */
     const mae = [s1, s3, s4].map(member => member && member.mae).find(Boolean) || '';
+    const sexo = [s3, s1, s4].map(member => member && member.sexo).find(Boolean) || members.map(member => member.sexo).find(Boolean) || '';
     const incomplete = !s3 || !s1 || !street || !equipe || s3.completo === false;
     if (incomplete) incompleteCount += 1;
 
@@ -519,7 +532,8 @@ function sissBuildBase(found) {
       cadastro,
       complement,
       cep,
-      mae
+      mae,
+      sexo
     ]);
   });
 

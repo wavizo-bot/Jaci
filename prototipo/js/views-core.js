@@ -226,7 +226,7 @@ function renderHojeReal() {
               <span class="priority-icon">${icon('baby')}</span>
               <div class="priority-copy">
                 <h3>${bebes} bebês em puericultura</h3>
-                <p>Somente quem a equipe escolheu na lista do Caderno de Cuidado do Bebê. A lista acompanha crianças de 0 a 2 anos.</p>
+                <p>Somente quem a equipe escolheu na lista do Caderno de Cuidado do Bebê. A lista acompanha crianças menores de 2 anos.</p>
                 <div class="priority-meta">
                   ${tag('Bebês', 'clay')}
                   ${tag('Lista escolhida', 'green')}
