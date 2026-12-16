@@ -269,7 +269,7 @@ function moonIconSvg(styleId, phaseIndex, seed) {
     return `
       <svg viewBox="0 0 120 120" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect width="120" height="120" fill="#f5efe0"/>
-        <rect x="7" y="7" width="106" height="106" rx="6" fill="#141413"/>
+        <rect x="7" y="7" width="106" height="106" fill="#141413"/>
         <g stroke="#f5efe0" stroke-width="2.4" stroke-linecap="round">
           <line x1="60" y1="14" x2="60" y2="25"/>
           <line x1="60" y1="91" x2="60" y2="103"/>

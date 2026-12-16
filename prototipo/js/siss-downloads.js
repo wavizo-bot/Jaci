@@ -128,23 +128,31 @@ function sissAtendimentosRecente(horas = 6) {
   }
 }
 
-function sissReportWhen(value) {  const texto = String(value || '').trim();
+function sissReportWhen(value, options) {
+  const texto = String(value || '').trim();
   if (!texto) return '';
-  if (/^\d{2}\/\d{2}(\/\d{4})?(\s+\d{2}h\d{2})?$/.test(texto)) return texto;
+  const soDia = Boolean(options && options.dateOnly);
+  const jaFormatado = texto.match(/^(\d{2})\/(\d{2})(?:\/(\d{4}))?(?:\s+(\d{2})h(\d{2}))?$/);
+  if (jaFormatado) {
+    return soDia || !jaFormatado[4]
+      ? `${jaFormatado[1]}/${jaFormatado[2]}`
+      : `${jaFormatado[1]}/${jaFormatado[2]} ${jaFormatado[4]}h${jaFormatado[5]}`;
+  }
   const soData = texto.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (soData) return `${soData[3]}/${soData[2]}/${soData[1]}`;
+  if (soData) return `${soData[3]}/${soData[2]}`;
   const data = new Date(texto);
   if (Number.isNaN(data.getTime())) return texto;
   const dia = String(data.getDate()).padStart(2, '0');
   const mes = String(data.getMonth() + 1).padStart(2, '0');
+  if (soDia) return `${dia}/${mes}`;
   const hora = String(data.getHours()).padStart(2, '0');
   const minuto = String(data.getMinutes()).padStart(2, '0');
   return `${dia}/${mes} ${hora}h${minuto}`;
 }
 
 function sissReportPeriodo(from, to) {
-  const de = sissReportWhen(from);
-  const ate = sissReportWhen(to);
+  const de = sissReportWhen(from, { dateOnly: true });
+  const ate = sissReportWhen(to, { dateOnly: true });
   if (!de && !ate) return '';
   if (de && ate) return `${de} a ${ate}`;
   return de || ate;
@@ -239,10 +247,13 @@ function sissReportDuring(item) {
 }
 
 function sissReportRow(item) {
-  const quando = sissReportWhen(item.at);
+  const quando = sissReportWhen(item.at, { dateOnly: item.grupo === 'Cadastros' });
   const periodo = sissReportPeriodo(item.from, item.to);
   const durante = sissReportDuring(item);
-  const registros = item.registros ? `${Number(item.registros).toLocaleString('pt-BR')} ${Number(item.registros) === 1 ? 'linha' : 'linhas'}` : '';
+  const totalRegistros = item.registros ? Number(item.registros) : 0;
+  const registros = totalRegistros
+    ? `<span class="small siss-download-count" title="${esc(`${totalRegistros.toLocaleString('pt-BR')} ${totalRegistros === 1 ? 'linha' : 'linhas'}`)}"><span class="siss-download-count-num">${totalRegistros.toLocaleString('pt-BR')}</span> <span class="siss-download-count-unit">${totalRegistros === 1 ? 'linha' : 'linhas'}</span></span>`
+    : '';
   const estado = item.erro
     ? `<span class="tag amber">${esc(item.erro)}</span>`
     : item.at
@@ -254,7 +265,7 @@ function sissReportRow(item) {
       <strong>${esc(item.nome)}</strong>
       <span class="tiny muted">${esc(item.code)}${item.origem ? ` • ${esc(item.origem)}` : ''}${periodo ? ` • ${esc(periodo)}` : ''}</span>
     </div>
-    <div class="siss-download-meta">${registros ? `<span class="small">${registros}</span>` : '<span class="small muted">—</span>'}</div>
+    <div class="siss-download-meta">${registros || '<span class="small muted">—</span>'}</div>
     <div class="siss-download-when"><span class="small">${quando ? esc(quando) : '—'}</span></div>
     <div class="siss-download-state">${estado}</div>
     <button class="icon-btn icon-btn-sm siss-download-again" data-action="siss-report-download" data-code="${esc(item.code)}" type="button" title="Baixar este relatório de novo" aria-label="Baixar ${esc(item.nome)} de novo">${icon('refresh')}</button>
