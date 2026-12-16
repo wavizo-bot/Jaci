@@ -2777,7 +2777,7 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 .siss-download-group { margin-top: .8rem; }
 .siss-download-group:first-of-type { margin-top: .2rem; }
 .siss-download-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
-.siss-download-row { display: grid; grid-template-columns: 1.35rem minmax(0, 2.6fr) minmax(6.2rem, .8fr) .65fr .9fr 1.5rem; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px dashed var(--line); }
+.siss-download-row { display: grid; grid-template-columns: 1.35rem minmax(0, 2.4fr) minmax(6.2rem, .8fr) minmax(5.2rem, .7fr) minmax(0, 1.05fr) 1.85rem; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px dashed var(--line); }
 .siss-download-kind { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-soft); opacity: .75; }
 .siss-download-kind .icon { width: 1rem; height: 1rem; }
 .siss-download-row:last-child { border-bottom: 0; }
@@ -2786,11 +2786,13 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 .siss-download-meta, .siss-download-when { text-align: right; white-space: nowrap; }
 .siss-download-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .siss-download-meta { font-variant-numeric: tabular-nums; }
-.siss-download-state { text-align: right; }
+.siss-download-state { text-align: right; min-width: 0; }
+.siss-download-state .tag { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 100%; max-height: calc(1.35em * 3 + .45rem); overflow: hidden; white-space: normal; overflow-wrap: anywhere; text-align: left; border-radius: 10px; line-height: 1.35; }
 @media (max-width: 760px) {
   .siss-download-row { grid-template-columns: minmax(0, 1fr) auto; }
   .siss-download-when { display: none; }
   .siss-download-meta { text-align: left; }
+  .siss-download-state { max-width: 11rem; }
 }
 
 /* ---------- Guias de exames externos (Acompanha Digital) ---------- */

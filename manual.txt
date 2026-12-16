@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.17 (beta) - 16/12/2026
+Versão 0.1.18 (beta) - 16/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.17 - beta)
+2. ESTADO ATUAL (0.1.18 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,16 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.18 — beta):
+
+- Central "Relatórios automáticos do SISS": relatórios com mensagem de
+  erro longa não espremem mais o nome nem geram rolagem horizontal; o
+  estado quebra em até três linhas com a mensagem completa no balão de
+  ajuda, data/hora e contagem ficam sempre em uma linha e o botão de
+  baixar de novo tem coluna própria.
+- Pacote: entregas/windows/Jaci_0.1.18.0_x64.msix, SHA256
+  96AE470750EA7275C7EE1877EF9862CC10D9AA6CA5A651A4D72290E38DF18718.
 
 Nesta entrega (0.1.17 — beta):
 
@@ -1018,7 +1028,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.17.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.18.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

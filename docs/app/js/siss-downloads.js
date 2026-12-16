@@ -255,7 +255,7 @@ function sissReportRow(item) {
     ? `<span class="small siss-download-count" title="${esc(`${totalRegistros.toLocaleString('pt-BR')} ${totalRegistros === 1 ? 'linha' : 'linhas'}`)}"><span class="siss-download-count-num">${totalRegistros.toLocaleString('pt-BR')}</span> <span class="siss-download-count-unit">${totalRegistros === 1 ? 'linha' : 'linhas'}</span></span>`
     : '';
   const estado = item.erro
-    ? `<span class="tag amber">${esc(item.erro)}</span>`
+    ? `<span class="tag amber" title="${esc(item.erro)}">${esc(item.erro)}</span>`
     : item.at
       ? `<span class="tag green">baixado</span>`
       : `<span class="tag gray">ainda não baixado</span>`;
