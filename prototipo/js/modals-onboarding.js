@@ -492,7 +492,14 @@ async function onboardingStartCadastros(acesso, unit) {
       if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('cadastros', Date.now() - inicioCadastros);
       ONBOARDING.cadastrosState = 'done';
       ONBOARDING.cadastrosDone = result.built.meta.total;
-      ONBOARDING.cadastrosNote = `Cadastros prontos: ${Number(result.built.meta.total).toLocaleString('pt-BR')} pessoas.`;
+      const faltaAgora = Array.isArray(result.faltando) ? result.faltando.filter(Boolean) : [];
+      const pessoas = Number(result.built.meta.total).toLocaleString('pt-BR');
+      if (result.parcial && faltaAgora.length) {
+        ONBOARDING.cadastrosNote = `Cadastros parciais aplicados: ${pessoas} pessoas. O Jaci tenta completar o que falta sozinho.`;
+        addLog(String((acesso && acesso.user) || 'SISS'), `Cadastros parciais aplicados; faltam: ${faltaAgora.join(', ')}`, 'SISS');
+      } else {
+        ONBOARDING.cadastrosNote = `Cadastros prontos: ${pessoas} pessoas.`;
+      }
       if (!ONBOARDING.sissName && result.usuario) {
         ONBOARDING.sissName = result.usuario;
         /* Se o campo de nome ainda tem o número do cartão, troca pelo nome
@@ -508,14 +515,14 @@ async function onboardingStartCadastros(acesso, unit) {
       const faltando = (result.faltando || []).filter(Boolean);
       const motivo = String(result.error || '').replace(/https?:\/\/\S+/g, '').trim().slice(0, 140);
       if (!chegaram) {
-        ONBOARDING.cadastrosNote = 'O SissOnline aceitou o login, mas nenhum dos quatro arquivos de cadastro chegou agora.'
+        ONBOARDING.cadastrosNote = 'O SissOnline aceitou o login, mas nenhum arquivo de cadastro chegou agora.'
           + (motivo ? ` Motivo: ${motivo}` : '');
       } else {
-        ONBOARDING.cadastrosNote = `Chegaram ${chegaram} de 4 arquivos de cadastro.`
+        ONBOARDING.cadastrosNote = `Chegaram ${chegaram} arquivo${chegaram === 1 ? '' : 's'} de cadastro.`
           + (faltando.length ? ` Faltou: ${faltando.slice(0, 2).join(', ')}${faltando.length > 2 ? '…' : ''}.` : '')
           + ' Você pode tentar de novo agora ou em Cadastros.';
       }
-      addLog(String((acesso && acesso.user) || 'SISS'), `Cadastros incompletos: ${chegaram}/4 arquivos${faltando.length ? `; faltando ${faltando.join(', ')}` : ''}`, 'SISS');
+      addLog(String((acesso && acesso.user) || 'SISS'), `Cadastros incompletos: ${chegaram} arquivo${chegaram === 1 ? '' : 's'}${faltando.length ? `; faltando ${faltando.join(', ')}` : ''}`, 'SISS');
     }
   } catch (error) {
     ONBOARDING.cadastrosState = 'error';
@@ -534,11 +541,21 @@ async function onboardingStartCadastros(acesso, unit) {
     const rotuloPlano = document.querySelector('[data-onboarding-cadastros]');
     if (rotuloPlano) rotuloPlano.textContent = ONBOARDING.cadastrosNote;
     try {
-      const plano = await sissPlanoInicial({ skipCadastros: true, permitirSemModo: true });
+      /* Só pula os cadastros no plano quando eles já foram aplicados agora;
+         se falharam, a própria carga inicial tenta de novo em vez de seguir
+         como se não fossem importantes. */
+      const plano = await sissPlanoInicial({ skipCadastros: cadastrosOk, permitirSemModo: true });
       if (plano && plano.ok) {
-        ONBOARDING.cadastrosNote = cadastrosOk
-          ? 'Cadastros e agenda do SISS prontos. Os demais relatórios entram em segundo plano.'
-          : 'Agenda do SISS pronta. Os cadastros entram na próxima atualização.';
+        if (plano.completo) {
+          ONBOARDING.cadastrosNote = 'Cadastros, agenda e relatórios do SISS prontos.';
+        } else if (cadastrosOk) {
+          const pendencias = Array.isArray(plano.pendencias) ? plano.pendencias.filter(Boolean) : [];
+          ONBOARDING.cadastrosNote = pendencias.length
+            ? `Cadastros e agenda prontos. Ainda faltam: ${pendencias.join(', ')}. O Jaci completa sozinho.`
+            : 'Cadastros e agenda do SISS prontos. O Jaci completa os relatórios que faltam sozinho.';
+        } else {
+          ONBOARDING.cadastrosNote = 'Agenda do SISS pronta. Os cadastros ficaram pendentes e o Jaci tenta novamente sozinho.';
+        }
       } else if (plano && plano.cancelado) {
         ONBOARDING.cadastrosNote = 'Busca do SISS interrompida.';
       }
@@ -1206,6 +1223,10 @@ function onboardingApplyIdentity(visitor) {
     source: visitor ? 'visitor' : picked ? (ONBOARDING.nameSource === 'siss' ? 'siss' : 'territory') : 'new',
     at: stampNow()
   };
+  if (state.integrations && state.integrations.sissauto) {
+    state.integrations.sissauto.agente = name;
+    state.integrations.sissauto.microarea = microarea;
+  }
   if (!visitor) {
     state.agendaProfessionals = agendaSelectionForTeam(name, team, microarea);
   } else {
@@ -1262,10 +1283,11 @@ function agendaSelectionForTeam(name, team, microarea) {
   const findPro = candidate => {
     const key = normalize(candidate);
     if (!key) return null;
-    const exact = list.find(pro => normalize(pro.name) === key);
-    if (exact) return exact;
     const first = key.split(/\s+/)[0];
-    const sameFirst = list.filter(pro => normalize(pro.name).split(/\s+/)[0] === first);
+    const sameArea = pro => !team || !String(pro.team || '').trim() || normalize(pro.team) === normalize(team);
+    const exact = list.find(pro => normalize(pro.name) === key && sameArea(pro));
+    if (exact) return exact;
+    const sameFirst = list.filter(pro => normalize(pro.name).split(/\s+/)[0] === first && sameArea(pro));
     if (!sameFirst.length) return null;
     const inTeam = sameFirst.find(pro => normalize(pro.team) === normalize(team));
     return inTeam || sameFirst[0];

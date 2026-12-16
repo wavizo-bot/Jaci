@@ -629,7 +629,7 @@ namespace Jaci
             }
             else if (e.Control && e.KeyCode == Keys.P)
             {
-                try { _web.CoreWebView2.ExecuteScriptAsync("window.print()"); } catch { }
+                try { _web.CoreWebView2.ExecuteScriptAsync("window.jaciPrintCurrent ? window.jaciPrintCurrent() : null"); } catch { }
                 e.Handled = true;
             }
         }
@@ -662,7 +662,11 @@ namespace Jaci
 
                 // A base local do SISS fica em %LOCALAPPDATA% e Ã© lida pela
                 // interface via host object, antes da primeira tela.
-                _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                /* O menu de contexto padrao do WebView2 trazia Compartilhar,
+                   Salvar como HTML, Imprimir e Voltar/Atualizar, que nao
+                   fazem sentido no Jaci (e o Imprimir padrao saia em branco).
+                   A impressao do app usa as folhas proprias e o host. */
+                _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 _web.CoreWebView2.Settings.IsZoomControlEnabled = true;
                 _web.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 _web.CoreWebView2.Settings.AreHostObjectsAllowed = true;

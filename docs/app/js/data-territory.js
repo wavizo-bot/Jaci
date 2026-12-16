@@ -209,6 +209,36 @@ function territoryAssignmentFor(name) {
   return { area: rows[0].area, microarea: micros.length === 1 ? micros[0] : '' };
 }
 
+function territoryPrettyName(value) {
+  return String(value || '').trim().toLowerCase()
+    .replace(/(^|\s)([a-zà-ÿ])/g, (match, space, letter) => space + letter.toUpperCase())
+    .replace(/\b(De|Da|Do|Das|Dos|E)\b/g, word => word.toLowerCase());
+}
+
+/* Profissionais responsáveis pela área (enfermeira e médica) conforme a
+   planilha do território. Devolve a lista vazia sem planilha ou sem linha
+   para a área: nada de inventar equipe de outra área. */
+function territoryAreaProfessionals(area) {
+  const wanted = normalize(area);
+  if (!wanted || typeof TERRITORY === 'undefined' || !Array.isArray(TERRITORY) || !TERRITORY.length) return [];
+  const rows = TERRITORY.filter(row => normalize(row.area) === wanted);
+  if (!rows.length) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (name, role, kind) => {
+    const clean = territoryPrettyName(name);
+    const key = normalize(clean);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({ name: clean, role, kind, area: rows[0].area });
+  };
+  rows.forEach(row => {
+    add(row.nurse, 'Enfermeira', 'nurse');
+    add(row.doctor, 'Médica', 'doctor');
+  });
+  return out;
+}
+
 /* A identidade local não inventa área nem microárea: quando o nome não está
    na planilha do território, a abrangência cai para a unidade. */
 function syncTeamWithTerritory() {
@@ -217,19 +247,38 @@ function syncTeamWithTerritory() {
   const micros = new Set(TERRITORY.map(row => String(row.microarea || '').trim()).filter(Boolean));
   const me = typeof currentProfessional === 'function' ? currentProfessional() : TEAM[0];
   if (!me) return;
+  const identidade = typeof state !== 'undefined' && state ? state.identity : null;
+  if (identidade && identidade.source === 'visitor') {
+    me.team = '';
+    me.microarea = '';
+    identidade.team = '';
+    identidade.microarea = '';
+    if (state.integrations && state.integrations.sissauto) {
+      state.integrations.sissauto.microarea = '';
+    }
+    rebuildTeamFromTerritory(me);
+    if (typeof agendaSanitizeProfessionals === 'function') agendaSanitizeProfessionals();
+    return;
+  }
   /* Sem nome na planilha, a identidade fica sem área — o Jaci não sorteia
      a área mais comum nem inventa microárea. */
   const assignment = territoryAssignmentFor(me.name);
   if (assignment) {
     me.team = assignment.area;
-    if (assignment.microarea) me.microarea = assignment.microarea;
+    /* Sem microárea única na planilha (por exemplo enfermeira/médica que
+       atende a área inteira), limpa a microárea antiga em vez de manter uma
+       marcação fantasma. A microárea real do ACS continua sendo preservada. */
+    me.microarea = assignment.microarea || '';
     /* A identidade salva nas preferências também acompanha a planilha.
        Sem isso, a ficha do perfil continuava mostrando a microárea antiga
        (12) enquanto a agenda e os filtros já usavam a corrigida (06). */
     const identidade = typeof state !== 'undefined' && state ? state.identity : null;
-    if (identidade && normalize(identidade.name) === normalize(me.name)) {
+    if (identidade && normalize(identidade.name) === normalize(me.name) && identidade.source !== 'visitor') {
       identidade.team = me.team;
       identidade.microarea = me.microarea || '';
+      if (state.integrations && state.integrations.sissauto) {
+        state.integrations.sissauto.microarea = identidade.microarea;
+      }
       if (typeof savePrefs === 'function') savePrefs();
     }
   }
@@ -239,6 +288,7 @@ function syncTeamWithTerritory() {
   /* Com a base real, a equipe do Jaci é a equipe do território: nomes que
      existem na planilha, sem profissionais de demonstração. */
   rebuildTeamFromTerritory(me);
+  if (typeof agendaSanitizeProfessionals === 'function') agendaSanitizeProfessionals();
 }
 
 function rebuildTeamFromTerritory(me) {
@@ -248,9 +298,9 @@ function rebuildTeamFromTerritory(me) {
   const microByName = new Map();
   if (keep) byName.set(String(keep.name || '').trim().toLowerCase(), keep);
   const tones = ['green', 'clay', 'amber', 'blue', 'purple', 'sage'];
-  const prettyName = value => String(value || '').trim().toLowerCase()
-    .replace(/(^|\s)([a-zà-ÿ])/g, (match, space, letter) => space + letter.toUpperCase())
-    .replace(/\b(De|Da|Do|Das|Dos|E)\b/g, word => word.toLowerCase());
+  const prettyName = typeof territoryPrettyName === 'function'
+    ? territoryPrettyName
+    : value => String(value || '').trim();
   const meFirst = keep ? String(keep.name || '').trim().split(/\s+/)[0].toLowerCase() : '';
   const add = (name, role, short, agenda, area, microarea) => {
     const clean = prettyName(name);

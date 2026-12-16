@@ -196,13 +196,127 @@ function restoreSpecialGroup(id) {
   return true;
 }
 
+/* ---------- Profissionais da equipe/área de quem está usando ----------
+   As regras de cuidado não guardam nomes fixos de outra equipe: enfermeira
+   e médica saem da planilha do território da área atual. As chaves de
+   demonstração abaixo só viram nome depois de resolver a área. */
+function careCurrentAreaName() {
+  if (typeof currentTerritoryArea === 'function') {
+    const area = currentTerritoryArea();
+    if (area) return String(area).trim();
+  }
+  const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
+  return String(me && me.team || '').trim();
+}
+function careAreaProfessionals(area) {
+  const scope = String(area || careCurrentAreaName() || '').trim();
+  const out = { nurse: null, doctor: null };
+  if (scope && typeof territoryAreaProfessionals === 'function') {
+    territoryAreaProfessionals(scope).forEach(item => {
+      if (item.kind === 'nurse' && !out.nurse) out.nurse = { name: item.name, role: 'Enfermeira' };
+      if (item.kind === 'doctor' && !out.doctor) out.doctor = { name: item.name, role: 'Médica' };
+    });
+  }
+  if ((!out.nurse || !out.doctor) && typeof TEAM !== 'undefined' && Array.isArray(TEAM)) {
+    TEAM.forEach(member => {
+      if (!member || !member.name) return;
+      const memberTeam = String(member.team || '').trim();
+      if (scope) {
+        if (memberTeam && normalize(memberTeam) !== normalize(scope)) return;
+      } else if (memberTeam && normalize(memberTeam) !== 'unidade inteira') {
+        return;
+      }
+      const roleText = normalize(`${member.role || ''} ${member.short || ''}`);
+      if (!out.nurse && /enfermeir/.test(roleText) && !/tecnic|auxiliar/.test(roleText)) out.nurse = { name: member.name, role: 'Enfermeira' };
+      if (!out.doctor && /m[eé]dic|doutor/.test(roleText)) out.doctor = { name: member.name, role: 'Médica' };
+    });
+  }
+  return [out.nurse, out.doctor].filter(Boolean);
+}
+function careProfessionalAreaName(name) {
+  if (typeof professionalArea !== 'function') return '';
+  return String(professionalArea(name) || '').trim();
+}
+function careRoleFromTeamOrCatalog(name) {
+  const key = normalize(name);
+  if (!key) return '';
+  const first = key.split(/\s+/)[0];
+  if (typeof TERRITORY !== 'undefined' && Array.isArray(TERRITORY)) {
+    for (const row of TERRITORY) {
+      const nurse = normalize(row.nurse);
+      const doctor = normalize(row.doctor);
+      if (nurse && (nurse === key || (first && nurse.split(/\s+/)[0] === first))) return 'E';
+      if (doctor && (doctor === key || (first && doctor.split(/\s+/)[0] === first))) return 'M';
+    }
+  }
+  if (typeof TEAM !== 'undefined' && Array.isArray(TEAM)) {
+    const list = TEAM.filter(member => member && member.name);
+    const member = list.find(item => normalize(item.name) === key)
+      || (first ? list.find(item => normalize(item.name).split(/\s+/)[0] === first) : null);
+    if (member) {
+      const roleText = normalize(`${member.role || ''} ${member.short || ''}`);
+      if (/enfermeir/.test(roleText) && !/tecnic|auxiliar/.test(roleText)) return 'E';
+      if (/m[eé]dic|doutor/.test(roleText)) return 'M';
+    }
+  }
+  if (typeof SISS_AGENDA_PROFESSIONALS !== 'undefined' && Array.isArray(SISS_AGENDA_PROFESSIONALS)) {
+    const catalog = SISS_AGENDA_PROFESSIONALS.find(item => normalize(item.name) === key)
+      || (first ? SISS_AGENDA_PROFESSIONALS.find(item => normalize(item.name).split(/\s+/)[0] === first) : null);
+    if (catalog) {
+      const specialty = normalize(`${catalog.specialty || ''} ${catalog.sissSpecialty || ''}`);
+      if (/enfermeir[oa]/.test(specialty) && !/auxiliar|tecnic/.test(specialty)) return 'E';
+      if (/medic/.test(specialty)) return 'M';
+    }
+  }
+  return '';
+}
+function careRoleText(text) {
+  const value = normalize(text || '');
+  if (/enferm/.test(value)) return 'E';
+  if (/m[eé]dic|doutor/.test(value)) return 'M';
+  return '';
+}
+/* Um nome de profissional serve à área atual quando a planilha/equipe
+   confirma que ele é da mesma área (ou quando ainda não há área conhecida). */
+function careRuleProfessionalValid(name) {
+  const clean = String(name || '').trim();
+  if (!clean || clean === '—' || clean === '-') return true;
+  const area = careCurrentAreaName();
+  if (!area) return true;
+  const proArea = careProfessionalAreaName(clean);
+  if (proArea) return normalize(proArea) === normalize(area);
+  const first = normalize(clean).split(/\s+/)[0];
+  return careAreaProfessionals(area).some(pro =>
+    normalize(pro.name) === normalize(clean) || (first && normalize(pro.name).split(/\s+/)[0] === first));
+}
+function careGroupRulesSeed(groupId) {
+  const id = GROUP_RULE_SEED[groupId] ? groupId : 'g1';
+  const base = JSON.parse(JSON.stringify(GROUP_RULE_SEED[id]));
+  const pros = careAreaProfessionals();
+  const nurse = pros.find(item => /enferm/i.test(item.role));
+  const doctor = pros.find(item => /m[eé]dic/i.test(item.role));
+  if (id === 'g1' || id === 'g2') {
+    const ordered = id === 'g1' ? [doctor, nurse] : [nurse, doctor];
+    base.professionals = ordered.filter(Boolean).map(pro => ({
+      name: pro.name, role: pro.role, weekdays: [1, 2, 3, 4, 5], slotsPerDay: 0
+    }));
+  } else if (id === 'g3') {
+    base.professionals = [];
+    base.slots = [];
+    if (nurse) {
+      base.professionals.push({ name: nurse.name, role: nurse.role, weekdays: [1], slotsPerDay: 2 });
+      base.slots.push({ weekday: 1, time: '08:00', professional: nurse.name });
+    }
+    if (doctor) {
+      base.professionals.push({ name: doctor.name, role: doctor.role, weekdays: [3], slotsPerDay: 2 });
+      base.slots.push({ weekday: 3, time: '14:00', professional: doctor.name });
+    }
+  }
+  return base;
+}
 const GROUP_RULE_SEED = {
   g1: {
     kind: 'gestante',
-    professionals: [
-      { name: 'Fernanda Torres Albino', role: 'Médica', weekdays: [1, 2, 3, 4, 5], slotsPerDay: 0 },
-      { name: 'Mariana Chults Travagin Juliano', role: 'Enfermeira', weekdays: [1, 2, 3, 4, 5], slotsPerDay: 0 }
-    ],
     rotation: true,
     /* Caderno de Cuidado: a primeira consulta é médica; depois alterna
        médica/enfermeira até 32 semanas. De 32 a 35 semanas volta a ser
@@ -225,10 +339,6 @@ const GROUP_RULE_SEED = {
   },
   g2: {
     kind: 'crianca',
-    professionals: [
-      { name: 'Mariana Chults Travagin Juliano', role: 'Enfermeira', weekdays: [1, 2, 3, 4, 5], slotsPerDay: 0 },
-      { name: 'Fernanda Torres Albino', role: 'Médica', weekdays: [1, 2, 3, 4, 5], slotsPerDay: 0 }
-    ],
     rotation: true,
     /* Caderno de Cuidado: o 5º e o 6º mês são médicos por causa da
        introdução alimentar. Nos demais meses a alternância continua. */
@@ -250,15 +360,7 @@ const GROUP_RULE_SEED = {
   },
   g3: {
     kind: 'domicilio',
-    professionals: [
-      { name: 'Mariana Chults Travagin Juliano', role: 'Enfermeira', weekdays: [1], slotsPerDay: 2 },
-      { name: 'Fernanda Torres Albino', role: 'Médica', weekdays: [3], slotsPerDay: 2 }
-    ],
     slotsPerWeek: 2,
-    slots: [
-      { weekday: 1, time: '08:00', professional: 'Mariana Chults Travagin Juliano' },
-      { weekday: 3, time: '14:00', professional: 'Fernanda Torres Albino' }
-    ],
     complexity: [
       { code: 'AD1', label: 'Atenção domiciliar 1', visitsPerWeek: 1, detail: 'Pessoa com mobilidade reduzida que demanda visita periódica.' },
       { code: 'AD2', label: 'Atenção domiciliar 2', visitsPerWeek: 2, detail: 'Demanda cuidado frequente, curativos ou acompanhamento clínico.' },
@@ -268,31 +370,53 @@ const GROUP_RULE_SEED = {
   }
 };
 
+/* Retrato de demonstração: @MEDICA@ e @ENFERMEIRA@ viram os profissionais
+   da área atual na hora de montar a lista. */
 const GROUP_CARE_PEOPLE = {
   g1: [
-    { name: 'Ana Beatriz Oliveira', patientId: 'p3', lastDate: '2026-11-12', lastStatus: 'realizada', lastProfessional: 'Fernanda Torres Albino', nextDate: '2026-11-26', nextProfessional: 'Fernanda Torres Albino', intervalDays: 14, detail: '28 semanas • pré-natal de baixo risco' },
+    { name: 'Ana Beatriz Oliveira', patientId: 'p3', lastDate: '2026-11-12', lastStatus: 'realizada', lastProfessional: '@MEDICA@', nextDate: '2026-11-26', nextProfessional: '@MEDICA@', intervalDays: 14, detail: '28 semanas • pré-natal de baixo risco' },
     { name: 'Fernanda Souza', patientId: 'p9', lastDate: '', lastStatus: 'sem consulta', lastProfessional: '—', nextDate: '', nextProfessional: '—', intervalDays: 28, detail: '12 semanas • telefone ausente • busca ativa' },
-    { name: 'Camila Ribeiro', lastDate: '2026-11-06', lastStatus: 'realizada', lastProfessional: 'Mariana Chults Travagin Juliano', nextDate: '2026-12-04', nextProfessional: 'Mariana Chults Travagin Juliano', intervalDays: 28, detail: '22 semanas • primeira gestação' },
-    { name: 'Larissa Gomes', lastDate: '2026-10-29', lastStatus: 'realizada', lastProfessional: 'Fernanda Torres Albino', nextDate: '', nextProfessional: '—', intervalDays: 28, detail: '18 semanas • mudou de endereço recentemente' },
-    { name: 'Bianca Teixeira', lastDate: '2026-10-15', lastStatus: 'realizada', lastProfessional: 'Mariana Chults Travagin Juliano', nextDate: '', nextProfessional: '—', intervalDays: 14, detail: '33 semanas • pressão limítrofe' },
-    { name: 'Rafaela Nunes', lastDate: '2026-09-24', lastStatus: 'falta', lastProfessional: 'Fernanda Torres Albino', nextDate: '2026-11-25', nextProfessional: 'Fernanda Torres Albino', intervalDays: 28, detail: 'Faltou à última consulta • 16 semanas' }
+    { name: 'Camila Ribeiro', lastDate: '2026-11-06', lastStatus: 'realizada', lastProfessional: '@ENFERMEIRA@', nextDate: '2026-12-04', nextProfessional: '@ENFERMEIRA@', intervalDays: 28, detail: '22 semanas • primeira gestação' },
+    { name: 'Larissa Gomes', lastDate: '2026-10-29', lastStatus: 'realizada', lastProfessional: '@MEDICA@', nextDate: '', nextProfessional: '—', intervalDays: 28, detail: '18 semanas • mudou de endereço recentemente' },
+    { name: 'Bianca Teixeira', lastDate: '2026-10-15', lastStatus: 'realizada', lastProfessional: '@ENFERMEIRA@', nextDate: '', nextProfessional: '—', intervalDays: 14, detail: '33 semanas • pressão limítrofe' },
+    { name: 'Rafaela Nunes', lastDate: '2026-09-24', lastStatus: 'falta', lastProfessional: '@MEDICA@', nextDate: '2026-11-25', nextProfessional: '@MEDICA@', intervalDays: 28, detail: 'Faltou à última consulta • 16 semanas' }
   ],
   g2: [
-    { name: 'Miguel Oliveira', patientId: 'p4', lastDate: '2026-09-22', lastStatus: 'realizada', lastProfessional: 'Fernanda Torres Albino', nextDate: '2026-11-26', nextProfessional: 'Mariana Chults Travagin Juliano', intervalDays: 30, detail: '8 meses • tríplice viral em atraso' },
-    { name: 'Vitor Hugo Nunes', patientId: 'p12', lastDate: '2026-10-02', lastStatus: 'realizada', lastProfessional: 'Mariana Chults Travagin Juliano', nextDate: '2026-11-27', nextProfessional: 'Ricardo Alves', intervalDays: 60, detail: '4 anos • asma leve' },
-    { name: 'Helena Castro', lastDate: '2026-09-30', lastStatus: 'cancelada', lastProfessional: 'Fernanda Torres Albino', nextDate: '', nextProfessional: '—', intervalDays: 60, detail: '2 anos • mãe cancelou por viagem' },
-    { name: 'Davi Almeida', lastDate: '2026-11-04', lastStatus: 'realizada', lastProfessional: 'Mariana Chults Travagin Juliano', nextDate: '2026-12-02', nextProfessional: 'Mariana Chults Travagin Juliano', intervalDays: 30, detail: '5 meses • aleitamento materno' },
-    { name: 'Sofia Martins', lastDate: '2026-08-19', lastStatus: 'realizada', lastProfessional: 'Fernanda Torres Albino', nextDate: '', nextProfessional: '—', intervalDays: 60, detail: '1 ano e 8 meses • vacinação atrasada' },
+    { name: 'Miguel Oliveira', patientId: 'p4', lastDate: '2026-09-22', lastStatus: 'realizada', lastProfessional: '@MEDICA@', nextDate: '2026-11-26', nextProfessional: '@ENFERMEIRA@', intervalDays: 30, detail: '8 meses • tríplice viral em atraso' },
+    { name: 'Vitor Hugo Nunes', patientId: 'p12', lastDate: '2026-10-02', lastStatus: 'realizada', lastProfessional: '@ENFERMEIRA@', nextDate: '2026-11-27', nextProfessional: '@MEDICA@', intervalDays: 60, detail: '4 anos • asma leve' },
+    { name: 'Helena Castro', lastDate: '2026-09-30', lastStatus: 'cancelada', lastProfessional: '@MEDICA@', nextDate: '', nextProfessional: '—', intervalDays: 60, detail: '2 anos • mãe cancelou por viagem' },
+    { name: 'Davi Almeida', lastDate: '2026-11-04', lastStatus: 'realizada', lastProfessional: '@ENFERMEIRA@', nextDate: '2026-12-02', nextProfessional: '@ENFERMEIRA@', intervalDays: 30, detail: '5 meses • aleitamento materno' },
+    { name: 'Sofia Martins', lastDate: '2026-08-19', lastStatus: 'realizada', lastProfessional: '@MEDICA@', nextDate: '', nextProfessional: '—', intervalDays: 60, detail: '1 ano e 8 meses • vacinação atrasada' },
     { name: 'Théo Ribeiro', lastDate: '', lastStatus: 'sem consulta', lastProfessional: '—', nextDate: '', nextProfessional: '—', intervalDays: 30, detail: 'Recém-nascido • primeira puericultura pendente' }
   ],
   g3: [
-    { name: 'Maria de Lurdes Martins', patientId: 'p5', complexity: 'AD2', savassi: 12, criterion: 'Ferida crônica e dificuldade de locomoção', visitsPerWeek: 2, lastDate: '2026-11-17', nextDate: '2026-11-24', professional: 'Mariana Chults Travagin Juliano', status: 'prevista' },
-    { name: 'José Carlos Ferreira', patientId: 'p2', complexity: 'AD3', savassi: 16, criterion: 'Acamado após fratura de fêmur', visitsPerWeek: 3, lastDate: '2026-10-30', nextDate: '2026-11-21', professional: 'Fernanda Torres Albino', status: 'atrasada' },
-    { name: 'Antônio Pereira', patientId: 'p10', complexity: 'AD3', savassi: 15, criterion: 'Pós-AVC, risco de queda e disfagia', visitsPerWeek: 3, lastDate: '2026-11-12', nextDate: '2026-11-26', professional: 'Mariana Chults Travagin Juliano', status: 'prevista' },
-    { name: 'Iracema da Silva', complexity: 'AD1', savassi: 7, criterion: 'Mobilidade reduzida, mora só', visitsPerWeek: 1, lastDate: '2026-11-10', nextDate: '2026-11-24', professional: 'Fernanda Torres Albino', status: 'prevista' },
-    { name: 'Conceição Ferreira', complexity: 'AD2', savassi: 11, criterion: 'Insuficiência cardíaca e edema', visitsPerWeek: 2, lastDate: '2026-11-05', nextDate: '2026-11-19', professional: 'Mariana Chults Travagin Juliano', status: 'atrasada' }
+    { name: 'Maria de Lurdes Martins', patientId: 'p5', complexity: 'AD2', savassi: 12, criterion: 'Ferida crônica e dificuldade de locomoção', visitsPerWeek: 2, lastDate: '2026-11-17', nextDate: '2026-11-24', professional: '@ENFERMEIRA@', status: 'prevista' },
+    { name: 'José Carlos Ferreira', patientId: 'p2', complexity: 'AD3', savassi: 16, criterion: 'Acamado após fratura de fêmur', visitsPerWeek: 3, lastDate: '2026-10-30', nextDate: '2026-11-21', professional: '@MEDICA@', status: 'atrasada' },
+    { name: 'Antônio Pereira', patientId: 'p10', complexity: 'AD3', savassi: 15, criterion: 'Pós-AVC, risco de queda e disfagia', visitsPerWeek: 3, lastDate: '2026-11-12', nextDate: '2026-11-26', professional: '@ENFERMEIRA@', status: 'prevista' },
+    { name: 'Iracema da Silva', complexity: 'AD1', savassi: 7, criterion: 'Mobilidade reduzida, mora só', visitsPerWeek: 1, lastDate: '2026-11-10', nextDate: '2026-11-24', professional: '@MEDICA@', status: 'prevista' },
+    { name: 'Conceição Ferreira', complexity: 'AD2', savassi: 11, criterion: 'Insuficiência cardíaca e edema', visitsPerWeek: 2, lastDate: '2026-11-05', nextDate: '2026-11-19', professional: '@ENFERMEIRA@', status: 'atrasada' }
   ]
 };
+function careDemoCarePeople(groupId) {
+  const pros = careAreaProfessionals();
+  const nurse = pros.find(item => /enferm/i.test(item.role));
+  const doctor = pros.find(item => /m[eé]dic/i.test(item.role));
+  const resolve = value => {
+    if (value === '@MEDICA@') return doctor ? doctor.name : '';
+    if (value === '@ENFERMEIRA@') return nurse ? nurse.name : '';
+    if (careRuleProfessionalValid(value)) return value;
+    const role = careRoleText(value) || careRoleFromTeamOrCatalog(value);
+    const target = role === 'E' ? nurse : role === 'M' ? doctor : null;
+    return target ? target.name : value;
+  };
+  return (GROUP_CARE_PEOPLE[groupId] || []).map(person => {
+    const copy = Object.assign({}, person);
+    ['lastProfessional', 'nextProfessional', 'professional'].forEach(key => {
+      if (copy[key] !== undefined) copy[key] = resolve(copy[key]);
+    });
+    return copy;
+  });
+}
 
 const CARE_MONTH_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 18, 21, 24];
 const CARE_ROLE_LABEL = { M: 'Médica', E: 'Enfermeira', ME: 'Médica/Enfermeira' };
@@ -323,28 +447,86 @@ function carePlanEnsure(rules, kind) {
   return rules.plan;
 }
 function cloneGroupRules(groupId) {
-  const seed = GROUP_RULE_SEED[groupId] || GROUP_RULE_SEED.g1;
-  return JSON.parse(JSON.stringify(seed));
+  return careGroupRulesSeed(groupId);
 }
-/* Duas pessoas da equipe têm papel fixo no SISS: Fernanda é médica e
-   Mariana é enfermeira. Regras gravadas por versões anteriores trocaram
-   esses papéis; a correção abaixo vale também para as preferências já
-   salvas, sem depender de a pessoa reabrir as regras. */
-const CARE_KNOWN_ROLES = {
-  'fernanda torres albino': 'Médica',
-  'mariana chults travagin juliano': 'Enfermeira'
-};
-function careFixKnownRoles(rules) {
+/* Corrige o papel de cada profissional pelo território/equipe: enfermeira
+   é Enfermeira e médica é Médica, sem lista fixa de nomes. */
+function careFixRoles(rules) {
   ((rules && rules.professionals) || []).forEach(professional => {
-    const role = CARE_KNOWN_ROLES[normalize(professional.name)];
-    if (role) professional.role = role;
+    if (!professional || !professional.name) return;
+    const role = careRoleFromTeamOrCatalog(professional.name);
+    if (role === 'E') professional.role = 'Enfermeira';
+    else if (role === 'M') professional.role = 'Médica';
   });
+}
+/* Regras salvas por outra área/conta são trazidas para a equipe atual:
+   preserva dias e horários, troca apenas o nome de quem não é da área. */
+function careSyncRulesToArea(rules, groupId) {
+  if (!rules) return rules;
+  const area = careCurrentAreaName();
+  const pros = careAreaProfessionals(area);
+  const byRole = role => pros.find(item => role === 'E' ? /enferm/i.test(item.role) : /m[eé]dic/i.test(item.role));
+  const mapName = (name, savedRole, weekday) => {
+    if (!name || name === '—' || name === '-') return name;
+    if (careRuleProfessionalValid(name)) return name;
+    let role = careRoleText(savedRole) || careRoleFromTeamOrCatalog(name);
+    if (!role && weekday !== undefined && weekday !== null && weekday !== '') {
+      const day = Number(weekday);
+      const match = (rules.professionals || []).find(prof =>
+        Array.isArray(prof.weekdays) && prof.weekdays.includes(day) &&
+        (careRoleText(prof.role) || careRoleFromTeamOrCatalog(prof.name)));
+      if (match) role = careRoleText(match.role) || careRoleFromTeamOrCatalog(match.name);
+    }
+    const target = role ? byRole(role) : null;
+    return target ? target.name : '';
+  };
+  if (area && Array.isArray(rules.professionals)) {
+    const mapped = [];
+    const seen = new Set();
+    rules.professionals.forEach(prof => {
+      if (!prof || !prof.name) return;
+      const replacement = mapName(prof.name, prof.role);
+      if (!replacement) return;
+      const key = normalize(replacement);
+      const existing = mapped.find(item => normalize(item.name) === key);
+      if (existing) {
+        if (Array.isArray(prof.weekdays) && !Array.isArray(existing.weekdays)) existing.weekdays = prof.weekdays.slice();
+        return;
+      }
+      const role = careRoleText(prof.role) || careRoleFromTeamOrCatalog(replacement);
+      seen.add(key);
+      mapped.push(Object.assign({}, prof, {
+        name: replacement,
+        role: role === 'E' ? 'Enfermeira' : role === 'M' ? 'Médica' : prof.role
+      }));
+    });
+    if (!mapped.length && pros.length) {
+      const seed = careGroupRulesSeed(groupId || 'g1');
+      if (Array.isArray(seed.professionals)) rules.professionals = seed.professionals;
+      if (Array.isArray(seed.slots)) rules.slots = seed.slots;
+    } else {
+      rules.professionals = mapped;
+    }
+  } else if (!Array.isArray(rules.professionals) || !rules.professionals.length) {
+    const seed = careGroupRulesSeed(groupId || 'g1');
+    if (Array.isArray(seed.professionals) && seed.professionals.length) rules.professionals = seed.professionals;
+  }
+  if (Array.isArray(rules.slots)) {
+    rules.slots.forEach(slot => {
+      if (!slot || !slot.professional) return;
+      const replacement = mapName(slot.professional, '', slot.weekday);
+      if (replacement) slot.professional = replacement;
+      else if (Array.isArray(rules.professionals) && rules.professionals.length) slot.professional = rules.professionals[0].name;
+    });
+  }
+  careFixRoles(rules);
+  return rules;
 }
 function ensureGroupRules(group) {
   if (!group) return null;
   const defaultId = group.id === 'g2' ? 'g2' : group.id === 'g3' ? 'g3' : 'g1';
   if (!group.rules) group.rules = cloneGroupRules(defaultId);
-  careFixKnownRoles(group.rules);
+  careSyncRulesToArea(group.rules, defaultId);
   const scheduleKind = groupCareKind(group) || group.rules.kind;
   /* Padrão novo do Caderno de Cuidado: médica e enfermeira atendem de
      segunda a sexta, sem limite de atendimentos por dia. A migração vale
@@ -357,7 +539,7 @@ function ensureGroupRules(group) {
     group.rules.scheduleDefaultsV2 = true;
   }
   carePlanEnsure(group.rules, scheduleKind);
-  if (!group.carePeople) group.carePeople = (GROUP_CARE_PEOPLE[defaultId] || []).map(person => Object.assign({}, person));
+  if (!group.carePeople) group.carePeople = careDemoCarePeople(defaultId);
 
   // Une a lista de cuidado com quem foi escolhido no grupo. Pessoas novas
   // entram sem inventar consulta: ficam "sem consulta" e em busca ativa.
@@ -828,9 +1010,11 @@ function careChildNext(rules, person, birth, reference, anchorOverride) {
   const first = anchorOverride || record.mesversarioAnchor || record.firstAttendanceDate || (careFirstAttended(person) || {}).date || person.firstDate || '';
   const last = reference || '';
   if (!first) {
-    const age = careAgeMonths(birth) ?? 0;
+    /* Sem nenhuma consulta registrada, o primeiro marco pendente é o mais
+       antigo ainda não cumprido — não o marco da idade atual. Uma criança
+       de 10 meses sem consulta está atrasada desde o 1º mês. */
     const step = CARE_MONTH_STEPS.map(month => ({ month, date: careAddMonths(birth, month) }))
-      .find(item => last ? item.date > last : item.month >= age) || null;
+      .find(item => last ? item.date > last : true) || null;
     return step ? {
       date: step.date, month: step.month, rule: 'marco',
       professionalRole: carePlanValue(rules, 'crianca', step.month, step.month <= 6 ? 'M' : 'E')
@@ -1034,38 +1218,35 @@ function careProfessionalByRole(rules, role) {
 }
 function careConsultRole(rules, entry) {
   if (!entry) return '';
+  const found = careProfessionalRoleOf(entry.professional, rules, `${entry.specialty || ''} ${entry.typeRaw || ''}`);
+  if (found) return found;
   const key = normalize(entry.professional);
-  const found = ((rules && rules.professionals) || []).find(item => normalize(item.name) === key);
-  if (found) return /enferm/i.test(found.role || '') ? 'E' : 'M';
-  const text = normalize(`${entry.professional || ''} ${entry.specialty || ''} ${entry.typeRaw || ''}`);
-  if (/enferm/.test(text)) return 'E';
-  if (/medic/.test(text)) return 'M';
+  if (!key) return '';
+  const team = ((rules && rules.professionals) || []).find(item => normalize(item.name) === key);
+  if (team) return /enferm/i.test(team.role || '') ? 'E' : 'M';
   return '';
 }
 /* Papel de um profissional fora das regras salvas da lista. Usa a equipe
-   configurada, os dois nomes conhecidos e a lista de profissionais que têm
-   agenda no SissOnline (quando o arquivo local está presente). Devolve ''
-   quando não é possível afirmar que a pessoa é médica ou enfermeira — assim
-   odontologia, nutrição, psicologia e pediatria ficam de fora. */
+   configurada, o território e a lista de profissionais que têm agenda no
+   SissOnline (quando o arquivo local está presente). Devolve '' quando não
+   é possível afirmar que a pessoa é médica ou enfermeira — assim
+   odontologia, nutrição, psicologia e pediatria ficam de fora — e também
+   quando a pessoa é de outra área/equipe. */
 function careProfessionalRoleOf(name, rules, hint) {
   const key = normalize(name);
   if (!key) return '';
-  const known = CARE_KNOWN_ROLES[key];
-  if (known) return /enferm/i.test(known) ? 'E' : 'M';
+  const area = careCurrentAreaName();
+  if (area) {
+    const proArea = careProfessionalAreaName(name);
+    if (proArea && normalize(proArea) !== normalize(area)) return '';
+  }
   const team = ((rules && rules.professionals) || []).find(item => normalize(item.name) === key);
   if (team) {
     if (/enferm/i.test(team.role || '')) return 'E';
     if (/m[eé]dic|doutor/i.test(team.role || '')) return 'M';
   }
-  if (typeof SISS_AGENDA_PROFESSIONALS !== 'undefined' && Array.isArray(SISS_AGENDA_PROFESSIONALS)) {
-    const catalog = SISS_AGENDA_PROFESSIONALS.find(item => normalize(item.name) === key);
-    if (catalog) {
-      const specialty = normalize(`${catalog.specialty || ''} ${catalog.sissSpecialty || ''}`);
-      if (/enfermeir[oa]/.test(specialty) && !/auxiliar|tecnic/.test(specialty)) return 'E';
-      if (/medic/.test(specialty)) return 'M';
-      return '';
-    }
-  }
+  const dynamic = careRoleFromTeamOrCatalog(name);
+  if (dynamic) return dynamic;
   /* No pacote instalado a lista de profissionais não acompanha o MSIX, mas
      cada consulta lida do SISS traz a especialidade do profissional. */
   const text = normalize(hint || '');
@@ -1266,8 +1447,10 @@ function careExpectation(group, person) {
       date: careAddMonths(birth, month),
       value: carePlanValue(rules, kind, month, month <= 6 ? 'M' : 'E')
     }));
-    let milestone = milestones.find(item => lastDate ? item.date > lastDate : Number(item.month) >= ageMonths);
-    if (!milestone && !lastDate) milestone = milestones[milestones.length - 1];
+    /* Sem consulta registrada, o marco pendente é o primeiro (1º mês), não o
+       mês da idade: uma criança de 10 meses sem nenhuma consulta está
+       atrasada desde o 1º mês, nunca "No prazo" com expectativa no 12º mês. */
+    let milestone = milestones.find(item => !lastDate || item.date > lastDate) || null;
     const base = careChildNext(rules, person, birth, lastDate, flow.first ? flow.first.date : '');
     const engine = careApplyPosture(rules, person, kind, base, flow) || base;
     if (!engine && !milestone) {
@@ -1296,8 +1479,8 @@ function careExpectation(group, person) {
     const slot = careSlotDate(rules, indicated.role, expected || TODAY);
     const diff = careDaysBetween(TODAY, expected);
     const interval = lastDate ? Math.max(0, careDaysBetween(lastDate, expected) || 0) : 0;
-    let state = 'prazo';
-    let label = 'No prazo';
+    let state = !flowLast && !fitBooked ? 'busca' : 'prazo';
+    let label = !flowLast && !fitBooked ? 'Busca ativa' : 'No prazo';
     if (fitBooked) { state = 'agendada'; label = 'Consulta agendada'; }
     else if (diff !== null && diff < 0) { state = 'atrasada'; label = `Atrasada há ${Math.abs(diff)} dia${Math.abs(diff) === 1 ? '' : 's'}`; }
     else if (diff === 0) { state = 'hoje'; label = 'Prevista para hoje'; }

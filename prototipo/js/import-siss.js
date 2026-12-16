@@ -14,7 +14,16 @@
    ============================================================ */
 
 const SISS_STORE = 'siss-base';
+const SISS_FONTES_KEY = 'siss-fontes';
 const SISS_DB = 'jaci-base-local';
+const SISS_FONTES_KINDS = ['cadastro', 'saude', 'cidadao', 'obito', 'equipes'];
+const SISS_CADASTRO_ARQUIVOS = ['cadastro', 'condicoes', 'usuario', 'duplicidades'];
+const SISS_CADASTRO_ARQUIVO_NOMES = {
+  cadastro: 'Cadastro Individual — Análise Detalhada',
+  condicoes: 'Cadastro Individual — Questionário Auto Referido',
+  usuario: 'Cadastro Individual — Usuário Saúde Análise Detalhada',
+  duplicidades: 'Cadastros Detalhados (Cadastros de Usuários da Saúde)'
+};
 const SISS_REPORT_LABELS = {
   cadastro: 'Cadastro Análise Detalhada',
   saude: 'Usuário Saúde Análise Detalhada',
@@ -23,6 +32,7 @@ const SISS_REPORT_LABELS = {
   equipes: 'Equipes'
 };
 let sissPendingBase = null;
+let sissPendingFontes = null;
 
 /* ---------- Leitura dos arquivos ---------- */
 
@@ -165,11 +175,18 @@ async function sissReadFiles(fileList, onProgress) {
       found.ignored.push({ file: file.name, reason: 'arquivo vazio' });
       continue;
     }
-    const kind = sissClassifyReport(report.head);
+    let kind = sissClassifyReport(report.head);
     if (!kind) {
       found.ignored.push({ file: file.name, reason: 'cabeçalho não reconhecido' });
       continue;
     }
+    /* Arquivos baixados pelo próprio Jaci usam a chave como nome
+       (cadastro.csv, condicoes.csv, usuario.csv, duplicidades.csv). O nome
+       ajuda quando duas páginas do Power BI têm cabeçalhos parecidos. */
+    const base = String(file.name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+    if (base === 'cadastro') kind = 'cadastro';
+    else if (base === 'condicoes' || base === 'usuario') kind = 'saude';
+    else if (base === 'duplicidades') kind = 'cidadao';
     found[kind].push(report);
   }
   return found;
@@ -268,10 +285,12 @@ function sissAgeFromBirth(birth) {
 }
 
 function sissBuildBase(found) {
-  const reportS1 = sissLargest(found.cadastro);
-  const reportS3 = sissLargest(found.cidadao);
-  if (!reportS1.rows.length || !reportS3.rows.length) {
-    throw new Error('Não encontrei os relatórios de Cadastro e de Cidadão/equipe. Confira se os quatro arquivos do SISS foram selecionados.');
+  const reportS1 = sissLargest(found.cadastro || []);
+  const reportS3 = sissLargest(found.cidadao || []);
+  const temSaude = Boolean(sissLargest(found.saude || []).rows.length);
+  const temObito = Boolean(sissLargest(found.obito || []).rows.length);
+  if (!reportS1.rows.length && !reportS3.rows.length && !temSaude && !temObito) {
+    throw new Error('Não encontrei nenhum relatório reconhecido do SISS. Selecione pelo menos um dos arquivos de cadastro, saúde, cidadão/equipe ou óbitos.');
   }
 
   const records = [];
@@ -383,10 +402,10 @@ function sissBuildBase(found) {
   };
 
   const byNewest = (a, b) => (b.mtime || 0) - (a.mtime || 0);
-  found.cadastro.slice().sort(byNewest).forEach(processCadastro);
-  found.saude.slice().sort(byNewest).forEach(processSaude);
-  found.cidadao.slice().sort(byNewest).forEach(processCidadao);
-  found.obito.slice().sort(byNewest).forEach(processObito);
+  (found.cadastro || []).slice().sort(byNewest).forEach(processCadastro);
+  (found.saude || []).slice().sort(byNewest).forEach(processSaude);
+  (found.cidadao || []).slice().sort(byNewest).forEach(processCidadao);
+  (found.obito || []).slice().sort(byNewest).forEach(processObito);
 
   /* Union-find: CNS (todos), CPF e nome + nascimento. */
   const parent = records.map((_, index) => index);
@@ -553,13 +572,115 @@ function sissBuildBase(found) {
     rows,
     details: {
       records: records.length,
-      cadastro: found.cadastro.map(report => ({ file: report.file, rows: report.rows.length })),
-      saude: found.saude.map(report => ({ file: report.file, rows: report.rows.length })),
-      cidadao: found.cidadao.map(report => ({ file: report.file, rows: report.rows.length })),
-      obito: found.obito.map(report => ({ file: report.file, rows: report.rows.length })),
-      ignored: found.ignored
+      cadastro: (found.cadastro || []).map(report => ({ file: report.file, rows: report.rows.length })),
+      saude: (found.saude || []).map(report => ({ file: report.file, rows: report.rows.length })),
+      cidadao: (found.cidadao || []).map(report => ({ file: report.file, rows: report.rows.length })),
+      obito: (found.obito || []).map(report => ({ file: report.file, rows: report.rows.length })),
+      ignored: found.ignored || []
     }
   };
+}
+
+/* ---------- Fontes parciais ----------
+   Cada rodada pode trazer só um subconjunto dos arquivos do SISS (a conta
+   não vê tudo). Guardamos os relatórios brutos reconhecidos neste
+   computador e reconstruímos a base com a união das rodadas: um arquivo que
+   faltou pode chegar depois, de outra conta, sem apagar o que já veio. */
+function sissReportChave(kind, report) {
+  const base = String(report && report.file || '').replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+  if (SISS_CADASTRO_ARQUIVOS.includes(base)) return base;
+  if (base === 'tempo-amb' || base === 'admissoes' || base === 'procedimentos') return base;
+  if (kind === 'cadastro') return 'cadastro';
+  if (kind === 'cidadao') return 'duplicidades';
+  if (kind === 'saude') {
+    const head = (report && Array.isArray(report.head) ? report.head : []).map(sissNorm);
+    const has = name => head.includes(sissNorm(name));
+    if (has('CADASTRO CNS') || has('OBITO') || has('ÓBITO')) return 'usuario';
+    if (has('ESTÁ DOMICILIADO') || has('ESTA DOMICILIADO') || has('DOENÇA CARDÍACA') || has('DOENCA CARDIACA')) return 'condicoes';
+    return 'saude';
+  }
+  return kind || 'relatorio';
+}
+function sissFontesVazio() {
+  const empty = { ignored: [] };
+  SISS_FONTES_KINDS.forEach(kind => { empty[kind] = []; });
+  return empty;
+}
+async function sissFontesLoad() {
+  try {
+    const saved = await sissIdbGet(SISS_FONTES_KEY);
+    if (!saved || typeof saved !== 'object') return sissFontesVazio();
+    const out = sissFontesVazio();
+    SISS_FONTES_KINDS.forEach(kind => {
+      out[kind] = Array.isArray(saved[kind]) ? saved[kind] : [];
+    });
+    return out;
+  } catch (error) {
+    return sissFontesVazio();
+  }
+}
+let sissFontesChavesCache = null;
+async function sissFontesMerge(found, persist = true) {
+  const saved = await sissFontesLoad();
+  SISS_FONTES_KINDS.forEach(kind => {
+    const novos = Array.isArray(found && found[kind]) ? found[kind] : [];
+    novos.forEach(report => {
+      if (!report || !Array.isArray(report.rows) || !Array.isArray(report.head)) return;
+      const chave = sissReportChave(kind, report);
+      const atual = { file: String(report.file || ''), mtime: Number(report.mtime) || 0, head: report.head, rows: report.rows };
+      const index = saved[kind].findIndex(item => sissReportChave(kind, item) === chave);
+      if (index >= 0) saved[kind][index] = atual;
+      else saved[kind].push(atual);
+    });
+  });
+  const chaves = new Set();
+  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => chaves.add(sissReportChave(kind, report))));
+  const faltando = SISS_CADASTRO_ARQUIVOS.filter(chave => !chaves.has(chave));
+  if (persist) {
+    await sissIdbPut(SISS_FONTES_KEY, saved);
+    sissFontesChavesCache = [...chaves];
+  }
+  return {
+    ...saved,
+    ignored: Array.isArray(found && found.ignored) ? found.ignored : [],
+    fontesFaltando: faltando,
+    fontesFaltandoNomes: faltando.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave)
+  };
+}
+async function sissFontesResumo() {
+  const saved = await sissFontesLoad();
+  const chaves = new Set();
+  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => chaves.add(sissReportChave(kind, report))));
+  sissFontesChavesCache = [...chaves];
+  const faltando = SISS_CADASTRO_ARQUIVOS.filter(chave => !chaves.has(chave));
+  return {
+    chaves: [...chaves],
+    faltando,
+    faltandoNomes: faltando.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave)
+  };
+}
+function sissFontesFaltandoCache() {
+  if (!Array.isArray(sissFontesChavesCache)) return null;
+  return SISS_CADASTRO_ARQUIVOS.filter(chave => !sissFontesChavesCache.includes(chave));
+}
+async function sissPrepararFontes(found, persist = true) {
+  try {
+    return await sissFontesMerge(found, persist);
+  } catch (error) {
+    return found;
+  }
+}
+async function sissRegistrarFontesPendentes() {
+  try {
+    const resumo = await sissFontesResumo();
+    if (typeof state !== 'undefined' && state && state.settings) {
+      state.settings.sissCadastrosFaltando = resumo.faltandoNomes.slice();
+      if (typeof savePrefs === 'function') savePrefs();
+    }
+    return resumo;
+  } catch (error) {
+    return { chaves: [], faltando: SISS_CADASTRO_ARQUIVOS.slice(), faltandoNomes: SISS_CADASTRO_ARQUIVOS.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave) };
+  }
 }
 
 /* ---------- Persistência local ---------- */
@@ -679,6 +800,7 @@ function sissFormatNumber(value) {
 }
 function openSissBaseImport() {
   sissPendingBase = null;
+  sissPendingFontes = null;
   showModal({
     title: 'Importar base do SISS',
     subtitle: 'Escolha os relatórios exportados do SISS ou do Power BI. Os arquivos ficam neste computador.',
@@ -686,16 +808,16 @@ function openSissBaseImport() {
     body: `<div class="stack">
       ${typeof sissNativeAvailable === 'function' && sissNativeAvailable() ? `<div class="modal-section">
         <h3>Baixar direto do SissOnline</h3>
-        <p class="small muted">Usa o acesso salvo (cartão, senha e desafio) e traz os quatro arquivos sem você clicar no Power BI.</p>
+        <p class="small muted">Usa o acesso salvo (cartão, senha e desafio) e traz os arquivos de cadastro que a conta vê, sem você clicar no Power BI. Se faltar algum, o Jaci completa com outra conta ou importa o arquivo depois.</p>
         <button class="btn btn-primary" data-action="siss-baixar-cadastros" type="button">${icon('download')}Baixar os cadastros agora</button>
       </div>` : ''}
       <div class="import-drop">
         ${icon('upload')}
         <strong>Selecione os arquivos do SISS</strong>
-        <span>Cadastro, Auto Referido, Usuário Saúde e Cadastros Detalhados • .xlsx, .tsv, .txt ou .csv</span>
+        <span>Cadastro, Auto Referido, Usuário Saúde e Cadastros Detalhados — pode escolher só os que tiver • .xlsx, .tsv, .txt ou .csv</span>
         <input id="siss-files" type="file" multiple accept=".xlsx,.tsv,.txt,.csv" data-siss-files aria-label="Arquivos exportados do SISS">
       </div>
-      <div class="integration-settings-note">${icon('shield')}<span><strong>Nada é enviado para a internet.</strong> O Jaci lê os arquivos, une as pessoas por CNS, CPF e nome + nascimento e guarda a base só neste computador. Os óbitos são excluídos.</span></div>
+      <div class="integration-settings-note">${icon('shield')}<span><strong>Nada é enviado para a internet.</strong> O Jaci lê os arquivos, une as pessoas por CNS, CPF e nome + nascimento e guarda a base só neste computador. Os óbitos são excluídos. A base já funciona com um, dois ou três arquivos; os que faltarem entram depois sem apagar o que já veio.</span></div>
       <div class="modal-section">
         <h3>Relatórios que o Jaci reconhece</h3>
         <div class="modal-list">
@@ -731,15 +853,19 @@ async function sissProcessFiles(fileList, options = {}) {
     </div>`
   });
   try {
-    const found = await sissReadFiles(fileList, (current, total, name) => {
+    const lidos = await sissReadFiles(fileList, (current, total, name) => {
       const label = document.querySelector('[data-siss-progress]');
       if (label) label.textContent = `Lendo ${current} de ${total}: ${name}`;
     });
+    const found = await sissPrepararFontes(lidos, false);
     const label = document.querySelector('[data-siss-progress]');
     if (label) label.textContent = 'Unindo os cadastros por CNS, CPF e nome + nascimento…';
     await new Promise(resolve => setTimeout(resolve, 30));
     const built = sissBuildBase(found);
+    built.details.fontesFaltando = (found.fontesFaltando || []).slice();
+    built.details.fontesFaltandoNomes = (found.fontesFaltandoNomes || []).slice();
     sissPendingBase = built;
+    sissPendingFontes = lidos;
     operacao.ok(`${Number(built.meta.total) || 0} pessoas`, {
       pessoas: Number(built.meta.total) || 0,
       incompletos: Number(built.meta.incompletos) || 0,
@@ -763,6 +889,10 @@ async function sissProcessFiles(fileList, options = {}) {
 }
 function sissImportResult(built) {
   const d = built.details;
+  const faltandoFontes = Array.isArray(d.fontesFaltando)
+    ? d.fontesFaltando
+    : (typeof sissFontesFaltandoCache === 'function' ? sissFontesFaltandoCache() : null);
+  const faltandoAgora = Array.isArray(faltandoFontes) ? faltandoFontes : [];
   const reportLine = (kind) => {
     const reports = d[kind];
     if (!reports.length) return '';
@@ -786,7 +916,8 @@ function sissImportResult(built) {
           ${d.ignored.length ? `<div class="siss-report-row is-ignored"><span>Ignorados</span><strong>${d.ignored.map(item => `${esc(item.file)} (${esc(item.reason)})`).join(', ')}</strong></div>` : ''}
         </div>
       </div>
-      <div class="integration-settings-note">${icon('alert-circle')}<span><strong>Aplicar substitui a base atual deste computador.</strong> A agenda, os grupos e os relatórios passam a usar estes cadastros. O arquivo original do SISS não é alterado.</span></div>
+      ${faltandoAgora.length ? `<div class="integration-settings-note">${icon('info')}<span><strong>Faltando ${faltandoAgora.length} relatório${faltandoAgora.length === 1 ? '' : 's'} de cadastro:</strong> ${esc(faltandoAgora.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave).join('; '))}. A base já pode ser aplicada com o que veio; o Jaci completa o restante na próxima atualização ou com outra conta.</span></div>` : ''}
+      <div class="integration-settings-note">${icon('alert-circle')}<span><strong>Aplicar atualiza a base deste computador com os relatórios unidos.</strong> A agenda, os grupos e os relatórios passam a usar estes cadastros. O arquivo original do SISS não é alterado.</span></div>
     </div>`,
     foot: `<button class="btn btn-secondary" data-action="import-siss-base" type="button">${icon('arrow-left')}Trocar arquivos</button>
       <button class="btn btn-primary" data-action="siss-apply-base" type="button">${icon('check')}Aplicar base</button>`
@@ -797,18 +928,23 @@ function sissImportResult(built) {
    confirmação. Quem chama recebe o resultado e decide o que mostrar. */
 async function sissProcessFilesSilencioso(fileList, onStep) {
   const parado = () => typeof sissCancelarDownload !== 'undefined' && sissCancelarDownload;
-  const found = await sissReadFiles(fileList, (current, total, name) => {
+  const lidos = await sissReadFiles(fileList, (current, total, name) => {
     if (typeof onStep === 'function') onStep(`Lendo ${current} de ${total}: ${name}`);
   });
   if (parado()) return null;
+  const found = await sissPrepararFontes(lidos);
   if (typeof onStep === 'function') onStep('Unindo os cadastros por CNS, CPF e nome + nascimento…');
   await new Promise(resolve => setTimeout(resolve, 30));
   const built = sissBuildBase(found);
   if (!built.rows.length) throw new Error('Nenhum cadastro reconhecido nos arquivos.');
+  const fontes = await sissRegistrarFontesPendentes();
+  built.details.fontesFaltando = fontes.faltando.slice();
+  built.details.fontesFaltandoNomes = fontes.faltandoNomes.slice();
   diagInfo('importacao', 'Base montada a partir dos arquivos do SISS', {
     pessoas: Number(built.meta.total) || 0,
     incompletos: Number(built.meta.incompletos) || 0,
-    obitosExcluidos: Number(built.meta.obitosExcluidos) || 0
+    obitosExcluidos: Number(built.meta.obitosExcluidos) || 0,
+    arquivosFaltando: fontes.faltando.length
   });
   /* O usuário pode ter escolhido começar em branco enquanto os arquivos
      eram montados: nesse caso nada é gravado nesta rodada. */
@@ -842,6 +978,13 @@ async function sissApplyPendingBase() {
   });
   try {
     const where = await sissSaveBase(built.meta, built.rows);
+    if (sissPendingFontes) {
+      try {
+        await sissFontesMerge(sissPendingFontes, true);
+        sissPendingFontes = null;
+        await sissRegistrarFontesPendentes();
+      } catch (error) { /* a base já foi salva; as fontes entram na próxima */ }
+    }
     LARGE_BASE_META = built.meta;
     LARGE_PATIENTS_COMPACT = built.rows;
     state.largeBase = true;

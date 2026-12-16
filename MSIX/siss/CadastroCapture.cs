@@ -738,15 +738,29 @@ namespace AcompanhamentoConsultas
                procedimentos por profissional. */
             if (alvo == "procedimentos")
             {
-                BaixarRelatorio(core, RelatorioProcedimentos, "", "",
-                    PaginasProcedimentos, resultado);
+                try
+                {
+                    BaixarRelatorio(core, RelatorioProcedimentos, "", "",
+                        PaginasProcedimentos, resultado);
+                }
+                catch (Exception ex)
+                {
+                    RegistrarFalha(resultado, RelatorioProcedimentos, ex);
+                }
                 return;
             }
 
             if (alvo == "tempo-amb")
             {
-                BaixarRelatorio(core, RelatorioTempoAmb, "CONSOLIDADO", "",
-                    PaginasTempoAmb, resultado);
+                try
+                {
+                    BaixarRelatorio(core, RelatorioTempoAmb, "CONSOLIDADO", "",
+                        PaginasTempoAmb, resultado);
+                }
+                catch (Exception ex)
+                {
+                    RegistrarFalha(resultado, RelatorioTempoAmb, ex);
+                }
                 return;
             }
 
@@ -754,8 +768,15 @@ namespace AcompanhamentoConsultas
             {
                 /* O sufixo "- consolidado" é outro relatório: não pode ser
                    confundido com o de admissões da atenção básica. */
-                BaixarRelatorio(core, RelatorioAdmissoes, "CONSOLIDADO", "",
-                    PaginasAdmissoes, resultado);
+                try
+                {
+                    BaixarRelatorio(core, RelatorioAdmissoes, "CONSOLIDADO", "",
+                        PaginasAdmissoes, resultado);
+                }
+                catch (Exception ex)
+                {
+                    RegistrarFalha(resultado, RelatorioAdmissoes, ex);
+                }
                 return;
             }
 
@@ -771,8 +792,7 @@ namespace AcompanhamentoConsultas
                 }
                 catch (Exception ex)
                 {
-                    resultado.Faltando.Add(RelatorioTempoAmb + " (" + ex.Message + ")");
-                    Logar("falha tempo-amb: " + ex.Message);
+                    RegistrarFalha(resultado, RelatorioTempoAmb, ex);
                 }
                 try
                 {
@@ -782,24 +802,47 @@ namespace AcompanhamentoConsultas
                 }
                 catch (Exception ex)
                 {
-                    resultado.Faltando.Add(RelatorioAdmissoes + " (" + ex.Message + ")");
-                    Logar("falha admissoes: " + ex.Message);
+                    RegistrarFalha(resultado, RelatorioAdmissoes, ex);
                 }
                 return;
             }
 
+            /* Cadastro e Cadastros Detalhados são relatórios diferentes: uma
+               falha em um não descarta os arquivos já obtidos do outro. */
             if (alvo != "duplicidades")
             {
-                BaixarRelatorio(core, RelatorioCadastro, "CONSOLIDADO", "DOMICILIAR",
-                    PaginasCadastro, resultado);
+                try
+                {
+                    BaixarRelatorio(core, RelatorioCadastro, "CONSOLIDADO", "DOMICILIAR",
+                        PaginasCadastro, resultado);
+                }
+                catch (Exception ex)
+                {
+                    RegistrarFalha(resultado, RelatorioCadastro, ex);
+                }
             }
 
             if (alvo != "cadastro")
             {
-                Listar(core);
-                BaixarRelatorio(core, RelatorioDuplicidades, "", "",
-                    PaginasDuplicidades, resultado);
+                try
+                {
+                    Listar(core);
+                    BaixarRelatorio(core, RelatorioDuplicidades, "", "",
+                        PaginasDuplicidades, resultado);
+                }
+                catch (Exception ex)
+                {
+                    RegistrarFalha(resultado, RelatorioDuplicidades, ex);
+                }
             }
+        }
+
+        private static void RegistrarFalha(JaciCadastroResultado resultado,
+            string relatorio, Exception ex)
+        {
+            string mensagem = ex != null ? ex.Message : "falha sem detalhes";
+            resultado.Faltando.Add(relatorio + " (" + mensagem + ")");
+            Logar("falha " + relatorio + ": " + mensagem);
         }
 
         /* /start → busca "BI" → Relatórios Power BI. Navegar direto para
@@ -1359,72 +1402,81 @@ namespace AcompanhamentoConsultas
             {
                 string chave = pagina[0];
                 string nome = pagina[1];
-                string erro = SissLogin.Script(core,
-                    "((window.__jaciCad.dados[" + SissLogin.Literal(nome) + "]||{}).erro)||''", 15000);
-                if (!string.IsNullOrEmpty(erro))
+                /* Uma página com problema não descarta as demais do mesmo
+                   relatório: as que já entraram ficam e a falha é anotada. */
+                try
                 {
-                    throw new Exception("Página '" + nome + "' do relatório '" + relatorio
-                        + "': " + erro);
-                }
-
-                string tamanho = SissLogin.Script(core,
-                    "String((((window.__jaciCad.dados[" + SissLogin.Literal(nome)
-                    + "]||{}).texto)||'').length)", 15000);
-                int total;
-                if (!int.TryParse(tamanho.Trim(), out total) || total <= 0)
-                {
-                    throw new Exception("A página '" + nome + "' do relatório '" + relatorio
-                        + "' veio vazia.");
-                }
-
-                StringBuilder csv = new StringBuilder(total);
-                int offset = 0;
-                while (offset < total)
-                {
-                    int fim = Math.Min(offset + 200000, total);
-                    string fatia = "";
-                    for (int tentativa = 1; tentativa <= 3 && fatia.Length == 0; tentativa++)
+                    string erro = SissLogin.Script(core,
+                        "((window.__jaciCad.dados[" + SissLogin.Literal(nome) + "]||{}).erro)||''", 15000);
+                    if (!string.IsNullOrEmpty(erro))
                     {
-                        /* O prefixo \u0001 evita que uma fatia só de espaços ou
-                           de quebra de linha volte vazia depois do JSON. */
-                        string bruto = SissLogin.Script(core,
-                            "\"\\u0001\"+((((window.__jaciCad.dados[" + SissLogin.Literal(nome)
-                            + "]||{}).texto)||'').substring(" + offset + "," + fim + "))", 30000);
-                        if (bruto.StartsWith("FALHA;", StringComparison.Ordinal))
+                        throw new Exception("Página '" + nome + "' do relatório '" + relatorio
+                            + "': " + erro);
+                    }
+
+                    string tamanho = SissLogin.Script(core,
+                        "String((((window.__jaciCad.dados[" + SissLogin.Literal(nome)
+                        + "]||{}).texto)||'').length)", 15000);
+                    int total;
+                    if (!int.TryParse(tamanho.Trim(), out total) || total <= 0)
+                    {
+                        throw new Exception("A página '" + nome + "' do relatório '" + relatorio
+                            + "' veio vazia.");
+                    }
+
+                    StringBuilder csv = new StringBuilder(total);
+                    int offset = 0;
+                    while (offset < total)
+                    {
+                        int fim = Math.Min(offset + 200000, total);
+                        string fatia = "";
+                        for (int tentativa = 1; tentativa <= 3 && fatia.Length == 0; tentativa++)
                         {
-                            Logar("fatia " + offset + " tentativa " + tentativa + ": "
-                                + SissLogin.Sanear(bruto));
-                            Application.DoEvents();
-                            Thread.Sleep(500);
-                            continue;
+                            /* O prefixo \u0001 evita que uma fatia só de espaços ou
+                               de quebra de linha volte vazia depois do JSON. */
+                            string bruto = SissLogin.Script(core,
+                                "\"\\u0001\"+((((window.__jaciCad.dados[" + SissLogin.Literal(nome)
+                                + "]||{}).texto)||'').substring(" + offset + "," + fim + "))", 30000);
+                            if (bruto.StartsWith("FALHA;", StringComparison.Ordinal))
+                            {
+                                Logar("fatia " + offset + " tentativa " + tentativa + ": "
+                                    + SissLogin.Sanear(bruto));
+                                Application.DoEvents();
+                                Thread.Sleep(500);
+                                continue;
+                            }
+                            fatia = bruto.StartsWith("\u0001", StringComparison.Ordinal)
+                                ? bruto.Substring(1)
+                                : bruto;
                         }
-                        fatia = bruto.StartsWith("\u0001", StringComparison.Ordinal)
-                            ? bruto.Substring(1)
-                            : bruto;
+                        if (fatia.Length == 0)
+                        {
+                            /* Só sobraram caracteres invisíveis no fim. */
+                            if (total - offset <= 4) break;
+                            throw new Exception("Leitura de '" + nome + "' interrompida em "
+                                + offset + " de " + total + " car.");
+                        }
+                        int usar = Math.Min(fatia.Length, total - offset);
+                        csv.Append(fatia, 0, usar);
+                        offset += usar;
+                        Application.DoEvents();
                     }
-                    if (fatia.Length == 0)
-                    {
-                        /* Só sobraram caracteres invisíveis no fim. */
-                        if (total - offset <= 4) break;
-                        throw new Exception("Leitura de '" + nome + "' interrompida em "
-                            + offset + " de " + total + " car.");
-                    }
-                    int usar = Math.Min(fatia.Length, total - offset);
-                    csv.Append(fatia, 0, usar);
-                    offset += usar;
-                    Application.DoEvents();
-                }
 
-                string texto = csv.ToString();
-                resultado.Arquivos.Add(new JaciCadastroArquivo
+                    string texto = csv.ToString();
+                    resultado.Arquivos.Add(new JaciCadastroArquivo
+                    {
+                        Chave = chave,
+                        Nome = nome,
+                        Relatorio = relatorio,
+                        Texto = texto,
+                        Linhas = ContarLinhas(texto)
+                    });
+                    Logar("arquivo " + chave + ": " + ContarLinhas(texto) + " linhas");
+                }
+                catch (Exception ex)
                 {
-                    Chave = chave,
-                    Nome = nome,
-                    Relatorio = relatorio,
-                    Texto = texto,
-                    Linhas = ContarLinhas(texto)
-                });
-                Logar("arquivo " + chave + ": " + ContarLinhas(texto) + " linhas");
+                    RegistrarFalha(resultado, relatorio + " / " + chave, ex);
+                }
             }
 
             SissLogin.Script(core, "try{window.__jaciCad=null;}catch(e){}", 5000);

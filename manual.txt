@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.15 (beta) - 15/12/2026
+Versão 0.1.16 (beta) - 16/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.15 - beta)
+2. ESTADO ATUAL (0.1.16 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -75,6 +75,50 @@ Pronto e validado:
   Aparência, Períodos, Segurança, Dados e Registro.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.16 — beta):
+
+- Profissionais por equipe/área/conta: cada conta vê somente os
+  profissionais responsáveis da própria equipe/área; removidos os nomes
+  fixos de outra conta/equipe. Regras, seletor de profissionais,
+  agenda, listas de cuidado e relatórios filtram pela planilha do
+  território; regras salvas com nomes de outra área são migradas ao abrir.
+- Cadastros parciais: o Jaci aceita de 1 a 4 arquivos por rodada, guarda os
+  relatórios brutos por tipo/chave e mescla as rodadas sem apagar o que já
+  veio. A base parcial já pode ser aplicada, e outra conta ou a próxima
+  rodada completa o restante. As capacidades por conta (caps) orientam a
+  ordem das tentativas; conta de apoio não é obrigatória.
+- Carga inicial e "Atualizar todos agora": não pulam Cadastros, baixam os
+  relatórios de Cadastros (incluindo CADASTROS DE USUÁRIOS DA SAÚDE),
+  Agenda, Atendimentos (incluindo Monitoramento de Atendimentos
+  (Admissões) — Atenção Básica e Especializada) e Dimensionamento (PC0004,
+  PC0005, PROCEDIMENTOS, TEMPO-AMB, ADMISSOES), mesmo sem projeto ou conta
+  de apoio. A tela mostra progresso, o que veio, o que falta e repete
+  sozinha o que ficou parcial (no máximo a cada 6 h), sem texto fixo de
+  "4 arquivos".
+- Captura nativa: falha em um relatório ou em uma página não descarta os
+  demais arquivos do mesmo relatório; a falha é registrada e o restante é
+  aproveitado.
+- Bebês, expectativas e calendário de cuidado: criança sem consulta
+  registrada desde o nascimento nunca aparece como "No prazo"; usa o
+  primeiro marco pendente mais antigo e indica busca quando não há consulta
+  nem agendada. O Calendário de cuidado (DIA A DIA > Cadastros) mostra os
+  cuidados futuros conhecidos, incluindo consultas agendadas visíveis no
+  grupo Bebês/SISS, em vez de "Sem cuidados futuros" para todos.
+- Google Drive: após o login em Configurações > Integrações, Guias de
+  exames, Avisos/Programações e o acompanhamento suspenso ("Sem novos
+  agendamentos até segunda ordem") hidratam e sincronizam automaticamente
+  entre computadores, com lápides e mescla sem duplicar.
+- Microárea fantasma: Visitante não herda mais equipe/microárea 06 legada;
+  a microárea 06 legítima da identidade da equipe continua preservada.
+- Fila do SISS: todas as leituras entram na fila e esperam a vez; removida
+  a recusa "Já existe uma leitura do SISS em andamento".
+- Menu de contexto e impressão: o menu padrão do WebView2 foi desativado
+  (sem Compartilhar, Salvar como HTML, Voltar ou Atualizar). A impressão
+  gera uma folha única com os estilos restritos à impressão, e o Ctrl+P
+  imprime a ficha/relatório/lista aberta sem páginas em branco.
+- Pacote: entregas/windows/Jaci_0.1.16.0_x64.msix, SHA256
+  D22A1B7B2B86FA963B45E40DD25C7EC79ED1170AB417F0CFEA0281E5F7F1E508.
 
 Nesta entrega (0.1.15 — beta):
 
@@ -962,7 +1006,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.15.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.16.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

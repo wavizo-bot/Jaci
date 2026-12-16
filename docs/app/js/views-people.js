@@ -147,8 +147,36 @@ function filteredPatients() {
   const proximos = base.filter(patient => !vistos.has(patient.id) && fuzzyNameMatch(patient.name, query));
   return exatos.concat(proximos);
 }
+function patientSissEvents(patient) {
+  if (!patient) return [];
+  const source = typeof sissAgendaEvents === 'function'
+    ? sissAgendaEvents()
+    : (typeof SISS_AGENDA_EVENTS !== 'undefined' && Array.isArray(SISS_AGENDA_EVENTS) ? SISS_AGENDA_EVENTS : []);
+  return source.filter(event => {
+    if (!event) return false;
+    if (event.professional && typeof agendaProfessionalAllowed === 'function' && !agendaProfessionalAllowed(event.professional)) return false;
+    if (event.patientId && event.patientId === patient.id) return true;
+    if (typeof agendaPatientForEvent === 'function') {
+      const linked = agendaPatientForEvent(event);
+      if (linked) return linked.id === patient.id;
+    }
+    return normalize(event.title) === normalize(patient.name);
+  });
+}
+function patientFutureEvents(patient) {
+  const local = EVENTS.filter(event => event.patientId === patient.id && event.date >= TODAY);
+  const siss = patientSissEvents(patient).filter(event => event && event.date >= TODAY);
+  const map = new Map();
+  const keyOf = event => [event.date || '', event.start || '', normalize(event.professional), normalize(event.title)].join('|');
+  local.forEach(event => map.set(keyOf(event), event));
+  siss.forEach(event => {
+    const key = keyOf(event);
+    if (!map.has(key)) map.set(key, event);
+  });
+  return [...map.values()];
+}
 function patientNextEvent(patient) {
-  return sortEvents(EVENTS.filter(event => event.patientId === patient.id && event.date >= TODAY))[0] || null;
+  return sortEvents(patientFutureEvents(patient))[0] || null;
 }
 /* A base real traz uma ficha por pessoa; quem divide rua e número é o mesmo
    domicílio. A convivência é derivada do endereço quando não veio explícita. */
@@ -259,7 +287,16 @@ function patientCalendar(patient) {
   const first = parseISO(monthStart);
   const start = addDays(monthStart, -first.getDay());
   const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
-  const patientEvents = EVENTS.filter(event => event.patientId === patient.id);
+  const local = EVENTS.filter(event => event.patientId === patient.id);
+  const seen = new Set();
+  const patientEvents = [];
+  [...local, ...patientSissEvents(patient)].forEach(event => {
+    if (!event || !event.date) return;
+    const key = [event.date || '', event.start || '', normalize(event.professional), normalize(event.title)].join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    patientEvents.push(event);
+  });
   return `<div class="calendar-mini">
     <div class="calendar-mini-head">
       <button class="icon-btn icon-btn-sm" data-action="patient-cal-prev" type="button" aria-label="Mês anterior">${icon('chevron-left')}</button>
@@ -271,7 +308,7 @@ function patientCalendar(patient) {
       ${days.map(date => {
         const d = parseISO(date);
         const outside = d.getMonth() !== first.getMonth();
-        const types = [...new Set(patientEvents.filter(event => event.date === date).map(event => event.type))];
+        const types = [...new Set(patientEvents.filter(event => event.date === date).map(event => event.type || 'consulta'))];
         return `<span class="calendar-day ${outside ? 'is-outside' : ''} ${date === TODAY ? 'is-today' : ''}">
           <span class="calendar-day-num">${d.getDate()}</span>
           ${types.slice(0, 2).map(type => `<span class="calendar-dot ${type}"></span>`).join('')}
@@ -281,29 +318,28 @@ function patientCalendar(patient) {
   </div>`;
 }
 function patientUpcoming(patient) {
-  const events = sortEvents(EVENTS.filter(event => event.patientId === patient.id && event.date >= TODAY)).slice(0, 4);
+  const events = sortEvents(patientFutureEvents(patient)).slice(0, 6);
   if (!events.length) {
     return emptyState('calendar', 'Sem cuidados futuros', 'Não há consultas, exames ou visitas programadas para esta pessoa.');
   }
   return `<div class="calendar-day-events" style="border-top:0">
     <h4>Próximos cuidados</h4>
-    ${events.map(event => `<div class="calendar-event-row">
-      <span class="mini-dot" style="background:${toneVar(EVENT_META[event.type].tone)}"></span>
-      <span style="flex:1"><strong>${fmtDateShort(event.date)} • ${fmtTime(event.start)}</strong> — ${esc(event.title)}<br><span class="muted">${EVENT_META[event.type].label} • ${esc(event.place)}</span></span>
-    </div>`).join('')}
+    ${events.map(event => {
+      const meta = EVENT_META[event.type] || EVENT_META.consulta || { tone: 'blue', label: 'Consulta' };
+      const place = event.place || (event.siss ? 'SissOnline' : '');
+      const local = [meta.label, event.professional || '', place].filter(Boolean).join(' • ');
+      return `<div class="calendar-event-row">
+      <span class="mini-dot" style="background:${toneVar(meta.tone)}"></span>
+      <span style="flex:1"><strong>${fmtDateShort(event.date)} • ${fmtTime(event.start)}</strong> — ${esc(event.title)}<br><span class="muted">${esc(local)}</span></span>
+    </div>`;
+    }).join('')}
   </div>`;
 }
 function patientSissHistory(patient) {
   const atendimentos = typeof sissAtendimentosForPatient === 'function'
     ? sissAtendimentosForPatient(patient)
     : [];
-  const semAgenda = typeof SISS_AGENDA_EVENTS !== 'undefined' && SISS_AGENDA_EVENTS.length
-    ? SISS_AGENDA_EVENTS.filter(event => {
-      if (event.patientId && event.patientId === patient.id) return true;
-      if (typeof agendaPatientForEvent === 'function' && agendaPatientForEvent(event) === patient) return true;
-      return normalize(event.title) === normalize(patient.name);
-    })
-    : [];
+  const semAgenda = patientSissEvents(patient);
   if (!semAgenda.length && !atendimentos.length) return '';
   let html = '';
   if (semAgenda.length) {
@@ -984,6 +1020,16 @@ function visitScopeLabel() {
   if (scope === 'microarea' && ref.microarea) return `${VISIT_SCOPE_LABELS[scope]} ${ref.microarea}`;
   if (scope === 'area' && ref.team) return hasTerritory ? teamLabel(ref.team) : 'Área da equipe';
   return VISIT_SCOPE_LABELS[scope];
+}
+/* Só entra na troca o que tem referência real: sem microárea na identidade,
+   o botão não para numa opção vazia; sem área, ele cai direto para Unidade. */
+function visitScopeOrder() {
+  const ref = visitScopeReference();
+  const order = [];
+  if (ref.microarea) order.push('microarea');
+  if (ref.team) order.push('area');
+  order.push('unidade');
+  return order;
 }
 function visitScopeMatches(group) {
   const scope = visitScope();

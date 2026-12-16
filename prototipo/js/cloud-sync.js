@@ -21,7 +21,7 @@
 
 const CLOUD_SCHEMA = 1;
 const CLOUD_BASELINE_KEY = 'jaci-cloud-baseline-v1';
-const CLOUD_AREAS = ['agenda', 'cadastros', 'grupos', 'avisos', 'gestao'];
+const CLOUD_AREAS = ['agenda', 'cadastros', 'grupos', 'avisos', 'guias', 'gestao'];
 const CLOUD_PUSH_DELAY = 8000;
 let CLOUD_APPLYING = 0;
 let CLOUD_PUSH_TIMER = null;
@@ -172,6 +172,12 @@ function cloudPrune(area, document) {
       Object.keys(data[key]).forEach(id => { if (rules.has(String(id))) delete data[key][id]; });
     });
   }
+  if (area === 'guias') {
+    const deleted = new Set((data.deletedGuides || []).map(String));
+    if (Array.isArray(data.examGuides)) {
+      data.examGuides = data.examGuides.filter(item => !deleted.has(String(item && item.id)));
+    }
+  }
   document.data = data;
   return document;
 }
@@ -232,7 +238,9 @@ function cloudBuildAvisos() {
       enabled: !wa.report || wa.report.enabled !== false,
       lastAt: String((wa.report && wa.report.lastAt) || ''),
       lastError: String((wa.report && wa.report.lastError) || '')
-    }
+    },
+    cadastroSnapshot: wa.cadastroSnapshot ? cloudClone(wa.cadastroSnapshot) : null,
+    cadastroPending: cloudClone(Array.isArray(wa.cadastroPending) ? wa.cadastroPending : [])
   };
 }
 
@@ -250,6 +258,14 @@ function cloudBuildData(area) {
     };
   }
   if (area === 'avisos') return cloudBuildAvisos();
+  if (area === 'guias') {
+    if (typeof guiasEnsureState === 'function') guiasEnsureState();
+    return {
+      examGuides: cloudClone(Array.isArray(state.examGuides) ? state.examGuides : []),
+      deletedGuides: Array.from(new Set((Array.isArray(state.deletedGuides) ? state.deletedGuides : []).map(String))),
+      guiasSync: cloudClone(state.guiasSync || {})
+    };
+  }
   if (area === 'gestao') return { dim: cloudClone(state.dim || {}) };
   return {};
 }
@@ -337,12 +353,21 @@ function cloudApplyAvisos(data) {
     if (typeof data.report.lastAt === 'string') report.lastAt = data.report.lastAt;
     if (typeof data.report.lastError === 'string') report.lastError = data.report.lastError;
   }
+  if (data.cadastroSnapshot && typeof data.cadastroSnapshot === 'object') {
+    wa.cadastroSnapshot = cloudClone(data.cadastroSnapshot);
+  }
+  if (Array.isArray(data.cadastroPending)) {
+    wa.cadastroPending = cloudClone(data.cadastroPending);
+  }
   wa.seq = Math.max(Number(wa.seq) || 0, Number(data.seq) || 0);
   const mergedLog = Array.isArray(data.log) ? data.log : (Array.isArray(wa.log) ? wa.log : []);
   wa.log = mergedLog
     .slice()
     .sort((a, b) => cloudTime(b && b.at) - cloudTime(a && a.at))
     .slice(0, 800);
+  /* Normaliza as regras hidratadas (escopo, dias, campos novos) e mantém
+     snapshot/fila de cadastro no formato v2. */
+  if (typeof waRulesEnsure === 'function') waRulesEnsure();
 }
 
 function cloudApply(area, document) {
@@ -364,6 +389,21 @@ function cloudApply(area, document) {
       if (typeof applyGroupPrefs === 'function') applyGroupPrefs();
     } else if (area === 'avisos') {
       cloudApplyAvisos(data);
+    } else if (area === 'guias') {
+      if (typeof guiasEnsureState === 'function') guiasEnsureState();
+      const deleted = new Set((Array.isArray(data.deletedGuides) ? data.deletedGuides : []).map(String));
+      if (Array.isArray(data.examGuides)) {
+        const normalize = typeof guiasNormalizeItem === 'function' ? guiasNormalizeItem : (item => item);
+        state.examGuides = data.examGuides
+          .filter(item => item && !deleted.has(String(item.id)))
+          .map(normalize);
+      } else if (deleted.size && Array.isArray(state.examGuides)) {
+        state.examGuides = state.examGuides.filter(item => !deleted.has(String(item && item.id)));
+      }
+      if (deleted.size) state.deletedGuides = Array.from(deleted);
+      if (data.guiasSync && typeof data.guiasSync === 'object') {
+        state.guiasSync = Object.assign({}, state.guiasSync || {}, data.guiasSync);
+      }
     } else if (area === 'gestao') {
       state.dim = data.dim && typeof data.dim === 'object' ? data.dim : { projects: [], activeId: '', step: 0, report: '' };
     }
@@ -413,6 +453,7 @@ function cloudRefreshUi(area) {
   else if (area === 'gestao' && state.page === 'gestao') render(true);
   else if (area === 'cadastros' && state.page === 'cadastros') render(true);
   else if (area === 'agenda' && state.page === 'minha-agenda') render(true);
+  else if (area === 'guias' && state.page === 'guias') render(true);
 }
 
 /* ---------------- Transporte em segundo plano ---------------- */
@@ -448,7 +489,6 @@ function cloudAvailable(host) {
 /* Sincroniza uma parte: baixa, mescla, aplica e devolve o que mudou. */
 async function cloudSyncArea(area, options = {}) {
   if (CLOUD_AREAS.indexOf(area) < 0) return { ok: false };
-  if (area === 'guias') return { ok: false };
   const host = typeof gsHost === 'function' ? gsHost() : null;
   if (!cloudAvailable(host)) {
     if (!options.quiet) toast('A nuvem fica disponível no Jaci instalado.', 'error');
@@ -526,7 +566,6 @@ async function cloudSyncArea(area, options = {}) {
    nuvem acontece antes do envio para uma edição feita em outro computador
    nunca ser sobrescrita por um retrato antigo deste. */
 async function cloudPushArea(area) {
-  if (area === 'guias') return;
   const host = typeof gsHost === 'function' ? gsHost() : null;
   if (!cloudAvailable(host)) return;
   const session = cloudSession(area);

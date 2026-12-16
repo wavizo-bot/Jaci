@@ -80,6 +80,10 @@ function printHtmlDocument(title, html) {
     parsed.head.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => {
       const copy = document.importNode(node, true);
       copy.setAttribute('data-jaci-print-asset', '1');
+      /* Folhas de ficha/lista trazem estilos de tela (body, h1, tabelas).
+         Copiadas soltas, elas mudariam o app enquanto o PDF é gerado.
+         Ficam restritas à impressão; a regra de #jaci-print-root já vale. */
+      if (copy.tagName === 'STYLE') copy.textContent = `@media print {\n${copy.textContent || ''}\n}`;
       document.head.appendChild(copy);
     });
   }
@@ -116,6 +120,28 @@ function printHtmlDocument(title, html) {
   /* Dá tempo de o styles.css local entrar antes de o preview ser gerado. */
   jaciPrintOpenTimer = setTimeout(abrir, 180);
 }
+/* Atalho Ctrl+P: imprime a folha do relatório/ficha/lista aberta em vez de
+   chamar o window.print do WebView2, que saía em branco fora das folhas. */
+function jaciPrintCurrent() {
+  const janela = document.getElementById('modal-root');
+  if (janela) {
+    const dentro = janela.querySelector('[data-action="print-section"],[data-action="report-print"],[data-action="print-patient"],[data-guias-action="print"],[data-action="consultas-print"],[data-af-action="print"],[data-dim-action="dim-print"],[data-action="faxina-print"]');
+    if (dentro && !dentro.disabled) { dentro.click(); return true; }
+  }
+  const seletor = [
+    '[data-action="print-section"]', '[data-action="report-print"]', '[data-action="print-patient"]',
+    '[data-action="faxina-print"]', '[data-action="consultas-print"]', '[data-guias-action="print"]',
+    '[data-af-action="print"]', '[data-af-action="print-one"]', '[data-dim-action="dim-print"]'
+  ].join(',');
+  const botoes = document.querySelectorAll(seletor);
+  for (const botao of botoes) {
+    if (botao.offsetParent !== null && !botao.disabled) { botao.click(); return true; }
+  }
+  if (typeof toast === 'function') toast('Abra um relatório, uma ficha ou uma lista para imprimir.', 'error');
+  return false;
+}
+window.jaciPrintCurrent = jaciPrintCurrent;
+
 function printReport(report) {
   printHtmlDocument(report.title, reportPrintHtml(report));
 }
@@ -490,30 +516,30 @@ function openSissCapture() {
   ];
   showModal({
     title: 'Buscar dados no SISS',
-    subtitle: 'O caminho do BI até os quatro arquivos que alimentam cadastros, agenda e visitas.',
+    subtitle: 'O caminho do BI até os arquivos de cadastro que alimentam cadastros, agenda e visitas.',
     size: 'modal-lg',
     body: `${nativo ? `<div class="modal-section" style="margin-bottom:1rem">
       <h3>O caminho curto</h3>
-      <p class="small muted">O Jaci instalado baixa os quatro arquivos sozinho, com o acesso já salvo. Se um relatório não aparecer para o seu login, ele pede outro cartão só para buscar o que faltou.</p>
+      <p class="small muted">O Jaci instalado baixa os arquivos de cadastro sozinho, com o acesso já salvo, e aplica o que a conta consegue ver. Se faltar um relatório, ele completa com outra conta salva ou na próxima atualização; você também pode importar o arquivo que faltou sem refazer os outros.</p>
       <button class="btn btn-primary" data-action="siss-baixar-cadastros" type="button">${icon('download')}Baixar os cadastros agora</button>
     </div>` : ''}
     <div class="modal-list">
       ${steps.map(([num, title, text]) => `<div class="modal-list-item"><span class="step-num">${num}</span><span><strong>${title}.</strong> ${text}</span></div>`).join('')}
     </div>
     <div class="modal-section" style="margin-top:1rem">
-      <h3>Os quatro arquivos que o Jaci usa</h3>
+      <h3>Os quatro arquivos que o Jaci pode juntar</h3>
       <div class="siss-file-grid">
         <div class="siss-file"><strong>Cadastro — Análise Detalhada</strong><span>Identificação, endereço, CEP, bairro e microárea</span></div>
         <div class="siss-file"><strong>Questionário Auto Referido</strong><span>Condições de saúde declaradas</span></div>
         <div class="siss-file"><strong>Usuário Saúde — Análise Detalhada</strong><span>Situação de rua, raça e óbito</span></div>
         <div class="siss-file"><strong>Cadastros Detalhados</strong><span>Cadastro, CNS, CPF, telefones, equipe e microárea • outro relatório</span></div>
       </div>
-      <div class="note tiny" style="margin-top:.55rem">${icon('info')} O Power BI repete o nome do arquivo a cada exportação. O Jaci identifica o conteúdo pelo cabeçalho, não pelo nome.</div>
+      <div class="note tiny" style="margin-top:.55rem">${icon('info')} O Power BI repete o nome do arquivo a cada exportação. O Jaci identifica o conteúdo pelo cabeçalho, não pelo nome. Funciona com um, dois, três ou quatro arquivos: o que chegou já entra na base e o restante é completado depois.</div>
     </div>
     <div class="modal-section">
       <h3>Como os arquivos se juntam</h3>
       <div class="modal-list">
-        <div class="modal-list-item">${icon('layers')}<span><strong>Acompanha Digital e Cadastro Clínico</strong> cruzam os quatro arquivos pelo CNS e pelo número do cadastro. Um cadastro só fica completo quando todos foram importados.</span></div>
+        <div class="modal-list-item">${icon('layers')}<span><strong>Acompanha Digital e Cadastro Clínico</strong> cruzam os arquivos pelo CNS e pelo número do cadastro. Um cadastro fica com mais dados quando mais arquivos chegam, mas a base já funciona com o subconjunto disponível.</span></div>
         <div class="modal-list-item">${icon('alert-triangle')}<span><strong>Óbitos fora da base.</strong> O filtro de óbitos precisa estar em <strong>NÃO</strong>. O Jaci também descarta quem veio marcado como óbito.</span></div>
       </div>
     </div>

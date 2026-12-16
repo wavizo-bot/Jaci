@@ -33,6 +33,7 @@ const GUIAS_CHIPS = [
 
 function guiasEnsureState() {
   if (!Array.isArray(state.examGuides)) state.examGuides = [];
+  if (!Array.isArray(state.deletedGuides)) state.deletedGuides = [];
   if (!state.guiasUi || typeof state.guiasUi !== 'object') {
     state.guiasUi = { query: '', situacoes: [], datas: [], order: 'data' };
   }
@@ -119,11 +120,17 @@ function guiasApplyPayload(payload, meta = {}) {
     .map(guiasNormalizeItem)
     .filter(item => item.nome || item.cadastro);
   const previous = state.examGuides.slice();
-  const byId = new Map(imported.map(item => [item.id, item]));
-  /* Guias manuais (ou editadas no Jaci) vencem o arquivo, para não sumirem. */
+  const deleted = new Set((Array.isArray(state.deletedGuides) ? state.deletedGuides : []).map(String));
+  const byId = new Map();
+  imported.forEach(item => {
+    if (!deleted.has(String(item.id))) byId.set(item.id, item);
+  });
+  /* Guias manuais (ou editadas no Jaci) vencem o arquivo, para não sumirem.
+     Guias que já existem localmente e não vieram no arquivo continuam aqui:
+     o backup de outra conta ou de outro computador não apaga o acervo. */
   previous.forEach(item => {
-    if (!item.manual) return;
-    byId.set(item.id, item);
+    if (!item || deleted.has(String(item.id))) return;
+    if (item.manual || !byId.has(item.id)) byId.set(item.id, item);
   });
   const list = [...byId.values()];
   state.examGuides = list;
@@ -139,7 +146,14 @@ function guiasApplyPayload(payload, meta = {}) {
     unidade: String(payload.unidade || '')
   };
   savePrefs();
+  if (typeof cloudPushArea === 'function') cloudPushArea('guias').catch(() => null);
   return list.length;
+}
+
+/* Depois de qualquer edição local, leva a parte das guias para a conta Google
+   conectada sem esperar o usuário abrir Configurações. */
+function guiasSyncSoon() {
+  if (typeof cloudPushArea === 'function') cloudPushArea('guias').catch(() => null);
 }
 
 function guiasImportText(text, meta = {}) {
@@ -334,12 +348,21 @@ async function guiasDriveFindFile(token) {
   return null;
 }
 
-async function guiasDriveSync() {
+async function guiasDriveSync(options = {}) {
+  const quiet = options && options.quiet === true;
   try {
     const token = await guiasDriveToken();
-    toast('Procurando o backup do Acompanha Digital no Google Drive…');
+    if (!quiet) toast('Procurando o backup do Acompanha Digital no Google Drive…');
     const file = await guiasDriveFindFile(token);
-    if (!file) throw new Error('Nenhum backup do Acompanha Digital foi encontrado nesta conta do Google.');
+    if (!file) {
+      /* Sem backup não é erro quando o login só quer sincronizar as guias
+         entre os computadores pela pasta do Jaci no Drive. */
+      if (quiet) {
+        if (typeof cloudSyncArea === 'function') await cloudSyncArea('guias', { quiet: true }).catch(() => null);
+        return false;
+      }
+      throw new Error('Nenhum backup do Acompanha Digital foi encontrado nesta conta do Google.');
+    }
     const response = await guiasDriveRequest(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`,
       token
@@ -351,10 +374,18 @@ async function guiasDriveSync() {
       try { await google.MarkSync('guias', new Date().toISOString()); } catch (error) { /* data local e suficiente */ }
       if (typeof gsHydrate === 'function') await gsHydrate(true).catch(() => null);
     }
-    render(true);
-    toast(`${total} guia${total === 1 ? '' : 's'} de exame atualizada${total === 1 ? '' : 's'} pelo Google Drive.`);
+    if (typeof cloudPushArea === 'function') await cloudPushArea('guias').catch(() => null);
+    if (typeof render === 'function') render(true);
+    if (!quiet) toast(`${total} guia${total === 1 ? '' : 's'} de exame atualizada${total === 1 ? '' : 's'} pelo Google Drive.`);
+    return true;
   } catch (error) {
-    toast(error.message || 'Não foi possível sincronizar com o Google Drive.', 'error');
+    if (!quiet) toast(error.message || 'Não foi possível sincronizar com o Google Drive.', 'error');
+    /* Mesmo sem o backup do Acompanha Digital, a pasta do Jaci no Drive
+       continua valendo para sincronizar as guias entre computadores. */
+    if (typeof cloudSyncArea === 'function') {
+      try { await cloudSyncArea('guias', { quiet: true }); } catch (error2) { /* silencioso */ }
+    }
+    return false;
   }
 }
 
@@ -613,9 +644,11 @@ function renderGuias() {
 function patientGuias(patient) {
   guiasEnsureState();
   if (!state.examGuides.length) return '';
+  const deleted = new Set((Array.isArray(state.deletedGuides) ? state.deletedGuides : []).map(String));
   const cadastro = guiasOnlyDigits(patient.cadastro);
   const nome = guiasNorm(patient.name);
   const mine = state.examGuides.filter(item => {
+    if (deleted.has(String(item.id))) return false;
     if (cadastro && item.cadastro === cadastro) return true;
     return nome && guiasNorm(item.nome) === nome;
   });
@@ -851,7 +884,11 @@ function guiasSaveForm(id) {
   } else {
     state.examGuides.unshift(item);
   }
+  if (Array.isArray(state.deletedGuides)) {
+    state.deletedGuides = state.deletedGuides.filter(value => String(value) !== String(item.id));
+  }
   savePrefs();
+  guiasSyncSoon();
   closeModal();
   render(true);
   toast(existing ? 'Guia atualizada.' : 'Guia adicionada.');
@@ -874,7 +911,10 @@ function guiasDeleteGuide(id) {
   const index = state.examGuides.findIndex(item => String(item.id) === String(id));
   if (index < 0) return;
   state.examGuides.splice(index, 1);
+  if (!Array.isArray(state.deletedGuides)) state.deletedGuides = [];
+  if (!state.deletedGuides.map(String).includes(String(id))) state.deletedGuides.push(String(id));
   savePrefs();
+  guiasSyncSoon();
   closeModal();
   render(true);
   toast('Guia excluída.');

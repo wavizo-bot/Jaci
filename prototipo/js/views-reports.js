@@ -354,7 +354,7 @@ function settingsPerfil() {
   const meName = me ? String(me.name || '').trim() : '';
   const meRole = me ? String(me.role || '').trim() : '';
   const meShort = me ? String(me.short || 'Profissional').trim() : 'Profissional';
-  const meArea = me && String(me.team || '').trim() ? String(me.team).trim() : 'Sem área';
+  const meArea = me && String(me.team || '').trim() ? String(me.team).trim() : '';
   const meMicro = me && String(me.microarea || '').trim() ? ` • microárea ${String(me.microarea).trim()}` : '';
   return `<div class="settings-content">
     <section class="settings-card">
@@ -368,8 +368,12 @@ function settingsPerfil() {
         <form class="form-grid" data-form="save-profile">
           ${field('Nome completo', 'name', meName)}
           ${field('Cargo', 'role', meRole)}
-          ${field('Área do território', 'team', meArea)}
-          ${field('Microárea', 'microarea', sissauto.microarea || (me ? me.microarea : ''))}
+          ${field('Área do território', 'team', meArea, 'text', false, 'placeholder="Área da equipe (deixe em branco se atende a unidade inteira)"')}
+          <label class="field">
+            <span>Microárea</span>
+            <input class="input input-block" type="text" name="microarea" value="${esc(me && me.microarea ? me.microarea : '')}" placeholder="Vem da planilha do território" autocomplete="off">
+            <span class="field-hint">Vinculada à sua identidade pela planilha da equipe. Deixe em branco quando a planilha não aponta uma microárea da sua área.</span>
+          </label>
           <label class="field">
             <span>Unidade</span>
             <select class="select input-block" name="unidade">

@@ -110,6 +110,7 @@ function sissRelatorioRecente(code, horas = 6) {
     const chave = String(code || '').toUpperCase();
     const reg = state && state.settings && state.settings.sissReports;
     const info = reg && reg[chave];
+    if (info && info.erro) return false;
     const quando = info && info.at ? new Date(info.at).getTime() : NaN;
     return Number.isFinite(quando) && (Date.now() - quando) < Math.max(1, Number(horas) || 6) * 3600000;
   } catch (error) {
@@ -313,11 +314,96 @@ function openSissDownloads() {
   showModal({
     title: 'Relatórios automáticos do SISS',
     subtitle: 'O Jaci baixa sozinho, nesta ordem: cadastros, agenda, atendimentos e dimensionamento. Aqui você vê o período e o que já chegou.',
-    size: 'modal-md',
-    body: sissDownloadsListHtml(),
+    size: 'modal-lg',
+    body: `${sissPlanoPrevisaoHtml()}${sissDownloadsListHtml()}`,
     foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Fechar</button>
       <button class="btn btn-primary" data-action="siss-refresh-all" type="button">${icon('refresh')}Atualizar todos agora</button>`
   });
+}
+
+/* Previsão simples, em linguagem de equipe, do que falta e de quando o Jaci
+   fica pronto sozinho. Usa só contagens/estados, sem dados de pacientes. */
+function sissPlanoPrevisaoHtml() {
+  const settings = (typeof state !== 'undefined' && state && state.settings) || {};
+  const nomesArquivos = typeof SISS_CADASTRO_ARQUIVO_NOMES !== 'undefined' ? SISS_CADASTRO_ARQUIVO_NOMES : {};
+  const todasChaves = typeof SISS_CADASTRO_ARQUIVOS !== 'undefined'
+    ? SISS_CADASTRO_ARQUIVOS.slice()
+    : ['cadastro', 'condicoes', 'usuario', 'duplicidades'];
+  const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
+  let fontesFaltando = [];
+  if (!basePronta) {
+    fontesFaltando = todasChaves.map(chave => nomesArquivos[chave] || chave);
+  } else if (Array.isArray(settings.sissCadastrosFaltando)) {
+    fontesFaltando = settings.sissCadastrosFaltando.filter(Boolean);
+  } else if (typeof sissFontesFaltandoCache === 'function') {
+    const cache = sissFontesFaltandoCache();
+    if (Array.isArray(cache)) fontesFaltando = cache.map(chave => nomesArquivos[chave] || chave);
+  }
+  const cadastrosOk = basePronta && fontesFaltando.length === 0;
+  const snapshot = typeof sissReportsSnapshot === 'function' ? sissReportsSnapshot() : [];
+  const porCodigo = {};
+  snapshot.forEach(item => { porCodigo[item.code] = item; });
+  const feito = code => Boolean(porCodigo[code] && porCodigo[code].at && !porCodigo[code].erro);
+  const agendaOk = feito('AG0005');
+  const atdCodes = ['AT0019', 'AT0056', 'AT0008', 'AT0005', 'AT0024', 'AT0016', 'AT0000', 'AG0042', 'AG0030', 'AG0012'];
+  const atdOk = atdCodes.filter(feito).length;
+  const dimCodes = ['PC0004', 'PC0005', 'PROCEDIMENTOS', 'TEMPO-AMB', 'ADMISSOES'];
+  const dimOk = dimCodes.filter(feito).length;
+  const temAcesso = typeof sissAccessLoad === 'function' && typeof sissAccessComplete === 'function'
+    && sissAccessComplete(sissAccessLoad());
+  const contas = temAcesso && typeof sissAccounts === 'function' ? sissAccounts() : [];
+  const contaApoio = contas.some(item => item.slot === 'apoio') || (typeof sissExtraLoad === 'function' && Boolean(sissExtraLoad() && sissExtraLoad().user));
+  const status = settings.sissPlanoStatus && typeof settings.sissPlanoStatus === 'object' ? settings.sissPlanoStatus : null;
+  const linhas = [
+    {
+      ok: cadastrosOk,
+      titulo: `Cadastros — ${Math.max(0, todasChaves.length - fontesFaltando.length)} de ${todasChaves.length} arquivos`,
+      texto: cadastrosOk
+        ? 'Base completa neste computador.'
+        : `Base parcial já funciona. Faltam: ${fontesFaltando.join(', ')}.`
+    },
+    {
+      ok: agendaOk,
+      titulo: 'Agenda — 1 relatório (2 meses atrás a 1 mês à frente)',
+      texto: agendaOk
+        ? `Baixada${porCodigo.AG0005 && porCodigo.AG0005.at ? ` em ${sissReportWhen(porCodigo.AG0005.at)}` : ''}; conferida sozinha todos os dias.`
+        : 'Entra na próxima carga automática ou em “Atualizar todos agora”.'
+    },
+    {
+      ok: atdOk >= atdCodes.length,
+      titulo: `Atendimentos — ${atdOk} de ${atdCodes.length} relatórios`,
+      texto: atdOk >= atdCodes.length
+        ? 'Relatórios dos últimos 3 meses já estão neste computador.'
+        : 'Os que faltam entram na próxima carga automática de pendências ou em “Atualizar todos agora”.'
+    },
+    {
+      ok: dimOk >= dimCodes.length,
+      titulo: `Dimensionamento — ${dimOk} de 5 relatórios`,
+      texto: dimOk >= dimCodes.length
+        ? 'PC0004, PC0005, procedimentos, tempo de admissão e admissões já estão aqui.'
+        : 'Entram na carga inicial e em “Atualizar todos agora”, mesmo sem projeto ou conta de apoio.'
+    }
+  ];
+  const faltam = [];
+  if (!cadastrosOk) faltam.push(`cadastros (${fontesFaltando.length} arquivo${fontesFaltando.length === 1 ? '' : 's'})`);
+  if (!agendaOk) faltam.push('agenda');
+  if (atdOk < atdCodes.length) faltam.push(`atendimentos (${atdCodes.length - atdOk})`);
+  if (dimOk < dimCodes.length) faltam.push(`dimensionamento (${dimCodes.length - dimOk})`);
+  const quando = !faltam.length
+    ? 'Tudo em dia. O Jaci continua conferindo a agenda todos os dias.'
+    : !temAcesso
+      ? 'Salve o acesso do SissOnline em Configurações → Integrações para o Jaci baixar sozinho.'
+      : `O Jaci retoma sozinho na próxima abertura (no máximo a cada 6 h) usando ${contas.length > 1 ? 'as contas salvas' : 'a conta salva'}${contaApoio ? '' : ' — sem exigir conta de apoio'}. Se algum arquivo não aparece em nenhuma conta, adicione outra conta ou importe o arquivo em Cadastros.`;
+  const lista = linhas.map(item => `<div class="siss-report-row">
+      <span class="siss-download-kind" aria-hidden="true">${icon(item.ok ? 'check-circle' : 'clock')}</span>
+      <span><strong>${esc(item.titulo)}</strong><span class="tiny muted"> ${esc(item.texto)}</span></span>
+      <span class="tag ${item.ok ? 'green' : 'amber'}">${item.ok ? 'pronto' : 'pendente'}</span>
+    </div>`).join('');
+  return `<div class="integration-settings-note" style="margin-bottom:.8rem">${icon('download')}<span><strong>Previsão da carga automática:</strong> 1) cadastros (relatórios de cadastro, sem período), 2) agenda (2 meses atrás a 1 mês à frente), 3) atendimentos (últimos 3 meses, ${atdCodes.length + 1} relatórios), 4) dimensionamento (5 relatórios do PEC/Power BI). Tudo roda em segundo plano; você pode continuar usando o Jaci.</span></div>
+    <div class="siss-plan-preview">
+      ${lista}
+      <div class="note tiny" style="margin-top:.5rem">${icon('info')}<span><strong>O que falta agora:</strong> ${esc(faltam.length ? faltam.join(', ') : 'nada')}. ${esc(quando)}</span></div>
+    </div>`;
 }
 
 /* ============================================================
@@ -461,7 +547,12 @@ async function sissAtualizarTodosAgora() {
   try {
     const resultado = await sissPlanoInicial({ force: true });
     if (resultado && resultado.ok) {
-      toast('Relatórios do SISS atualizados: cadastros, agenda, atendimentos e dimensionamento.');
+      const pendencias = Array.isArray(resultado.pendencias) ? resultado.pendencias.filter(Boolean) : [];
+      if (resultado.completo || !pendencias.length) {
+        toast('Relatórios do SISS atualizados: cadastros, agenda, atendimentos e dimensionamento.');
+      } else {
+        toast(`Atualização concluída. Ainda falta: ${pendencias.join(', ')}. O Jaci tenta de novo sozinho.`);
+      }
     } else if (resultado && resultado.reason === 'sem-acesso') {
       toast('O acesso do SissOnline ainda não está salvo. Abra Configurações → Integrações.', 'error');
     } else if (resultado && resultado.error) {
@@ -487,7 +578,7 @@ async function sissAtualizarTodosAgora() {
      3. atendimentos dos 3 meses anteriores;
      4. dimensionamento, se já existe um projeto, em blocos de até 3 meses.
    Tudo é automático; não há relatório opcional para alguém esquecer. */
-const SISS_PLANO_VERSAO = 1;
+const SISS_PLANO_VERSAO = 2;
 
 function sissPlanoData(iso) {
   const d = new Date(`${iso}T12:00:00`);
@@ -574,8 +665,28 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
     return { ok: false, reason: 'sem-acesso' };
   }
   if (!force && Number(state.settings && state.settings.sissPlanoVersao) >= SISS_PLANO_VERSAO) {
-    /* Já concluiu a primeira carga: segue com a rotina diária da agenda. */
-    return typeof sissAutoRefresh === 'function' ? sissAutoRefresh() : { ok: false, reason: 'feito' };
+    /* Já concluiu a primeira carga: segue com a rotina diária da agenda.
+       Se ficou algum relatório pendente (cadastros parciais, atendimentos ou
+       dimensionamento), tenta completar em segundo plano, no máximo a cada
+       6 h, sem exigir que a pessoa clique em nada. */
+    let pendentes = false;
+    try {
+      if (typeof sissCadastrosPendentesChaves === 'function') {
+        const chaves = await sissCadastrosPendentesChaves();
+        if (Array.isArray(chaves) && chaves.length
+            && (typeof sissHaContaParaCadastros !== 'function' || sissHaContaParaCadastros(new Set(chaves)))) {
+          pendentes = true;
+        }
+      }
+    } catch (error) { /* segue para a agenda */ }
+    const statusAnterior = state.settings && state.settings.sissPlanoStatus;
+    if (statusAnterior && !statusAnterior.completo) pendentes = true;
+    const ultimaRotina = Date.parse((state.settings && state.settings.sissPlanoRotinaEm) || '') || 0;
+    if (!pendentes || (Date.now() - ultimaRotina) < 6 * 3600 * 1000) {
+      return typeof sissAutoRefresh === 'function' ? sissAutoRefresh() : { ok: false, reason: 'feito' };
+    }
+    state.settings = state.settings || {};
+    state.settings.sissPlanoRotinaEm = new Date().toISOString();
   }
   state.sissPlanoBusy = true;
   const geracaoPlano = typeof sissCancelarGeracao !== 'undefined' ? sissCancelarGeracao : 0;
@@ -594,12 +705,33 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
 
     /* 1. Cadastros: arquivos únicos, a base de tudo. Na primeira carga só
        baixa quando ainda não há base real; numa atualização pedida por uma
-       pessoa, baixa de novo. */
+       pessoa, baixa de novo. Quando a base já existe mas faltam arquivos de
+       cadastro (por exemplo, a primeira conta não via o relatório de
+       duplicidades), tenta completar de tempos em tempos sem exigir que a
+       pessoa clique em nada. */
     const basePronta = typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0;
-    if (!skipCadastros && (!basePronta || force) && typeof sissBaixarCadastrosSilencioso === 'function') {
+    let fontesPendentes = [];
+    try {
+      if (typeof sissCadastrosPendentesChaves === 'function') fontesPendentes = await sissCadastrosPendentesChaves();
+    } catch (error) { fontesPendentes = []; }
+    const temFontesPendentes = Array.isArray(fontesPendentes) && fontesPendentes.length > 0;
+    const contasPodemCompletar = !temFontesPendentes
+      || typeof sissHaContaParaCadastros !== 'function'
+      || sissHaContaParaCadastros(new Set(fontesPendentes));
+    const ultimaTentativaFontes = Date.parse((state.settings && state.settings.sissFontesTentativaEm) || '') || 0;
+    const podeTentarCadastros = force || !basePronta
+      || (temFontesPendentes && contasPodemCompletar && (Date.now() - ultimaTentativaFontes) > 6 * 3600 * 1000);
+    let cadastrosOk = false;
+    let cadastrosParcial = false;
+    let cadastrosFaltando = [];
+    let cadastrosTotal = 0;
+    if (!skipCadastros && podeTentarCadastros && typeof sissBaixarCadastrosSilencioso === 'function') {
+      state.settings = state.settings || {};
+      state.settings.sissFontesTentativaEm = new Date().toISOString();
       aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5);
       const inicioCadastros = Date.now();
       const baixados = await sissBaixarCadastrosSilencioso(acesso, {
+        force: Boolean(force),
         onStep: mensagem => aviso(etapa(1, mensagem), 12),
         onProgress: percent => aviso(etapa(1, 'Baixando os cadastros do Power BI…'), 5 + Math.round(percent * 0.35))
       });
@@ -608,20 +740,41 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
         sissRegistrarTempo('cadastros', Date.now() - inicioCadastros);
       }
       if (baixados && baixados.ok) {
-        operacao.etapa(`cadastros baixados (${Number(baixados.built && baixados.built.meta && baixados.built.meta.total || 0).toLocaleString('pt-BR')} pessoas)`, {
-          ms: Date.now() - inicioCadastros
+        cadastrosOk = true;
+        cadastrosParcial = Boolean(baixados.parcial);
+        cadastrosFaltando = Array.isArray(baixados.faltando) ? baixados.faltando.slice() : [];
+        cadastrosTotal = Number(baixados.built && baixados.built.meta && baixados.built.meta.total) || 0;
+        operacao.etapa(`cadastros baixados (${cadastrosTotal.toLocaleString('pt-BR')} pessoas${cadastrosParcial ? '; parciais' : ''})`, {
+          ms: Date.now() - inicioCadastros,
+          arquivos: baixados.arquivos,
+          faltando: cadastrosFaltando.slice(0, 4)
         });
+        aviso(etapa(1, cadastrosParcial
+          ? `Cadastros parciais aplicados; faltam ${cadastrosFaltando.length} arquivo${cadastrosFaltando.length === 1 ? '' : 's'}.`
+          : 'Cadastros concluídos.'), 42);
       } else {
+        cadastrosFaltando = Array.isArray(baixados && baixados.faltando) ? baixados.faltando.slice() : [];
         diagAviso('siss', 'Os cadastros não foram aplicados nesta carga', {
           erro: String(baixados && baixados.error || 'sem retorno do download'),
           arquivos: baixados && baixados.arquivos,
-          faltando: baixados && baixados.faltando
+          faltando: cadastrosFaltando.slice(0, 4)
         });
+        aviso(etapa(1, 'Os cadastros não vieram agora; o Jaci tenta de novo depois.'), 42);
       }
-      aviso(etapa(1, 'Cadastros concluídos.'), 42);
+    } else if (!skipCadastros) {
+      const nomesFaltando = typeof sissFontesFaltandoCache === 'function' ? sissFontesFaltandoCache() : null;
+      cadastrosOk = Boolean(basePronta);
+      cadastrosParcial = Boolean(basePronta && temFontesPendentes);
+      cadastrosFaltando = Array.isArray(nomesFaltando) ? nomesFaltando.slice() : [];
+      aviso(etapa(1, cadastrosParcial
+        ? 'Cadastros já estão neste computador; o Jaci tenta completar os arquivos que faltam na próxima atualização.'
+        : 'Cadastros já estão neste computador.'), 42);
+      operacao.etapa(cadastrosParcial ? 'cadastros parciais: base já estava neste computador' : 'cadastros pulados: a base já estava neste computador');
     } else {
-      aviso(etapa(1, skipCadastros && !basePronta ? 'Cadastros ainda não baixados; seguindo com a agenda e os demais relatórios.' : 'Cadastros já estão neste computador.'), 42);
-      operacao.etapa(skipCadastros && !basePronta ? 'cadastros pulados nesta rodada' : 'cadastros pulados: a base já estava neste computador');
+      cadastrosOk = Boolean(basePronta);
+      cadastrosParcial = Boolean(basePronta && temFontesPendentes);
+      aviso(etapa(1, basePronta ? 'Cadastros já aplicados nesta abertura.' : 'Cadastros ainda não baixados; o Jaci tenta novamente depois.'), 42);
+      operacao.etapa(basePronta ? 'cadastros já aplicados nesta abertura' : 'cadastros ainda pendentes');
     }
     if (cancelado()) return { ok: false, cancelado: true };
 
@@ -631,6 +784,7 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
     const agendaDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -62) : hoje;
     const agendaAte = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, 31) : hoje;
     let agendaOk = false;
+    let agendaEventos = 0;
     if (!force && typeof sissRelatorioRecente === 'function' && sissRelatorioRecente('AG0005', 12)) {
       aviso(etapa(2, 'A agenda já está neste computador (baixada há pouco).'), 58);
       agendaOk = true;
@@ -642,7 +796,8 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
         const aplicado = await sissPlanoBaixarAgenda(acesso, agendaDe, agendaAte, aviso);
         if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('agenda', Date.now() - inicioAgenda);
         agendaOk = true;
-        operacao.etapa(`agenda recebida (${Number(aplicado && aplicado.events || 0)} compromissos)`, {
+        agendaEventos = Number(aplicado && aplicado.events || 0);
+        operacao.etapa(`agenda recebida (${agendaEventos} compromissos)`, {
           ms: Date.now() - inicioAgenda
         });
       } catch (error) {
@@ -685,49 +840,121 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
       }
     }
 
-    /* 4. Dimensionamento: só quando já existe um projeto; os relatórios do
-       PEC usam o período do projeto e agora entram sozinhos. skipWait evita
-       que a carga espere por ela mesma na fila do SISS. */
+    /* 4. Dimensionamento: os relatórios do PEC/Power BI usam o período do
+       projeto (criado com o período padrão quando ainda não existe). Entram
+       sempre na primeira carga e em "Atualizar todos agora", mesmo sem conta
+       de apoio: cada relatório tenta as contas salvas e registra o que faltou.
+       skipWait evita que a carga espere por ela mesma na fila do SISS. */
     let dimensionamentoOk = false;
+    let dimensionamentoCompleto = false;
+    let dimItens = {};
+    let dimFalhas = [];
     if (cancelado()) return { ok: false, cancelado: true };
-    if (typeof dimActive === 'function' && dimActive()) {
-      const dimOcupado = typeof dimPecBusy !== 'undefined' && dimPecBusy;
-      if (typeof dimPecAutoFromButtonsNow === 'function' && !dimOcupado) {
+    const dimOcupado = typeof dimPecBusy !== 'undefined' && dimPecBusy;
+    if (typeof dimPecAutoFromButtonsNow === 'function') {
+      if (!dimOcupado) {
         aviso(etapa(4, 'Baixando os relatórios do dimensionamento…'), 78);
         try {
           const inicioDim = Date.now();
           await dimPecAutoFromButtonsNow('production', { skipWait: true });
           if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('dimensionamento', Date.now() - inicioDim);
-          dimensionamentoOk = true;
-          aviso(etapa(4, 'Relatórios do dimensionamento concluídos.'), 96);
-          operacao.etapa('dimensionamento recebido', { ms: Date.now() - inicioDim });
+          if (typeof dimPecUltimoResultado !== 'undefined' && dimPecUltimoResultado) {
+            dimItens = { ...(dimPecUltimoResultado.itens || {}) };
+            dimFalhas = (dimPecUltimoResultado.falhas || []).slice();
+            dimensionamentoOk = Number(dimPecUltimoResultado.lidos) > 0;
+          } else {
+            dimensionamentoOk = false;
+          }
+          const dimCodigos = ['PC0004', 'PC0005', 'PROCEDIMENTOS', 'TEMPO-AMB', 'ADMISSOES'];
+          const dimEntregues = dimCodigos.filter(code => dimItens[code] === true);
+          const dimFaltandoCodigos = dimCodigos.filter(code => dimItens[code] !== true);
+          dimensionamentoCompleto = dimFaltandoCodigos.length === 0 && !dimFalhas.length;
+          if (dimensionamentoOk) {
+            aviso(etapa(4, dimensionamentoCompleto
+              ? 'Relatórios do dimensionamento concluídos.'
+              : `Dimensionamento parcial: ${dimEntregues.length} de 5 relatórios.`), 96);
+          } else {
+            aviso(etapa(4, 'Os relatórios do dimensionamento não vieram agora; o Jaci tenta de novo depois.'), 90);
+            diagAviso('siss', 'O dimensionamento não veio nesta carga', { falhas: dimFalhas.slice(0, 4) });
+          }
+          operacao.etapa(dimensionamentoCompleto ? 'dimensionamento completo' : (dimensionamentoOk ? 'dimensionamento parcial' : 'dimensionamento não veio'), {
+            ms: Date.now() - inicioDim,
+            itens: dimEntregues.join(', '),
+            faltando: dimFaltandoCodigos.slice(0, 5),
+            falhas: dimFalhas.slice(0, 3)
+          });
         } catch (error) {
           const motivo = String(error && error.message || error).slice(0, 160);
           aviso(etapa(4, `O dimensionamento não terminou agora: ${motivo}`), 90);
           diagAviso('siss', 'O dimensionamento não veio nesta carga', { erro: motivo });
         }
+      } else {
+        aviso(etapa(4, 'O dimensionamento já está sendo baixado em outra janela do Jaci.'), 90);
       }
     }
 
     aviso('Conferindo os dados baixados…', 96);
 
-    /* Só considera a primeira carga concluída quando a agenda veio. Se o
-       login ou a agenda falharem, a próxima abertura tenta de novo. Os
-       atendimentos e o dimensionamento não bloqueiam: a agenda diária e o
-       botão "Atualizar todos agora" continuam disponíveis. */
+    /* Só considera a primeira carga concluída quando a agenda veio e há uma
+       base (mesmo parcial). Se o login ou a agenda falharem, a próxima
+       abertura tenta de novo. */
     const baseOk = basePronta || (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && Number(LARGE_BASE_META.total) > 0);
+    const pendencias = [];
+    if (!cadastrosOk) pendencias.push('cadastros');
+    if (cadastrosOk && cadastrosParcial) pendencias.push('cadastros parciais');
+    if (!agendaOk) pendencias.push('agenda');
+    if (!atendimentosOk) pendencias.push('atendimentos');
+    if (!dimensionamentoOk) pendencias.push('dimensionamento');
+    else if (!dimensionamentoCompleto) pendencias.push('dimensionamento parcial');
+    const completo = agendaOk && cadastrosOk && !cadastrosParcial && atendimentosOk && dimensionamentoCompleto;
     state.settings.sissPlanoVersao = agendaOk && baseOk ? SISS_PLANO_VERSAO : 0;
     state.settings.sissPlanoData = stampNow();
+    state.settings.sissPlanoStatus = {
+      at: new Date().toISOString(),
+      cadastros: cadastrosOk,
+      cadastrosParcial: cadastrosParcial,
+      fontesFaltando: cadastrosFaltando.slice(),
+      agenda: agendaOk,
+      agendaEventos: agendaEventos,
+      atendimentos: atendimentosOk,
+      dimensionamento: dimensionamentoOk,
+      dimensionamentoCompleto: dimensionamentoCompleto,
+      dimItens: { ...dimItens },
+      dimFalhas: dimFalhas.slice(),
+      completo: completo,
+      pendencias: pendencias.slice()
+    };
     if (typeof savePrefs === 'function') savePrefs();
-    if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', 'Primeira carga concluída', true);
+    if (typeof jaciJobFinish === 'function') {
+      jaciJobFinish('plano-siss', completo ? 'Carga concluída' : `Carga concluída com pendências: ${pendencias.join(', ')}`, true);
+    }
     if (typeof render === 'function') render(true);
     operacao.ok('carga encerrada', {
+      cadastros: cadastrosOk,
+      cadastrosParcial: cadastrosParcial,
       agenda: agendaOk,
       atendimentos: atendimentosOk,
       dimensionamento: dimensionamentoOk,
+      pendencias: pendencias.slice(),
       etapaFinal: 'conferência'
     });
-    return { ok: true, agenda: agendaOk, atendimentos: atendimentosOk, dimensionamento: dimensionamentoOk };
+    return {
+      ok: true,
+      cadastros: cadastrosOk,
+      cadastrosParcial: cadastrosParcial,
+      cadastrosFaltando: cadastrosFaltando.slice(),
+      fontesFaltando: cadastrosFaltando.slice(),
+      agenda: agendaOk,
+      agendaEventos: agendaEventos,
+      atendimentos: atendimentosOk,
+      dimensionamento: dimensionamentoOk,
+      dimensionamentoCompleto: dimensionamentoCompleto,
+      dimItens: { ...dimItens },
+      dimFalhas: dimFalhas.slice(),
+      pendencias: pendencias.slice(),
+      completo: completo,
+      status: { ...state.settings.sissPlanoStatus }
+    };
   } catch (error) {
     if (typeof jaciJobFinish === 'function') jaciJobFinish('plano-siss', error && error.message, false);
     operacao.falhou(error);

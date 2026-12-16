@@ -2,7 +2,7 @@
 
 Programa local de cuidado no território para Windows. Reúne cadastros, agenda, visitas, grupos e listas em um só lugar, com os dados no computador da equipe.
 
-**Versão 0.1.15 (beta) — 15/12/2026**
+**Versão 0.1.16 (beta) — 16/12/2026**
 
 ![Tela Hoje do Jaci](docs/assets/screenshots/01-hoje.webp)
 
@@ -17,13 +17,14 @@ Programa local de cuidado no território para Windows. Reúne cadastros, agenda,
 - Ficha de gestante com data teórica pela primeira consulta após a DUM, últimos atendimentos de médica/enfermeira e fases M, M/E e E. DPP e DUM aparecem na lista e na ficha mesmo quando a data já passou ou está fora da janela de semanas, e editar uma recalcula a outra.
 - Visitas com os endereços da base local, agrupadas por casa, com busca por rua, número ou morador. Com a planilha da equipe importada, só entram ruas e endereços citados nela — área e microárea nunca vêm do SISS.
 - WhatsApp com sessões persistentes, leitura periódica, respostas automáticas desligadas por padrão, campanhas, cotas e histórico. Cada conta tem uma apresentação enviada uma única vez por número antes do primeiro contato, minutos de adiantamento configuráveis e um relatório por WhatsApp com os enviados e quem não recebeu. O aviso de "Cadastro mudou" tem o filtro "Onde vale" (toda a unidade, área ou microárea), número de destino próprio e escolha entre uma mensagem com todos os eventos ou uma por evento; ele avisa apenas quando uma ficha que já existia teve um dado alterado — cadastro novo ou que saiu da base não entra.
-- Relatórios automáticos na primeira carga: cadastros, agenda (−2 a +1 mês), atendimentos (3 meses anteriores) e dimensionamento, evitando múltiplos logins no SISS.
+- Relatórios automáticos na primeira carga: cadastros, agenda (−2 a +1 mês), atendimentos (3 meses anteriores) e dimensionamento; arquivos parciais são mesclados entre contas e rodadas, e o que faltar é retomado sozinho a cada 6 h.
+- Profissionais por equipe/área/conta: cada área mostra apenas os responsáveis da própria equipe, com regras salvas migradas e sem nomes fixos de outra área.
 - Teste de acesso ao SissOnline em segundos: confere os relatórios de atendimento e a lista do Power BI (cadastro, duplicidades, procedimentos, tempo de admissão e admissões) sem baixar arquivo, em cerca de 20 s por conta.
 - Dimensionamento WISN/WPSN com produção do SISS, PEC, Power BI, tempos, ausências, feriados manuais e capacidade.
 - Configurações na ordem Perfil, Equipe, Comunicação, Integrações, Aparência, Períodos, Segurança, Dados e Registro.
 - Registro técnico em Configurações → Registro: cada linha mostra quando, o nível (erro, aviso, informação), a área, o que o Jaci tentou fazer, o resultado, a duração e os detalhes técnicos — código e mensagem do erro, relatório e período, tamanho e extensão dos arquivos, cobertura e motivos de uma etapa ter sido pulada. Tem resumo das últimas 24 h, filtros por nível, área, período e busca, linhas expansíveis, cópia e arquivo .txt com as versões do ambiente, e limpeza com confirmação. Fica neste computador (até 800 linhas) e nunca grava nomes, endereços, CNS, CPF, telefone, senha nem conteúdo de arquivos.
-- A versão aparece com três casas (0.1.15) na tela e no rodapé; o pacote MSIX usa a quarta casa (0.1.15.0).
-- Contas do Google Drive por área (Minha agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão) em Configurações > Integrações: o login abre numa janela do próprio Jaci, a tela mostra só o e-mail e a data da última sincronização, e o acesso fica guardado apenas neste computador. Cada área guarda o próprio conteúdo no Drive, soma o que veio de outro computador sem duplicar e envia as edições em segundo plano.
+- A versão aparece com três casas (0.1.16) na tela e no rodapé; o pacote MSIX usa a quarta casa (0.1.16.0).
+- Contas do Google Drive por área (Minha agenda, Cadastros, Grupos, Avisos, Guias de exames e Gestão) em Configurações > Integrações: o login abre numa janela do próprio Jaci, a tela mostra só o e-mail e a data da última sincronização, e o acesso fica guardado apenas neste computador. Cada área guarda o próprio conteúdo no Drive, soma o que veio de outro computador sem duplicar e envia as edições em segundo plano; Guias de exames e Avisos (programações, regras, acompanhamento suspenso e histórico) sincronizam sozinhos após o login.
 - Interface com contraste conferido, avatares com iniciais, navegação com voltar/avançar do navegador e versão dinâmica fiel ao pacote instalado.
 
 ## Requisitos
@@ -32,10 +33,10 @@ Windows 10 (1809+) ou Windows 11, 64 bits, com Microsoft Edge WebView2 Runtime. 
 
 ## Instalar (beta)
 
-O pacote vigente fica em `entregas/windows/Jaci_0.1.15.0_x64.msix`.
+O pacote vigente fica em `entregas/windows/Jaci_0.1.16.0_x64.msix`.
 
 ```powershell
-Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.15.0_x64.msix"
+Add-AppxPackage -Path ".\entregas\windows\Jaci_0.1.16.0_x64.msix"
 ```
 
 Se o Windows recusar a assinatura de desenvolvimento, importe o certificado público em `LocalMachine\TrustedPeople` (requer administrador). A Microsoft Store reassina o pacote no envio.

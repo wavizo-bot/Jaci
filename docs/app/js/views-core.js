@@ -594,8 +594,119 @@ function agendaPatientForEvent(event) {
   return agendaNameIndex.map.get(normalize(event.title)) || null;
 }
 
+function agendaScopeSanitize(raw) {
+  if (!raw || typeof raw !== 'object') return { mode: 'all' };
+  if (raw.mode === 'team') {
+    const areas = typeof territoryAreas === 'function' ? territoryAreas() : [];
+    const team = String(raw.team || '').trim();
+    const found = team ? areas.find(item => normalize(item) === normalize(team)) : '';
+    return found ? { mode: 'team', team: found } : { mode: 'all' };
+  }
+  if (raw.mode === 'microarea') {
+    const micros = typeof territoryMicroareas === 'function' ? territoryMicroareas() : [];
+    const microarea = String(raw.microarea || '').trim();
+    return microarea && micros.includes(microarea) ? { mode: 'microarea', microarea } : { mode: 'all' };
+  }
+  return { mode: 'all' };
+}
+function agendaScopeForMode(mode, me) {
+  if (mode === 'team') {
+    const areas = typeof territoryAreas === 'function' ? territoryAreas() : [];
+    const own = String(me && me.team || '').trim();
+    const team = areas.find(item => normalize(item) === normalize(own)) || areas[0] || '';
+    return team ? { mode: 'team', team } : { mode: 'all' };
+  }
+  if (mode === 'microarea') {
+    const micros = typeof territoryMicroareas === 'function' ? territoryMicroareas() : [];
+    const own = String(me && me.microarea || '').trim();
+    const microarea = micros.includes(own) ? own : micros[0] || '';
+    return microarea ? { mode: 'microarea', microarea } : { mode: 'all' };
+  }
+  return { mode: 'all' };
+}
 function agendaScopeFor(name) {
-  return (state.agendaScopes && state.agendaScopes[name]) || { mode: 'all' };
+  const scopes = state.agendaScopes || {};
+  if (scopes[name]) return agendaScopeSanitize(scopes[name]);
+  const key = normalize(name);
+  if (!key) return { mode: 'all' };
+  const found = Object.keys(scopes).find(item => normalize(item) === key);
+  return agendaScopeSanitize((found && scopes[found]) || null);
+}
+function agendaSanitizeScopes() {
+  if (!state.agendaScopes || typeof state.agendaScopes !== 'object') return false;
+  let changed = false;
+  Object.keys(state.agendaScopes).forEach(name => {
+    const raw = state.agendaScopes[name];
+    const clean = agendaScopeSanitize(raw);
+    const same = Boolean(raw) && raw.mode === clean.mode
+      && (clean.mode !== 'team' || normalize(raw.team || '') === normalize(clean.team || ''))
+      && (clean.mode !== 'microarea' || String(raw.microarea || '').trim() === clean.microarea);
+    if (!same) {
+      state.agendaScopes[name] = clean;
+      changed = true;
+    }
+  });
+  return changed;
+}
+function agendaScopeName(name) {
+  const scopes = state.agendaScopes || {};
+  if (scopes[name]) return name;
+  const key = normalize(name);
+  if (!key) return name;
+  return Object.keys(scopes).find(item => normalize(item) === key) || name;
+}
+/* Área/equipe de quem usa o Jaci. A agenda não pode mostrar profissionais
+   confirmadamente de outra área/equipe, mesmo que venham no relatório do
+   SISS ou em preferências antigas. */
+function agendaProfessionalAllowed(name) {
+  if (!name) return false;
+  const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
+  if (me && normalize(me.name) === normalize(name)) return true;
+  const proArea = typeof professionalArea === 'function' ? String(professionalArea(name) || '').trim() : '';
+  if (!proArea) return true;
+  const area = typeof teamCurrentArea === 'function'
+    ? teamCurrentArea()
+    : String(me && me.team || '').trim();
+  if (!area) return true;
+  return normalize(proArea) === normalize(area);
+}
+function agendaProfessionalSelected(name) {
+  const key = normalize(name);
+  if (!key) return false;
+  return (state.agendaProfessionals || []).some(item => normalize(item) === key);
+}
+function agendaProfessionalIsCurrent(name) {
+  if (!state.agendaProfessional || state.agendaProfessional === 'todos') return true;
+  return normalize(state.agendaProfessional) === normalize(name);
+}
+/* Preferências antigas podiam guardar profissionais de outra conta/equipe.
+   Ao abrir depois da planilha carregada, a seleção fica só com quem é da
+   área atual; se sobrou vazia e havia nomes de fora, chama a equipe da área. */
+function agendaSanitizeProfessionals() {
+  if (!state || !Array.isArray(state.agendaProfessionals)) return false;
+  const scopesChanged = typeof agendaSanitizeScopes === 'function' ? agendaSanitizeScopes() : false;
+  const before = state.agendaProfessionals.slice();
+  const kept = before.filter(name => agendaProfessionalAllowed(name));
+  let next = kept;
+  if (before.length && !kept.length) {
+    const area = typeof teamCurrentArea === 'function' ? teamCurrentArea() : '';
+    if (area && typeof territoryAreaProfessionals === 'function') {
+      next = territoryAreaProfessionals(area)
+        .filter(item => item.kind === 'nurse' || item.kind === 'doctor')
+        .map(item => item.name);
+    }
+  }
+  const changed = before.length !== next.length || before.some((name, index) => name !== next[index]);
+  if (changed) {
+    state.agendaProfessionals = next;
+    if (state.agendaProfessional && state.agendaProfessional !== 'todos' && !agendaProfessionalAllowed(state.agendaProfessional)) {
+      state.agendaProfessional = 'todos';
+    }
+    if (typeof savePrefs === 'function') savePrefs();
+  } else if (scopesChanged && typeof savePrefs === 'function') {
+    savePrefs();
+  }
+  return changed || scopesChanged;
 }
 
 function agendaEventMatchesScope(event) {
@@ -623,19 +734,21 @@ function agendaEventMatchesScope(event) {
 function agendaProfessionalMatches(name) {
   const alvo = normalize(name);
   if (!alvo) return false;
-  if (state.agendaProfessional && state.agendaProfessional !== 'todos') {
-    return alvo === normalize(state.agendaProfessional);
+  if (agendaProfessionalIsCurrent(name)) {
+    if (state.agendaProfessionals.length) return agendaProfessionalSelected(name);
+    return true;
   }
-  if (state.agendaProfessionals.length) {
-    return state.agendaProfessionals.some(item => normalize(item) === alvo);
-  }
-  return true;
+  return false;
 }
 
 function agendaFilteredEvents() {
+  const selected = (state.agendaProfessionals || []).map(normalize).filter(Boolean);
+  const single = state.agendaProfessional && state.agendaProfessional !== 'todos' ? normalize(state.agendaProfessional) : '';
   return agendaEventSource().filter(event => {
-    if (state.agendaProfessionals.length && !state.agendaProfessionals.includes(event.professional)) return false;
-    if (state.agendaProfessional !== 'todos' && event.professional !== state.agendaProfessional) return false;
+    if (!agendaProfessionalAllowed(event.professional)) return false;
+    const key = normalize(event.professional);
+    if (selected.length && !selected.includes(key)) return false;
+    if (single && key !== single) return false;
     if (state.agendaType !== 'todos' && event.type !== state.agendaType) return false;
     if (!agendaEventMatchesScope(event)) return false;
     return true;
@@ -725,15 +838,15 @@ function buildAgendaProfessionalList(filterByAgenda = true) {
     const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
     const keep = name => !filterByAgenda
       || withAgenda.has(name)
-      || state.agendaProfessionals.includes(name)
-      || Boolean(me && me.name === name);
+      || agendaProfessionalSelected(name)
+      || Boolean(me && normalize(me.name) === normalize(name));
     const allowedFirst = new Set([...(filterByAgenda ? withAgenda : knownNames), ...(state.agendaProfessionals || [])]
       .map(firstOf)
       .filter(Boolean));
     if (me && me.name) allowedFirst.add(firstOf(me.name));
     const add = (name, extra = {}) => {
       const clean = String(name || '').trim();
-      if (!clean || removed.has(clean)) return;
+      if (!clean || removed.has(clean) || !agendaProfessionalAllowed(clean)) return;
       const first = firstOf(clean);
       if (firstNames.has(first)) {
         const existing = map.get(firstNames.get(first));
@@ -776,9 +889,10 @@ function buildAgendaProfessionalList(filterByAgenda = true) {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }
   const all = typeof SISS_PROFESSIONALS !== 'undefined' ? SISS_PROFESSIONALS : [];
-  const teamNames = new Set(TEAM.map(member => member.name));
-  const eventNames = new Set(agendaEventSource().map(event => event.professional).filter(Boolean));
-  return all.filter(pro => !removed.has(pro.name) && (!state.largeBase || teamNames.has(pro.name) || eventNames.has(pro.name)));
+  const teamNames = new Set(TEAM.map(member => normalize(member.name)));
+  const eventNames = new Set(agendaEventSource().map(event => normalize(event.professional)).filter(Boolean));
+  return all.filter(pro => !removed.has(pro.name) && agendaProfessionalAllowed(pro.name)
+    && (!state.largeBase || teamNames.has(normalize(pro.name)) || eventNames.has(normalize(pro.name))));
 }
 function agendaProfessionalList() {
   return buildAgendaProfessionalList(true);
@@ -793,7 +907,7 @@ function sissProfessionalTone(name) {
 }
 function sissPreviewLegend() {
   const list = agendaProfessionalList();
-  const chosen = list.filter(pro => state.agendaProfessionals.includes(pro.name));
+  const chosen = list.filter(pro => agendaProfessionalSelected(pro.name));
   const visible = chosen.length ? chosen : list;
   const shown = visible.slice(0, 6);
   const rest = visible.length - shown.length;
@@ -804,7 +918,7 @@ function sissPreviewLegend() {
   </div>`;
 }
 function agendaProButton(pro) {
-  const on = state.agendaProfessionals.includes(pro.name);
+  const on = agendaProfessionalSelected(pro.name);
   const local = typeof localTeamMember === 'function' ? localTeamMember(pro.name) : null;
   const area = local ? teamLabel(local.team) : (teamLabel(pro.team) || pro.team);
   const micro = local && hasMicroarea(local) ? ` • microárea ${local.microarea}` : '';
@@ -812,8 +926,11 @@ function agendaProButton(pro) {
   const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
   const areaList = typeof territoryAreas === 'function' ? territoryAreas() : [];
   const microList = typeof territoryMicroareas === 'function' ? territoryMicroareas() : [];
+  const canTeam = areaList.length > 0;
+  const canMicro = microList.length > 0;
+  const hasScopeChoice = canTeam || canMicro;
   const currentArea = scope.team || (me ? me.team : '');
-  const currentMicro = scope.microarea || (me ? me.microarea : '');
+  const currentMicro = scope.microarea || '';
   const previewCount = typeof sissAgendaEvents === 'function'
     ? sissAgendaEvents().filter(event => event.professional === pro.name).length
     : 0;
@@ -831,19 +948,19 @@ function agendaProButton(pro) {
       <span class="siss-pro-count">${count || '—'}</span>
     </button>
     ${on ? `<div class="siss-pro-scope">
-      <label class="siss-pro-scope-label">Ver
+      ${hasScopeChoice ? `<label class="siss-pro-scope-label">Ver
         <select class="select select-sm" data-agenda-scope="${esc(pro.name)}" aria-label="O que mostrar de ${esc(pro.name)}">
           <option value="all" ${scope.mode === 'all' ? 'selected' : ''}>Todos</option>
-          <option value="team" ${scope.mode === 'team' ? 'selected' : ''}>Uma área</option>
-          <option value="microarea" ${scope.mode === 'microarea' ? 'selected' : ''}>Uma microárea</option>
+          ${canTeam ? `<option value="team" ${scope.mode === 'team' ? 'selected' : ''}>Uma área</option>` : ''}
+          ${canMicro ? `<option value="microarea" ${scope.mode === 'microarea' ? 'selected' : ''}>Uma microárea</option>` : ''}
         </select>
-      </label>
-      ${scope.mode === 'team' ? `<label class="siss-pro-scope-label">Área
+      </label>` : '<span class="siss-pro-note">Sem áreas ou microáreas no território para filtrar.</span>'}
+      ${scope.mode === 'team' && canTeam ? `<label class="siss-pro-scope-label">Área
         <select class="select select-sm" data-agenda-scope-team="${esc(pro.name)}" aria-label="Área de ${esc(pro.name)}">
           ${areaList.map(item => `<option value="${esc(item)}" ${normalize(item) === normalize(currentArea) ? 'selected' : ''}>${esc(item)}</option>`).join('')}
         </select>
       </label>` : ''}
-      ${scope.mode === 'microarea' ? `<label class="siss-pro-scope-label">Microárea
+      ${scope.mode === 'microarea' && canMicro ? `<label class="siss-pro-scope-label">Microárea
         <select class="select select-sm" data-agenda-scope-micro="${esc(pro.name)}" aria-label="Microárea de ${esc(pro.name)}">
           ${microList.map(item => `<option value="${esc(item)}" ${String(item) === String(currentMicro) ? 'selected' : ''}>${esc(item)}</option>`).join('')}
         </select>
@@ -980,8 +1097,9 @@ function dayRows(date) {
   const vagas = (typeof sissAgendaSlots === 'function' ? (sissAgendaSlots(date) || []) : [])
     .filter(vaga => {
       if (!vaga) return false;
-      if (state.agendaProfessionals.length && !state.agendaProfessionals.includes(vaga.professional)) return false;
-      if (state.agendaProfessional !== 'todos' && vaga.professional !== state.agendaProfessional) return false;
+      if (!agendaProfessionalAllowed(vaga.professional)) return false;
+      if (state.agendaProfessionals.length && !agendaProfessionalSelected(vaga.professional)) return false;
+      if (!agendaProfessionalIsCurrent(vaga.professional)) return false;
       return true;
     });
   const times = new Map();

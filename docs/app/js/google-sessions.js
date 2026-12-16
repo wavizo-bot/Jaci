@@ -234,8 +234,13 @@ async function gsLogin(sessionId) {
         await gsHydrate(true);
         gsAfterChange();
         toast(`Conta ${result.email || ''} conectada em ${session.label}.`);
-        if (typeof cloudSyncArea === 'function' && sessionId !== 'guias') {
-          cloudSyncArea(sessionId, { manual: true, quiet: true }).catch(() => null);
+        if (typeof cloudSyncArea === 'function') {
+          cloudSyncArea(sessionId, { manual: true, quiet: true }).then(() => {
+            if (sessionId === 'guias' && typeof guiasDriveSync === 'function') {
+              return guiasDriveSync({ quiet: true });
+            }
+            return null;
+          }).catch(() => null);
         }
         return;
       }
@@ -254,11 +259,16 @@ async function gsLogin(sessionId) {
 async function gsSync(sessionId) {
   const session = gsSession(sessionId);
   if (!session) return;
-  if (sessionId === 'guias') {
-    if (typeof guiasDriveSync === 'function') return guiasDriveSync();
-  }
   if (typeof cloudSyncArea === 'function') {
-    return cloudSyncArea(sessionId, { manual: true });
+    const result = await cloudSyncArea(sessionId, { manual: true });
+    if (sessionId === 'guias' && typeof guiasDriveSync === 'function') {
+      await guiasDriveSync({ quiet: true });
+    }
+    return result;
+  }
+  if (sessionId === 'guias') {
+    if (typeof guiasDriveSync === 'function') return guiasDriveSync({ quiet: true });
+    return;
   }
   toast('A sincronização do Google está disponível no Jaci instalado.', 'error');
 }
@@ -270,8 +280,7 @@ async function gsSyncAll() {
       const item = cache.items[session.id];
       return item && item.connected && !item.needsLogin;
     })
-    .map(session => session.id)
-    .filter(id => id !== 'guias');
+    .map(session => session.id);
   if (!ids.length) {
     toast('Nenhuma conta conectada para sincronizar.');
     return;
@@ -279,6 +288,9 @@ async function gsSyncAll() {
   toast(`Sincronizando ${ids.length} conta${ids.length === 1 ? '' : 's'} em segundo plano...`);
   for (const id of ids) {
     await cloudSyncArea(id, { manual: true, quiet: true }).catch(() => null);
+    if (id === 'guias' && typeof guiasDriveSync === 'function') {
+      await guiasDriveSync({ quiet: true }).catch(() => null);
+    }
   }
   await gsHydrate(true).catch(() => null);
   gsAfterChange();

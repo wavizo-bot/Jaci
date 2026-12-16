@@ -337,8 +337,9 @@ const state = {
   agendaMode: 'propria',
   agendaDate: TODAY,
   agendaProfessional: 'todos',
-  /* Protótipo já abre com as duas agendas do SISS escolhidas para demonstrar a visão. */
-  agendaProfessionals: ['Fernanda Torres Albino', 'Mariana Chults Travagin Juliano'],
+  /* A seleção nasce da equipe/área de quem entra ou fica vazia (toda a
+     equipe da área). Nomes fixos de outra equipe não vêm no protótipo. */
+  agendaProfessionals: [],
   agendaScopes: {},
   wa: { accounts: {}, log: [], schedules: [], contacts: {}, ui: {} },
   identity: null,
@@ -375,6 +376,7 @@ const state = {
   },
   consultasNotes: {},
   examGuides: [],
+  deletedGuides: [],
   guiasUi: { query: '', situacoes: [], datas: [], order: 'data' },
   guiasSync: { source: '', fileName: '', when: '', count: 0, generatedAt: '', usuario: '', unidade: '' },
   guiasGoogle: { email: '', accessToken: '', refreshToken: '', expiresAt: 0 },
@@ -416,7 +418,7 @@ const state = {
     },
     sissauto: {
       agente: 'Maycon Marques dos Reis Mello', unidade: 'CLÍNICA DA FAMÍLIA II ALMERINDA CHAVES VARJÃO',
-      bairro: '', microarea: '06'
+      bairro: '', microarea: ''
     },
     google: {
       clientId: '',
@@ -491,6 +493,7 @@ function loadPrefs() {
     if (saved.consultas && typeof saved.consultas === 'object') state.consultas = saved.consultas;
     if (saved.consultasNotes && typeof saved.consultasNotes === 'object') state.consultasNotes = saved.consultasNotes;
     if (Array.isArray(saved.examGuides)) state.examGuides = saved.examGuides;
+    if (Array.isArray(saved.deletedGuides)) state.deletedGuides = saved.deletedGuides;
     if (saved.guiasUi && typeof saved.guiasUi === 'object') state.guiasUi = Object.assign(state.guiasUi, saved.guiasUi);
     if (saved.guiasSync && typeof saved.guiasSync === 'object') state.guiasSync = Object.assign(state.guiasSync, saved.guiasSync);
     if (saved.guiasGoogle && typeof saved.guiasGoogle === 'object') state.guiasGoogle = Object.assign(state.guiasGoogle, saved.guiasGoogle);
@@ -529,6 +532,13 @@ function loadPrefs() {
         }
       });
     }
+    /* A microárea do envio é a mesma do Perfil. O valor antigo '06' era só
+       inicialização padrão e ficava aparecendo como marcação fantasma em
+       contas sem microárea; identidade vazia ou de visitante não guarda
+       microárea. */
+    const id = state.identity && typeof state.identity === 'object' ? state.identity : null;
+    const idMicro = id && id.source !== 'visitor' ? String(id.microarea || '').trim() : '';
+    state.integrations.sissauto.microarea = idMicro;
   } catch (error) {
     /* preferências locais são opcionais */
   }
@@ -567,6 +577,7 @@ function savePrefs() {
       consultas: state.consultas,
       consultasNotes: state.consultasNotes,
       examGuides: state.examGuides,
+      deletedGuides: state.deletedGuides,
       guiasUi: state.guiasUi,
       guiasSync: state.guiasSync,
       guiasGoogle: state.guiasGoogle,
@@ -1660,8 +1671,10 @@ function dispatchAction(action, element) {
     }
     case 'agenda-pro-toggle': {
       const name = dataset.pro;
-      const current = state.agendaProfessionals;
-      state.agendaProfessionals = current.includes(name) ? current.filter(item => item !== name) : [...current, name];
+      const current = Array.isArray(state.agendaProfessionals) ? state.agendaProfessionals : [];
+      const key = normalize(name);
+      const already = current.find(item => normalize(item) === key);
+      state.agendaProfessionals = already ? current.filter(item => normalize(item) !== key) : [...current.filter(item => normalize(item) !== key), name];
       render(true);
       break;
     }
@@ -1760,14 +1773,17 @@ function dispatchAction(action, element) {
       break;
     }
     case 'visit-scope': {
-      const order = ['microarea', 'area', 'unidade'];
-      const current = order.includes(state.visitScope) ? state.visitScope : 'area';
-      state.visitScope = order[(order.indexOf(current) + 1) % order.length];
+      const order = typeof visitScopeOrder === 'function'
+        ? visitScopeOrder()
+        : ['microarea', 'area', 'unidade'];
+      const current = typeof visitScope === 'function' ? visitScope() : state.visitScope;
+      const next = order[(order.indexOf(current) + 1) % order.length];
+      state.visitScope = next;
       state.visitStreet = 'todas';
       state.visitSelection = [];
       state.visitPage = 1;
       render(true);
-      toast(`Mostrando endereços por ${VISIT_SCOPE_LABELS[state.visitScope].toLowerCase()}.`);
+      toast(`Mostrando endereços por ${VISIT_SCOPE_LABELS[next].toLowerCase()}.`);
       break;
     }
     case 'visit-help': openVisitsHelp(); break;
@@ -2041,9 +2057,13 @@ function dispatchAction(action, element) {
       const person = (careGroup.carePeople || []).find(item => item.name === dataset.person);
       const linked = person && person.patientId ? patientById(person.patientId) : null;
       const isDomicile = groupCareKind(careGroup) === 'domicilio';
-      const professional = (person && person.nextProfessional && person.nextProfessional !== '—')
+      const fallbackPros = typeof careAreaProfessionals === 'function' ? careAreaProfessionals() : [];
+      const fallbackPro = isDomicile
+        ? (fallbackPros.find(item => /enferm/i.test(item.role)) || fallbackPros[0] || {}).name
+        : (fallbackPros.find(item => /m[eé]dic/i.test(item.role)) || fallbackPros[0] || {}).name;
+      const professional = (person && person.nextProfessional && person.nextProfessional !== '—' && person.nextProfessional !== '-')
         ? person.nextProfessional
-        : (ensureGroupRules(careGroup).professionals || [])[0]?.name || 'Fernanda Torres Albino';
+        : ((ensureGroupRules(careGroup).professionals || [])[0]?.name || fallbackPro || '');
       closeModal();
       openSchedule({
         patientId: linked ? linked.id : '',
@@ -2313,7 +2333,7 @@ function dispatchAction(action, element) {
       if (!member) { closeModal(); break; }
       const index = TEAM.indexOf(member);
       if (index >= 0) TEAM.splice(index, 1);
-      state.agendaProfessionals = state.agendaProfessionals.filter(name => name !== member.name);
+      state.agendaProfessionals = state.agendaProfessionals.filter(name => normalize(name) !== normalize(member.name));
       state.removedProfessionals = [...new Set([...(state.removedProfessionals || []), member.name])];
       savePrefs();
       addLog('Maycon Marques dos Reis Mello', `Excluiu o profissional ${member.name} da equipe`, 'Configurações');
@@ -3119,9 +3139,10 @@ document.addEventListener('submit', event => {
     const before = currentProfessional();
     const beforeName = before ? String(before.name || '').trim() : '';
     const role = String(values.role || '').trim();
-    const team = String(values.team || '').trim();
+    const teamRaw = String(values.team || '').trim();
+    const team = /^(sem área|sem area|—|-)$/i.test(teamRaw) ? '' : teamRaw;
     const anterior = state.identity || {};
-    const microarea = String(values.microarea || anterior.microarea || '').trim();
+    const microarea = String(values.microarea || '').trim();
     const unidade = String(values.unidade || '').trim();
     const bairro = String(values.bairro || '').trim();
     state.identity = {
@@ -3131,7 +3152,7 @@ document.addEventListener('submit', event => {
       microarea,
       specialty: role || anterior.specialty || '',
       unit: unidade || anterior.unit || (state.integrations && state.integrations.siss && state.integrations.siss.unit) || '',
-      source: 'manual',
+      source: anterior.source === 'visitor' ? 'manual' : (anterior.source || 'manual'),
       at: stampNow()
     };
     /* O envio de visitas usa o mesmo nome completo do Perfil. Unidade,
@@ -3140,8 +3161,8 @@ document.addEventListener('submit', event => {
       const cfg = state.integrations.sissauto;
       cfg.agente = name;
       if (unidade) cfg.unidade = unidade;
-      if (bairro) cfg.bairro = bairro;
-      if (microarea) cfg.microarea = microarea;
+      cfg.bairro = bairro;
+      cfg.microarea = microarea;
     }
     /* A unidade do login do SissOnline é a mesma do Perfil. */
     if (unidade && state.integrations && state.integrations.siss) {
@@ -4099,14 +4120,13 @@ document.addEventListener('change', event => {
     const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
     const mode = target.value;
     state.agendaScopes = state.agendaScopes || {};
-    state.agendaScopes[name] = mode === 'team'
-      ? { mode: 'team', team: me ? me.team : '' }
-      : mode === 'microarea'
-        ? { mode: 'microarea', microarea: me ? me.microarea : '' }
-        : { mode: 'all' };
+    const nextScope = typeof agendaScopeForMode === 'function'
+      ? agendaScopeForMode(mode, me)
+      : { mode: 'all' };
+    state.agendaScopes[name] = nextScope;
     savePrefs();
     render(true);
-    toast(mode === 'all' ? `Todos os agendamentos de ${name.split(/\s+/)[0]}.` : `Filtro de ${name.split(/\s+/)[0]} salvo.`);
+    toast(nextScope.mode === 'all' ? `Todos os agendamentos de ${name.split(/\s+/)[0]}.` : `Filtro de ${name.split(/\s+/)[0]} salvo.`);
     return;
   }
   if (target.matches('[data-agenda-scope-team]')) {
@@ -4539,6 +4559,7 @@ async function init() {
     applyTerritoryToPatients();
     if (typeof syncTeamWithTerritory === 'function') syncTeamWithTerritory();
     if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
+    if (typeof agendaSanitizeProfessionals === 'function') agendaSanitizeProfessionals();
   }
   applyPrefs();
   /* Em branco ou fictício, nada do SISS entra na tela: nem a agenda guardada,
@@ -4621,8 +4642,10 @@ async function init() {
     setTimeout(() => {
       sissPlanoInicial().then(result => {
         if (!result) return;
-        if (result.ok && result.agenda) toast(`Agenda atualizada: ${result.agenda.events} compromissos.`);
-        else if (result.reason === 'erro') toast('A atualização automática do SISS não terminou. Use "Buscar agora".', 'error');
+        if (result.ok && result.agenda) {
+          const eventos = Number(result.agendaEventos) || 0;
+          if (eventos > 0) toast(`Agenda atualizada: ${eventos} compromissos.`);
+        } else if (result.reason === 'erro') toast('A atualização automática do SISS não terminou. Use "Buscar agora".', 'error');
       }).catch(() => { /* silencioso: a busca manual continua */ });
     }, 2500);
   }

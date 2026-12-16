@@ -87,11 +87,119 @@ function sissAbortarDownload() {
   sissPendingBase = null;
 }
 
-/* Alvo da nova tentativa: só o relatório que ficou de fora. */
+/* Alvo da nova tentativa: só o que ficou de fora (cadastro, duplicidades ou
+   os dois quando o acesso não viu nenhum relatório). */
 function sissAlvoFaltante() {
-  return sissFaltandoAgora.some(nome => /FICHA DE CADASTRO INDIVIDUAL/i.test(nome))
-    ? 'cadastro'
-    : 'duplicidades';
+  const nomes = (sissFaltandoAgora || []).map(nome => String(nome));
+  const necessarias = new Set();
+  const nomesConhecidos = typeof SISS_CADASTRO_ARQUIVO_NOMES !== 'undefined' ? SISS_CADASTRO_ARQUIVO_NOMES : {};
+  Object.keys(nomesConhecidos).forEach(chave => {
+    if (nomes.some(nome => nome === nomesConhecidos[chave] || nome.toLowerCase() === chave)) necessarias.add(chave);
+  });
+  if (nomes.some(nome => /FICHA DE CADASTRO INDIVIDUAL/i.test(nome))) {
+    necessarias.add('cadastro');
+    necessarias.add('condicoes');
+    necessarias.add('usuario');
+  }
+  if (nomes.some(nome => /CADASTROS DE USU[ÁA]RIOS DA SA[ÚU]DE/i.test(nome))) necessarias.add('duplicidades');
+  if (!necessarias.size) return 'todos';
+  return sissAlvoCadastrosPara(necessarias);
+}
+
+const SISS_CAD_AQUIVOS = ['cadastro', 'condicoes', 'usuario', 'duplicidades'];
+
+/* Contas disponíveis para cadastros, ordenadas pelo que já provaram ver:
+   a conta que dá menos trabalho (vê os dois relatórios) é tentada primeiro. */
+function sissContasCadastroList(acessoInicial) {
+  const lista = [];
+  const vistos = new Set();
+  const push = item => {
+    if (!item || !item.user || vistos.has(item.user)) return;
+    if (typeof sissAccessComplete === 'function' && !sissAccessComplete(item)) return;
+    vistos.add(item.user);
+    lista.push(item);
+  };
+  push(acessoInicial);
+  if (typeof sissAccessLoad === 'function') push(sissAccessLoad());
+  if (typeof sissAccountRead === 'function') {
+    push(sissAccountRead('principal'));
+    push(sissAccountRead('apoio'));
+  }
+  push(sissExtraLoad());
+  const score = item => {
+    const caps = item && item.caps && typeof item.caps === 'object' ? item.caps : {};
+    let total = 0;
+    if (caps.cadastros === true) total += 4;
+    else if (caps.cadastros === false) total -= 4;
+    if (caps.duplicidades === true) total += 4;
+    else if (caps.duplicidades === false) total -= 4;
+    return total;
+  };
+  return lista
+    .map((item, index) => ({ item, index, score: score(item) }))
+    .sort((a, b) => (b.score - a.score) || (a.index - b.index))
+    .map(entry => entry.item);
+}
+
+async function sissCadastrosPendentesChaves() {
+  try {
+    if (typeof sissFontesResumo === 'function') {
+      const resumo = await sissFontesResumo();
+      if (resumo && Array.isArray(resumo.faltando)) return resumo.faltando.slice();
+    }
+  } catch (error) { /* usa a lista completa */ }
+  return SISS_CAD_AQUIVOS.slice();
+}
+
+function sissAlvoCadastrosPara(necessarias) {
+  const faltaCadastro = necessarias.has('cadastro') || necessarias.has('condicoes') || necessarias.has('usuario');
+  const faltaDuplicidades = necessarias.has('duplicidades');
+  if (faltaCadastro && faltaDuplicidades) return 'todos';
+  if (faltaCadastro) return 'cadastro';
+  if (faltaDuplicidades) return 'duplicidades';
+  return 'todos';
+}
+
+/* Guarda o que cada conta provou ver nos cadastros: evita tentar de novo uma
+   conta que já se sabe sem acesso e faz o planejador começar pela conta que
+   dá menos trabalho. */
+function sissCadastroCapsMarcar(acesso, arquivosResposta, faltandoInfo) {
+  if (!acesso || !acesso.user || typeof sissMarkCapability !== 'function') return;
+  const chaves = (arquivosResposta || []).map(item => String(item && item.chave || '').toLowerCase());
+  const faltas = (faltandoInfo || []).map(item => String(item));
+  const temCadastro = chaves.some(chave => ['cadastro', 'condicoes', 'usuario'].includes(chave));
+  const temDuplicidades = chaves.includes('duplicidades');
+  const faltaRelCadastro = faltas.some(nome => /FICHA DE CADASTRO INDIVIDUAL/i.test(nome));
+  const faltaRelDuplicidades = faltas.some(nome => /CADASTROS DE USU[ÁA]RIOS DA SA[ÚU]DE/i.test(nome));
+  if (temCadastro) sissMarkCapability(acesso.user, 'cadastros', true);
+  else if (faltaRelCadastro) sissMarkCapability(acesso.user, 'cadastros', false);
+  if (temDuplicidades) sissMarkCapability(acesso.user, 'duplicidades', true);
+  else if (faltaRelDuplicidades) sissMarkCapability(acesso.user, 'duplicidades', false);
+}
+
+/* Alguma conta salva ainda pode completar o que falta? Contas com a
+   capacidade marcada como falsa para todo o tipo pendente não são chamadas. */
+function sissHaContaParaCadastros(necessarias) {
+  const lista = [];
+  const vistos = new Set();
+  const push = item => {
+    if (!item || !item.user || vistos.has(item.user)) return;
+    if (typeof sissAccessComplete === 'function' && !sissAccessComplete(item)) return;
+    vistos.add(item.user);
+    lista.push(item);
+  };
+  if (typeof sissAccountRead === 'function') {
+    push(sissAccountRead('principal'));
+    push(sissAccountRead('apoio'));
+  }
+  if (typeof sissAccessLoad === 'function') push(sissAccessLoad());
+  if (typeof sissExtraLoad === 'function') push(sissExtraLoad());
+  const faltaCad = ['cadastro', 'condicoes', 'usuario'].some(chave => necessarias.has(chave));
+  const faltaDup = necessarias.has('duplicidades');
+  return lista.some(item => {
+    const caps = item.caps && typeof item.caps === 'object' ? item.caps : {};
+    return (faltaCad && caps.cadastros !== false) || (faltaDup && caps.duplicidades !== false);
+  });
 }
 
 /* O outro acesso já guardado (principal ou de cadastros), se ainda não foi
@@ -143,6 +251,8 @@ function sissRodarDownload(acesso, alvo) {
 async function sissRodarDownloadAgora(acesso, alvo) {
   sissCancelarDownload = false;
   sissBaixando = true;
+  sissArquivosBaixados = [];
+  sissFaltandoAgora = [];
   let baixouOk = false;
   if (typeof jaciJobStart === 'function') jaciJobStart('cadastros', 'Cadastros do SISS');
   if (acesso && acesso.user) sissAcessosTentados.add(acesso.user);
@@ -175,24 +285,42 @@ async function sissRodarDownloadAgora(acesso, alvo) {
       alvo,
       onStep: passo
     });
-    (resposta.arquivos || []).forEach(item => {
+    const arquivosResposta = (resposta && resposta.arquivos) || [];
+    const faltandoResposta = (resposta.info && resposta.info.faltando) || [];
+    arquivosResposta.forEach(item => {
       if (!sissArquivosBaixados.some(guardado => guardado.chave === item.chave)) {
         sissArquivosBaixados.push(item);
       }
     });
-    sissFaltandoAgora = (resposta.info && resposta.info.faltando) || [];
+    sissFaltandoAgora = faltandoResposta.slice();
+    sissCadastroCapsMarcar(acesso, arquivosResposta, faltandoResposta);
     if (!sissArquivosBaixados.length) {
       throw new Error('O SissOnline não devolveu nenhum arquivo de cadastro.');
     }
     if (typeof sissReportRememberCadastros === 'function') {
       sissReportRememberCadastros(sissArquivosBaixados);
     }
-    if (sissFaltandoAgora.length) {
+    /* Aplica já o subconjunto que veio, mesmo que falte outro relatório:
+       o que chegou não é descartado e o restante é completado depois. */
+    const arquivos = sissArquivosBaixados.map(item =>
+      new File([item.texto], `${item.chave}.csv`, { type: 'text/csv', lastModified: Date.now() }));
+    const built = await sissProcessFilesSilencioso(arquivos, passo);
+    if (!built) throw new Error('O download foi interrompido.');
+    baixouOk = true;
+    let resumo = null;
+    try {
+      if (typeof sissFontesResumo === 'function') resumo = await sissFontesResumo();
+    } catch (error) { /* usa o que o capturador informou */ }
+    const faltandoArquivos = resumo && Array.isArray(resumo.faltandoNomes) ? resumo.faltandoNomes : [];
+    if (faltandoArquivos.length) {
+      sissFaltandoAgora = faltandoArquivos.slice();
       faltaRelatorio = true;
+      toast(`Cadastros parciais aplicados. Faltam: ${faltandoArquivos.join(', ')}.`);
     } else {
-      await sissAplicarBaixados();
-      baixouOk = true;
+      sissFaltandoAgora = [];
     }
+    if (typeof closeModal === 'function' && document.querySelector('.modal-backdrop')) closeModal();
+    if (!faltaRelatorio) toast(`Cadastros aplicados: ${Number(built.meta.total).toLocaleString('pt-BR')} pessoas.`);
   } catch (error) {
     const mensagem = String(error && error.message || error);
     diagErro('siss', 'O download dos cadastros falhou', {
@@ -205,7 +333,7 @@ async function sissRodarDownloadAgora(acesso, alvo) {
       size: 'modal-md',
       body: `<div class="stack">
         <div class="note">${icon('alert-circle')}<span>${esc(mensagem)}</span></div>
-        <p class="small muted">A base atual não foi alterada. Se preferir, baixe os quatro arquivos pelo navegador e importe manualmente.</p>
+        <p class="small muted">A base atual não foi alterada. Se preferir, baixe os arquivos pelo navegador e importe manualmente.</p>
       </div>`,
       foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Fechar</button>
         <button class="btn btn-primary" data-action="import-siss-base" type="button">${icon('upload')}Escolher arquivos</button>`
@@ -213,7 +341,9 @@ async function sissRodarDownloadAgora(acesso, alvo) {
   } finally {
     sissBaixando = false;
     if (typeof jaciJobFinish === 'function') {
-      jaciJobFinish('cadastros', baixouOk ? 'Cadastros aplicados na base' : 'Download não concluído', baixouOk);
+      jaciJobFinish('cadastros', baixouOk
+        ? (faltaRelatorio ? 'Base parcial aplicada; faltam arquivos de cadastro' : 'Cadastros aplicados na base')
+        : 'Download não concluído', baixouOk);
     }
   }
   /* Só tenta o outro acesso depois de liberar a trava: a nova tentativa passa
@@ -235,7 +365,6 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
     if (typeof hooks.onProgress === 'function') hooks.onProgress(progresso);
     if (typeof hooks.onStep === 'function') hooks.onStep(texto);
   };
-  const completo = item => item && typeof sissAccessComplete === 'function' && sissAccessComplete(item);
   sissBaixando = true;
   sissCancelarDownload = false;
   sissArquivosBaixados = [];
@@ -248,65 +377,77 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
   let silenciosoOk = false;
   if (typeof jaciJobStart === 'function') jaciJobStart('cadastros', 'Cadastros do SISS');
 
-  const fila = [];
-  const enfileirar = item => {
-    if (!completo(item) || sissAcessosTentados.has(item.user)) return;
-    if (fila.some(outro => outro.user === item.user)) return;
-    fila.push(item);
-  };
-  /* O acesso usado no login vem primeiro: é ele que corresponde à unidade
-     escolhida. O acesso de cadastros entra depois, se faltar relatório. */
-  enfileirar(acessoInicial);
-  if (typeof sissAccessLoad === 'function') enfileirar(sissAccessLoad());
-  enfileirar(sissExtraLoad());
-
+  const contas = sissContasCadastroList(acessoInicial);
+  const necessarias = new Set(hooks && hooks.force ? SISS_CAD_AQUIVOS.slice() : await sissCadastrosPendentesChaves());
   let ultimoErro = '';
-  let faltandoFinal = [];
   let acessosComFalha = 0;
+  let usuario = '';
+  let ultimasFaltas = [];
   try {
-    while (fila.length) {
+    while (contas.length) {
       if (sissCancelarDownload) return { ok: false, cancelado: true };
-      const acesso = fila.shift();
+      if (!SISS_CAD_AQUIVOS.some(chave => necessarias.has(chave))) break;
+      const acesso = contas.shift();
       sissAcessosTentados.add(acesso.user);
+      const capsConta = acesso.caps && typeof acesso.caps === 'object' ? acesso.caps : {};
+      const faltaCadAgora = ['cadastro', 'condicoes', 'usuario'].some(chave => necessarias.has(chave));
+      const faltaDupAgora = necessarias.has('duplicidades');
+      if (!hooks.force && !(faltaCadAgora && capsConta.cadastros !== false) && !(faltaDupAgora && capsConta.duplicidades !== false)) {
+        diagAviso('siss', 'Conta já testada sem acesso aos arquivos que faltam; pulando', {
+          conta: sissMaskUser(acesso.user)
+        });
+        continue;
+      }
+      const alvo = sissAlvoCadastrosPara(necessarias);
       try {
-        aviso('Entrando no SissOnline para baixar os cadastros…');
+        aviso(`Entrando no SissOnline para baixar os cadastros (${sissMaskUser(acesso.user)})…`);
         const resposta = await sissNativeCadastros({
           user: acesso.user,
           password: acesso.password,
           challenge: acesso.challenge,
-          alvo: 'todos',
+          alvo,
           onStep: aviso
         });
-        (resposta.arquivos || []).forEach(item => {
-          if (!sissArquivosBaixados.some(guardado => guardado.chave === item.chave)) {
+        const info = (resposta && resposta.info) || {};
+        if (info.usuario) usuario = String(info.usuario || '');
+        const arquivosResposta = (resposta && resposta.arquivos) || [];
+        let novos = 0;
+        arquivosResposta.forEach(item => {
+          if (!item || !item.chave) return;
+          const chave = String(item.chave).toLowerCase();
+          if (SISS_CAD_AQUIVOS.includes(chave)) necessarias.delete(chave);
+          const existente = sissArquivosBaixados.findIndex(guardado => guardado.chave === item.chave);
+          if (existente < 0) {
             sissArquivosBaixados.push(item);
+            novos += 1;
+          } else if ((Number(item.linhas) || 0) > (Number(sissArquivosBaixados[existente].linhas) || 0)) {
+            sissArquivosBaixados[existente] = item;
+            novos += 1;
           }
         });
-        sissFaltandoAgora = (resposta.info && resposta.info.faltando) || [];
+        const faltandoInfo = Array.isArray(info.faltando) ? info.faltando.slice() : [];
+        sissCadastroCapsMarcar(acesso, arquivosResposta, faltandoInfo);
+        if (faltandoInfo.length) ultimasFaltas = faltandoInfo;
         diag.push({
           conta: String(acesso.user || '').slice(-3),
-          vieram: (resposta.arquivos || []).length,
-          faltando: sissFaltandoAgora.slice(),
+          alvo,
+          vieram: arquivosResposta.length,
+          novos,
+          faltando: faltandoInfo.slice(0, 8),
           erro: ''
         });
-        if (sissFaltandoAgora.length) faltandoFinal = sissFaltandoAgora.slice();
-        if (sissFaltandoAgora.length) {
-          diagAviso('siss', 'Um acesso não viu todos os cadastros; tentando o próximo', {
-            conta: sissMaskUser(acesso.user),
-            arquivos: (resposta.arquivos || []).length,
-            faltando: sissFaltandoAgora.slice(0, 8)
-          });
-          aviso('Este acesso não viu todos os relatórios. Tentando outro acesso…');
-          continue;
+        if (novos && typeof sissReportRememberCadastros === 'function') {
+          sissReportRememberCadastros(arquivosResposta);
         }
-        if (!sissArquivosBaixados.length) throw new Error('O SissOnline não devolveu nenhum arquivo de cadastro.');
-        if (sissCancelarDownload) return { ok: false, cancelado: true };
-        const arquivos = sissArquivosBaixados.map(item =>
-          new File([item.texto], `${item.chave}.csv`, { type: 'text/csv', lastModified: Date.now() }));
-        const built = await sissProcessFilesSilencioso(arquivos, aviso);
-        if (!built) return { ok: false, cancelado: true };
-        silenciosoOk = true;
-        return { ok: true, built, usuario: String((resposta.info && resposta.info.usuario) || '') };
+        if (novos) {
+          const aindaFalta = SISS_CAD_AQUIVOS.some(chave => necessarias.has(chave));
+          aviso(`Chegaram ${novos} arquivo${novos === 1 ? '' : 's'} de cadastro.${aindaFalta ? ' Tentando completar o que falta…' : ''}`);
+        } else if (faltandoInfo.length) {
+          diagAviso('siss', 'Um acesso não trouxe os arquivos de cadastro que faltam; tentando o próximo', {
+            conta: sissMaskUser(acesso.user),
+            faltando: faltandoInfo.slice(0, 8)
+          });
+        }
       } catch (error) {
         ultimoErro = String(error && error.message || error);
         acessosComFalha += 1;
@@ -316,23 +457,78 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
         });
         diag.push({
           conta: String(acesso.user || '').slice(-3),
+          alvo,
           vieram: 0,
+          novos: 0,
           faltando: [],
           erro: ultimoErro
         });
         if (sissCancelarDownload) return { ok: false, cancelado: true };
       }
     }
+    if (!sissArquivosBaixados.length) {
+      sissFaltandoAgora = ultimasFaltas.slice();
+      throw new Error(ultimoErro || 'Nenhum dos acessos salvos devolveu arquivos de cadastro.');
+    }
+    if (sissCancelarDownload) return { ok: false, cancelado: true };
+    const arquivos = sissArquivosBaixados.map(item =>
+      new File([item.texto], `${item.chave}.csv`, { type: 'text/csv', lastModified: Date.now() }));
+    const built = await sissProcessFilesSilencioso(arquivos, aviso);
+    if (!built) return { ok: false, cancelado: true };
+    silenciosoOk = true;
+    let faltandoNomes = [];
+    try {
+      if (typeof sissFontesResumo === 'function') {
+        const resumo = await sissFontesResumo();
+        faltandoNomes = (resumo.faltandoNomes || []).slice();
+      }
+    } catch (error) { /* usa o que foi reconhecido nos arquivos */ }
+    if (!faltandoNomes.length && SISS_CAD_AQUIVOS.some(chave => necessarias.has(chave))) {
+      const nomes = typeof SISS_CADASTRO_ARQUIVO_NOMES !== 'undefined' ? SISS_CADASTRO_ARQUIVO_NOMES : {};
+      faltandoNomes = SISS_CAD_AQUIVOS.filter(chave => necessarias.has(chave)).map(chave => nomes[chave] || chave);
+    }
+    sissFaltandoAgora = faltandoNomes.slice();
+    const totalArquivos = sissArquivosBaixados.length;
+    if (faltandoNomes.length) {
+      diagAviso('siss', 'Cadastros aplicados em parte; faltam arquivos', {
+        arquivos: totalArquivos,
+        faltando: faltandoNomes.slice(0, 8)
+      });
+    }
+    return {
+      ok: true,
+      built,
+      usuario,
+      faltando: faltandoNomes.slice(),
+      parcial: faltandoNomes.length > 0,
+      arquivos: totalArquivos
+    };
+  } catch (error) {
+    ultimoErro = String(error && error.message || error);
+    const tentativas = diag.length;
+    diagErro('siss', 'Nenhum acesso salvou os cadastros completos', {
+      tentativas,
+      arquivos: sissArquivosBaixados.length,
+      faltando: sissFaltandoAgora.slice(0, 8),
+      erro: ultimoErro
+    });
+    return {
+      ok: false,
+      error: ultimoErro || 'Nenhum dos acessos salvos mostrou os arquivos de cadastro.',
+      faltando: sissFaltandoAgora.slice(),
+      arquivos: sissArquivosBaixados.length,
+      acessosComFalha
+    };
   } finally {
-    /* Copia antes de limpar: a mensagem mostrada ao usuário precisa dizer
-       exatamente quantos arquivos chegaram e o que faltou. */
-    var _arquivos = sissArquivosBaixados.length;
-    var _faltando = faltandoFinal.slice();
+    /* Guarda o que veio antes de limpar: a UI e o pedido de outro acesso
+       precisam saber quantos arquivos chegaram e o que faltou. */
+    const _arquivos = sissArquivosBaixados.slice();
+    const _faltando = sissFaltandoAgora.slice();
     sissArquivosBaixados = [];
     sissFaltandoAgora = [];
     sissBaixando = false;
     sissUltimoResultadoCadastros = {
-      arquivos: _arquivos,
+      arquivos: _arquivos.length,
       faltando: _faltando,
       acessosComFalha,
       erro: ultimoErro
@@ -341,20 +537,6 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
       jaciJobFinish('cadastros', silenciosoOk ? 'Cadastros aplicados na base' : 'Download não concluído', silenciosoOk);
     }
   }
-  const vistos = sissUltimoResultadoCadastros.arquivos;
-  diagErro('siss', 'Nenhum acesso salvou os cadastros completos', {
-    tentativas: diag.length,
-    arquivos: vistos,
-    faltando: sissUltimoResultadoCadastros.faltando.slice(0, 8),
-    erro: ultimoErro
-  });
-  return {
-    ok: false,
-    error: ultimoErro || 'Nenhum dos acessos salvos mostrou os quatro relatórios.',
-    faltando: sissUltimoResultadoCadastros.faltando,
-    arquivos: vistos,
-    acessosComFalha
-  };
 }
 
 async function sissAplicarBaixados() {
@@ -378,21 +560,21 @@ function sissPedirOutroAcesso(motivo = '') {
     return;
   }
   const extra = sissExtraLoad();
-  const faltando = sissFaltandoAgora.join(', ');
+  const faltando = sissFaltandoAgora.map(nome => String(nome)).join(', ');
   showModal({
-    title: 'Falta um relatório do SissOnline',
+    title: 'Faltam arquivos de cadastro do SissOnline',
     subtitle: 'O mesmo login pode não ver todos os relatórios do Power BI.',
     size: 'modal-md',
     body: `<div class="stack">
-      <div class="note">${icon('alert-circle')}<span>Este acesso não mostrou <strong>${esc(faltando)}</strong>. ${esc(motivo)}</span></div>
-      <p class="small muted">Entre com outro cartão do SissOnline que veja esse relatório. O Jaci usa este acesso para completar o que faltou.</p>
+      <div class="note">${icon('alert-circle')}<span>Este acesso não trouxe <strong>${esc(faltando || 'todos os arquivos')}</strong>. ${esc(motivo)} O que já chegou foi aplicado à base.</span></div>
+      <p class="small muted">Entre com outro cartão do SissOnline que veja esse relatório. O Jaci usa este acesso para completar o que faltou, sem refazer o que já veio.</p>
       <div class="form-grid">
         <label class="field"><span>Usuário SissOnline</span><input class="input" id="siss-extra-user" value="${esc(extra ? extra.user : '')}" autocomplete="off"></label>
         <label class="field"><span>Senha</span><input class="input" id="siss-extra-password" type="password" value="${esc(extra ? extra.password : '')}" autocomplete="off"></label>
         <label class="field span-2"><span>Desafio (16 células)</span><input class="input" id="siss-extra-challenge" value="${esc(extra ? extra.challenge : '')}" maxlength="300" autocomplete="off" spellcheck="false"></label>
       </div>
       <label class="check-item"><input type="checkbox" id="siss-extra-save" checked><span class="check-box">${icon('check')}</span><span><strong>Guardar este acesso de cadastros</strong><span class="tiny muted">Fica só neste computador e é usado primeiro nas próximas atualizações.</span></span></label>
-      <p class="tiny muted">${sissFormatNumber(sissArquivosBaixados.length)} arquivo${sissArquivosBaixados.length === 1 ? '' : 's'} já baixado${sissArquivosBaixados.length === 1 ? '' : 's'}.</p>
+      <p class="tiny muted">${sissFormatNumber(sissArquivosBaixados.length)} arquivo${sissArquivosBaixados.length === 1 ? '' : 's'} já baixado${sissArquivosBaixados.length === 1 ? '' : 's'}${sissArquivosBaixados.length ? ' e aplicado' + (sissArquivosBaixados.length === 1 ? '' : 's') + ' à base' : ''}.</p>
     </div>`,
     foot: `${extra ? `<button class="btn btn-ghost btn-sm" data-action="siss-esquecer-extra" type="button">${icon('trash')}Esquecer este acesso</button>` : ''}
       <button class="btn btn-secondary" data-action="close-modal" type="button">Fechar</button>

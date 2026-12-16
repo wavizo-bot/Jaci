@@ -375,11 +375,36 @@ const TEAM = [
   { id: 't6', name: 'Helena Prado', role: 'Psicóloga — NASF', short: 'NASF', team: 'Unidade inteira', microarea: '', agenda: true, tone: 'sage' }
 ];
 
-/* Nomes para seletores: sempre a equipe atual. Um nome já escolhido num
-   registro antigo continua disponível para não reescrever o histórico. */
+/* Área da equipe de quem está usando, sem a abrangência de unidade inteira. */
+function teamCurrentArea() {
+  const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
+  const team = String(me && me.team || '').trim();
+  if (team && team !== 'Unidade inteira') return team;
+  if (typeof currentTerritoryArea === 'function') {
+    const area = currentTerritoryArea();
+    if (area) return String(area).trim();
+  }
+  return '';
+}
+/* Nomes para seletores: sempre a equipe/área atual. Um nome já escolhido num
+   registro antigo continua disponível para não reescrever o histórico, mas
+   profissional confirmadamente de outra área não entra. */
 function teamProfessionalNames(extra = []) {
-  const names = TEAM.map(member => member.name).filter(Boolean);
+  const area = teamCurrentArea();
+  const sameArea = name => {
+    if (!area) return true;
+    const proArea = typeof professionalArea === 'function' ? String(professionalArea(name) || '').trim() : '';
+    return !proArea || normalize(proArea) === normalize(area);
+  };
+  const names = TEAM.filter(member => {
+    if (!member || !member.name) return false;
+    if (!area) return true;
+    if (!sameArea(member.name)) return false;
+    const memberTeam = String(member.team || '').trim();
+    return !memberTeam || normalize(memberTeam) === normalize(area) || normalize(memberTeam) === 'unidade inteira';
+  }).map(member => member.name).filter(Boolean);
   extra.filter(Boolean).forEach(name => {
+    if (!sameArea(name)) return;
     if (!names.includes(name)) names.push(name);
   });
   return names;
@@ -399,10 +424,29 @@ function identityProfessional() {
   const key = normalize(id.name);
   const found = TEAM.find(member => normalize(member.name) === key);
   if (found) {
-    if (id.team) found.team = id.team;
-    if (id.microarea) found.microarea = id.microarea;
-    if (id.specialty) { found.role = id.specialty; found.short = id.specialty; }
+    /* A identidade manda, inclusive quando o campo está vazio (visitante ou
+       profissional que atende a unidade inteira). Não reaproveita área ou
+       microárea antiga do cadastro da equipe. */
+    if (Object.prototype.hasOwnProperty.call(id, 'team')) found.team = String(id.team || '').trim();
+    if (Object.prototype.hasOwnProperty.call(id, 'microarea')) found.microarea = String(id.microarea || '').trim();
+    if (id.source === 'visitor') { found.team = ''; found.microarea = ''; found.agenda = false; found.role = 'Visitante'; found.short = 'Visitante'; }
+    if (id.specialty && id.source !== 'visitor') { found.role = id.specialty; found.short = id.specialty; }
     return found;
+  }
+  if (id.source === 'visitor') {
+    /* Visitante nunca herda equipe/microárea de um cadastro antigo: a
+       identidade de visitante não marca microárea fantasma. */
+    return {
+      id: 'me',
+      name: String(id.name).trim(),
+      role: 'Visitante',
+      short: 'Visitante',
+      team: '',
+      microarea: '',
+      specialty: '',
+      agenda: false,
+      tone: 'green'
+    };
   }
   return {
     id: 'me',
@@ -419,7 +463,9 @@ function currentProfessional() {
   return identityProfessional() || TEAM.find(member => member.id === 't1') || TEAM[0] || null;
 }
 function localTeamMember(name) {
-  return TEAM.find(member => member.name === name) || null;
+  const key = normalize(name);
+  if (!key) return null;
+  return TEAM.find(member => normalize(member.name) === key) || null;
 }
 function hasAgenda(member) {
   return Boolean(member) && member.agenda !== false;

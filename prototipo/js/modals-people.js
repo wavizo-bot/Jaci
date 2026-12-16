@@ -364,18 +364,13 @@ function openCaregiver(patientId) {
 function printPatient(patientId) {
   const patient = patientById(patientId);
   if (!patient) return;
-  const win = window.open('', '_blank');
-  if (!win) {
-    toast('O navegador bloqueou a janela de impressão.', 'error');
-    return;
-  }
   const rows = [
     ['Cadastro', patient.cadastro], ['CPF', patient.cpf], ['CNS', patient.cns],
     ['Nascimento', `${fmtDate(patient.birth)} • ${getAge(patient.birth)}`],
     ['Telefone', patient.phone || 'Não informado'], ['Endereço', patient.address],
     ['Equipe', `${patient.team} • microárea ${patient.microarea}`]
   ];
-  win.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Ficha — ${esc(patient.name)}</title>
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Ficha — ${esc(patient.name)}</title>
     <style>
       body { font-family: "Segoe UI", Arial, sans-serif; color: #24322b; margin: 32px; font-size: 12px; }
       h1 { font-family: Georgia, serif; font-size: 24px; margin: 0 0 4px; }
@@ -395,7 +390,17 @@ function printPatient(patientId) {
     <h2>Últimos cuidados</h2><ul>${patient.history.slice(0, 6).map(item => `<li><strong>${fmtDate(item.date)}</strong> — ${esc(item.title)}: ${esc(item.detail)}</li>`).join('')}</ul>
     <h2>Anotações</h2><ul>${(patient.notesList || []).map(note => `<li>${esc(note.text)} <span class="muted">(${esc(note.author)}, ${esc(note.date)})</span></li>`).join('') || '<li>Sem anotações.</li>'}</ul>
     <p class="muted" style="margin-top:24px">Documento gerado localmente pelo Jaci. Uso restrito à equipe de saúde.</p>
-    </body></html>`);
+    </body></html>`;
+  if (typeof printHtmlDocument === 'function') {
+    printHtmlDocument(`Ficha — ${patient.name}`, html);
+    return;
+  }
+  const win = window.open('', '_blank');
+  if (!win) {
+    toast('O navegador bloqueou a janela de impressão.', 'error');
+    return;
+  }
+  win.document.write(html);
   win.document.close();
   win.focus();
   setTimeout(() => win.print(), 250);
