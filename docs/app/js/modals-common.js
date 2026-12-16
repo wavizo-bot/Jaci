@@ -4,6 +4,15 @@
    Modais e gavetas — base comum
    ============================================================ */
 
+let jaciModalReturnFocus = null;
+let jaciDrawerReturnFocus = null;
+
+function jaciDevolverFoco(elemento) {
+  if (!elemento || !elemento.isConnected || typeof elemento.focus !== 'function') return;
+  try { elemento.focus({ preventScroll: true }); }
+  catch (error) { try { elemento.focus(); } catch (erro) { /* elemento sumiu */ } }
+}
+
 function modalShell({ title, subtitle = '', body = '', foot = '', size = '' }) {
   return `<div class="modal-overlay" data-overlay="modal">
     <div class="modal ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -19,6 +28,10 @@ function modalShell({ title, subtitle = '', body = '', foot = '', size = '' }) {
 function showModal(options) {
   const root = document.getElementById('modal-root');
   if (!root) return;
+  const ativo = document.activeElement;
+  if (!root.innerHTML && ativo && ativo !== document.body && !root.contains(ativo)) {
+    jaciModalReturnFocus = ativo;
+  }
   root.innerHTML = modalShell(options);
   document.body.classList.add('modal-open');
   const close = root.querySelector('.modal-close');
@@ -26,20 +39,83 @@ function showModal(options) {
 }
 function closeModal() {
   const root = document.getElementById('modal-root');
+  const estavaAberto = Boolean(root && root.innerHTML);
   if (root) root.innerHTML = '';
   document.body.classList.remove('modal-open');
+  if (!estavaAberto) return;
+  const abridor = jaciModalReturnFocus;
+  jaciModalReturnFocus = null;
+  jaciDevolverFoco(abridor);
 }
 function showDrawer(html) {
   const root = document.getElementById('drawer-root');
   if (!root) return;
+  const ativo = document.activeElement;
+  if (!root.innerHTML && ativo && ativo !== document.body && !root.contains(ativo)) {
+    jaciDrawerReturnFocus = ativo;
+  }
   root.innerHTML = `<div class="drawer-overlay" data-action="close-drawer"></div><aside class="drawer" role="dialog" aria-modal="true">${html}</aside>`;
   document.body.classList.add('modal-open');
 }
 function closeDrawer() {
   const root = document.getElementById('drawer-root');
+  const estavaAberto = Boolean(root && root.innerHTML);
   if (root) root.innerHTML = '';
   document.body.classList.remove('modal-open');
+  if (!estavaAberto) return;
+  const abridor = jaciDrawerReturnFocus;
+  jaciDrawerReturnFocus = null;
+  jaciDevolverFoco(abridor);
 }
+
+function jaciDialogoAtivo() {
+  const bloqueio = document.getElementById('lock-screen');
+  if (bloqueio) return bloqueio;
+  const modal = document.querySelector('#modal-root .modal');
+  if (modal) return modal;
+  const drawer = document.querySelector('#drawer-root .drawer');
+  if (drawer) return drawer;
+  return null;
+}
+function jaciFocaveisNoDialogo(dialogo) {
+  const seletor = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return [...dialogo.querySelectorAll(seletor)].filter(el => {
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.closest('[hidden]')) return false;
+    const estilo = window.getComputedStyle(el);
+    if (estilo.display === 'none' || estilo.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  });
+}
+/* Tab/Shift+Tab ficam dentro do modal, da gaveta ou da tela de bloqueio. */
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Tab' || event.defaultPrevented) return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const dialogo = jaciDialogoAtivo();
+  if (!dialogo) return;
+  const focaveis = jaciFocaveisNoDialogo(dialogo);
+  if (!focaveis.length) {
+    event.preventDefault();
+    return;
+  }
+  const primeiro = focaveis[0];
+  const ultimo = focaveis[focaveis.length - 1];
+  const ativo = document.activeElement;
+  if (!dialogo.contains(ativo)) {
+    event.preventDefault();
+    (event.shiftKey ? ultimo : primeiro).focus();
+    return;
+  }
+  if (event.shiftKey && ativo === primeiro) {
+    event.preventDefault();
+    ultimo.focus();
+    return;
+  }
+  if (!event.shiftKey && ativo === ultimo) {
+    event.preventDefault();
+    primeiro.focus();
+  }
+});
 function toast(message, type = 'success') {
   const root = document.getElementById('toast-root');
   if (!root) return;
@@ -88,13 +164,20 @@ function openVisitsHelp() {
 function openHelp() {
   showModal({
     title: 'Ajuda rápida',
-    subtitle: 'A busca é a porta de entrada. O menu organiza o resto.',
+    subtitle: 'A busca é a porta de entrada. O teclado também navega pelo Jaci.',
     body: `<div class="modal-section"><h3>Busca que entende o cuidado</h3><p>Digite nome, cadastro, CPF, CNS, data de nascimento, grupo, relatório ou uma ação. A busca encontra pessoas, grupos, telas e relatórios na mesma lista.</p></div>
       ${helpExamples()}
-      <div class="modal-section" style="margin-top:1rem"><h3>Atalhos</h3>
+      <div class="modal-section" style="margin-top:1rem"><h3>Navegação por teclado</h3>
         <div class="modal-list">
-          <div class="modal-list-item">${icon('search')}<span><span class="kbd">Ctrl</span> + <span class="kbd">F</span> abre e seleciona a busca global.</span></div>
-          <div class="modal-list-item">${icon('x')}<span><span class="kbd">Esc</span> fecha busca, modal ou gaveta.</span></div>
+          <div class="modal-list-item">${icon('arrow-left')}<span><span class="kbd">Alt</span> + <span class="kbd">←</span> volta para a tela anterior e <span class="kbd">Alt</span> + <span class="kbd">→</span> avança. Os botões <strong>Voltar</strong> e <strong>Avançar</strong> no topo fazem o mesmo.</span></div>
+          <div class="modal-list-item">${icon('home')}<span><span class="kbd">Alt</span> + <span class="kbd">Home</span> abre Hoje.</span></div>
+          <div class="modal-list-item">${icon('grid')}<span><span class="kbd">Alt</span> + <span class="kbd">1</span> a <span class="kbd">9</span> abrem Hoje, Agenda, Cadastros, Visitas, Grupos, Avisos, Consultas, Guias de exames e Relatórios; <span class="kbd">Alt</span> + <span class="kbd">0</span> abre Configurações.</span></div>
+          <div class="modal-list-item">${icon('menu')}<span><span class="kbd">Alt</span> + <span class="kbd">M</span> leva o foco ao menu lateral. Use as setas, <span class="kbd">Home</span> e <span class="kbd">End</span> para percorrer e <span class="kbd">Enter</span> para abrir.</span></div>
+          <div class="modal-list-item">${icon('search')}<span><span class="kbd">Ctrl</span> + <span class="kbd">F</span> ou <span class="kbd">/</span> abre e seleciona a busca global; as setas escolhem um resultado e <span class="kbd">Enter</span> abre.</span></div>
+          <div class="modal-list-item">${icon('layers')}<span>Nas abas e listas de navegação, as setas trocam de opção; <span class="kbd">Enter</span> e <span class="kbd">Espaço</span> acionam botões e cartões.</span></div>
+          <div class="modal-list-item">${icon('x')}<span><span class="kbd">Esc</span> fecha a busca, o modal ou a gaveta. Dentro deles, <span class="kbd">Tab</span> fica no diálogo e o foco volta ao botão que abriu.</span></div>
+          <div class="modal-list-item">${icon('help')}<span><span class="kbd">F1</span> ou <span class="kbd">?</span> abre esta ajuda. No primeiro <span class="kbd">Tab</span>, o atalho <strong>Pular para o conteúdo</strong> vai direto à tela.</span></div>
+          <div class="modal-list-item">${icon('printer')}<span><span class="kbd">Ctrl</span> + <span class="kbd">P</span> imprime a folha ou o relatório aberto.</span></div>
         </div>
       </div>
       <div class="note"><span class="strong">Offline por padrão:</span> o Jaci funciona sem internet. A conexão só acontece quando você importa do SissOnline, envia uma mensagem ou faz backup.</div>`,

@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.18 (beta) - 16/12/2026
+Versão 0.1.19 (beta) - 16/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.18 - beta)
+2. ESTADO ATUAL (0.1.19 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -73,8 +73,29 @@ Pronto e validado:
   e acento.
 - Configurações na ordem Perfil, Equipe, Comunicação, Integrações,
   Aparência, Períodos, Segurança, Dados e Registro.
+- Navegação e teclado: botões Voltar e Avançar no topo (no lugar do antigo
+  item do menu de contexto) e atalhos Alt+←/Alt+→, Alt+Home, Alt+1..9/0,
+  Alt+M (menu), Ctrl+F ou / (busca), F1/? (ajuda), Esc; foco preso e
+  devolvido em modais e gavetas, abas com setas e link "Pular para o
+  conteúdo" no primeiro Tab.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.19 — beta):
+
+- Navegação: o Jaci volta a oferecer uma ação clicável de "Voltar para a
+  tela anterior" sem depender do menu de botão direito do WebView2 — os
+  botões Voltar e Avançar no topo usam o histórico da própria página, sem
+  recarregar, e desabilitam quando não há para onde ir. Novo atalho
+  Alt+←/Alt+→, além de Alt+Home (Hoje), Alt+1 a Alt+9 (telas principais),
+  Alt+0 (Configurações), Alt+M (menu lateral), F1 ou ? (ajuda).
+- Teclado: setas/Home/End percorrem o menu lateral e as abas; Enter e
+  Espaço acionam cartões e chips com papel de botão/link; Tab fica preso
+  no modal/gaveta aberta e o foco volta ao botão que abriu; Esc fecha
+  primeiro o modal/gaveta. Link "Pular para o conteúdo" no primeiro Tab e
+  modal de Ajuda atualizado com todos os atalhos.
+- Pacote: entregas/windows/Jaci_0.1.19.0_x64.msix, SHA256
+  75D6FF00FB5B4D5F450BCA9C2CC670269B5AC024AEB36A58154542136053B526.
 
 Nesta entrega (0.1.18 — beta):
 
@@ -1028,7 +1049,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.18.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.19.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

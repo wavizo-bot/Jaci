@@ -728,7 +728,10 @@ function render(preserveScroll = false) {
   if (typeof renderBrandMoon === 'function') renderBrandMoon();
   document.title = `Jaci — ${PAGE_META[state.page]?.title || 'Cuidado'}`;
   document.querySelectorAll('.nav-item[data-nav]').forEach(button => {
-    button.classList.toggle('is-active', button.dataset.nav === state.page);
+    const active = button.dataset.nav === state.page;
+    button.classList.toggle('is-active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
   });
   requestAnimationFrame(syncNavKnob);
   applySettingsToDom();
@@ -774,14 +777,29 @@ function syncNavKnob() {
 window.addEventListener('resize', () => requestAnimationFrame(syncNavKnob));
 /* ---------- Voltar e avançar do navegador ----------
    O Jaci é uma página só. Para os botões do navegador (e os gestos de
-   voltar/avançar) funcionarem, cada troca de tela registra um estado com o
-   que estava aberto. Ao voltar, o estado é restaurado sem empilhar de novo. */
+   voltar/avançar), os controles do topo e o teclado funcionarem, cada troca
+   de tela registra um estado com o que estava aberto. Ao voltar, o estado é
+   restaurado sem empilhar de novo. */
 const JACI_HISTORY_KEYS = [
   'page', 'groupFocus', 'groupTab', 'groupCareTab', 'patientId', 'recordTab',
   'registryFilters', 'registryFilter', 'registryQuery', 'visitsFilter',
   'commsTab', 'settingsTab', 'agendaDate', 'agendaView', 'agendaMode',
   'agendaProfessional', 'patientCalMonth'
 ];
+
+/* Posição na pilha de histórico e maior posição já visitada nesta sessão.
+   Vão no próprio history.state para sobreviverem a recarregar a página. */
+const jaciHistoryPos = (() => {
+  const pos = { index: 0, furthest: 0 };
+  try {
+    const atual = typeof history !== 'undefined' ? history.state : null;
+    if (atual && atual.jaciNav && Number.isInteger(atual.jaciIndex)) {
+      pos.index = Math.max(0, atual.jaciIndex);
+      pos.furthest = Math.max(pos.index, Number.isInteger(atual.jaciFurthest) ? atual.jaciFurthest : pos.index);
+    }
+  } catch (error) { /* sem History API: começa na primeira posição */ }
+  return pos;
+})();
 
 function jaciHistorySnapshot() {
   const snap = {};
@@ -792,8 +810,47 @@ function jaciHistorySnapshot() {
   snap.dimStep = state.dim ? state.dim.step : '';
   snap.dimReport = state.dim ? state.dim.report : '';
   snap.jaciNav = 1;
+  snap.jaciIndex = jaciHistoryPos.index;
+  snap.jaciFurthest = jaciHistoryPos.furthest;
   return snap;
 }
+
+function jaciHistorySnapshotKey(snap) {
+  if (!snap) return '';
+  const copia = { ...snap };
+  delete copia.jaciIndex;
+  delete copia.jaciFurthest;
+  return JSON.stringify(copia);
+}
+
+function jaciHistorySyncButtons() {
+  const semVoltar = jaciHistoryPos.index <= 0;
+  const semAvancar = jaciHistoryPos.index >= jaciHistoryPos.furthest;
+  document.querySelectorAll('[data-action="history-back"]').forEach(button => {
+    button.disabled = semVoltar;
+    button.setAttribute('aria-disabled', String(semVoltar));
+  });
+  document.querySelectorAll('[data-action="history-forward"]').forEach(button => {
+    button.disabled = semAvancar;
+    button.setAttribute('aria-disabled', String(semAvancar));
+  });
+}
+
+function jaciHistoryGo(delta) {
+  const step = Number(delta) || 0;
+  if (!step) return false;
+  if (step < 0 && jaciHistoryPos.index <= 0) return false;
+  if (step > 0 && jaciHistoryPos.index >= jaciHistoryPos.furthest) return false;
+  try {
+    if (typeof history === 'undefined' || typeof history.go !== 'function') return false;
+    history.go(step);
+    return true;
+  } catch (error) { return false; }
+}
+function jaciGoBack() { return jaciHistoryGo(-1); }
+function jaciGoForward() { return jaciHistoryGo(1); }
+window.jaciGoBack = jaciGoBack;
+window.jaciGoForward = jaciGoForward;
 
 function jaciHistoryApply(snap) {
   if (!snap || !PAGE_META[snap.page]) return;
@@ -806,6 +863,8 @@ function jaciHistoryApply(snap) {
   if (state.page !== 'grupos') state.groupFocus = '';
   closeMobileNav();
   hideSearch();
+  if (typeof closeModal === 'function') closeModal();
+  if (typeof closeDrawer === 'function') closeDrawer();
   render();
 }
 
@@ -814,6 +873,7 @@ function jaciHistoryStart() {
     if (typeof history === 'undefined' || !history.replaceState) return;
     history.replaceState(jaciHistorySnapshot(), '', `#${state.page || 'hoje'}`);
   } catch (error) { /* navegador sem History API: segue sem voltar/avançar */ }
+  jaciHistorySyncButtons();
 }
 
 function jaciHistoryPush() {
@@ -821,8 +881,15 @@ function jaciHistoryPush() {
     if (typeof history === 'undefined' || !history.pushState) return;
     const snap = jaciHistorySnapshot();
     const atual = history.state;
-    if (atual && atual.jaciNav && JSON.stringify(atual) === JSON.stringify(snap)) return;
-    history.pushState(snap, '', `#${snap.page || 'hoje'}`);
+    if (atual && atual.jaciNav &&
+        jaciHistorySnapshotKey(atual) === jaciHistorySnapshotKey(snap)) {
+      jaciHistorySyncButtons();
+      return;
+    }
+    jaciHistoryPos.index += 1;
+    jaciHistoryPos.furthest = Math.max(jaciHistoryPos.furthest, jaciHistoryPos.index);
+    history.pushState(jaciHistorySnapshot(), '', `#${state.page || 'hoje'}`);
+    jaciHistorySyncButtons();
   } catch (error) { /* sem History API: segue só com a navegação interna */ }
 }
 
@@ -834,20 +901,28 @@ function jaciHistoryReplace() {
     if (typeof history === 'undefined' || !history.replaceState) return;
     history.replaceState(jaciHistorySnapshot(), '', `#${state.page || 'hoje'}`);
   } catch (error) { /* sem History API: segue só com a navegação interna */ }
+  jaciHistorySyncButtons();
 }
 
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('popstate', event => {
     const snap = event.state;
     if (snap && snap.jaciNav) {
+      if (Number.isInteger(snap.jaciIndex)) jaciHistoryPos.index = Math.max(0, snap.jaciIndex);
+      else if (jaciHistoryPos.index > 0) jaciHistoryPos.index -= 1;
+      if (Number.isInteger(snap.jaciFurthest)) {
+        jaciHistoryPos.furthest = Math.max(jaciHistoryPos.furthest, snap.jaciFurthest);
+      }
+      jaciHistoryPos.furthest = Math.max(jaciHistoryPos.furthest, jaciHistoryPos.index);
       jaciHistoryApply(snap);
+      jaciHistorySyncButtons();
       return;
     }
     /* Sem estado do Jaci (entrada inicial ou link direto): abre Hoje. */
-    if (state.page !== 'hoje') {
-      state.page = 'hoje';
-      render();
-    }
+    if (jaciHistoryPos.index > 0) jaciHistoryPos.index -= 1;
+    if (state.page !== 'hoje') state.page = 'hoje';
+    render();
+    jaciHistorySyncButtons();
   });
 }
 
@@ -1146,6 +1221,8 @@ function dispatchAction(action, element) {
       applyPrefs();
       savePrefs();
       break;
+    case 'history-back': jaciHistoryGo(-1); break;
+    case 'history-forward': jaciHistoryGo(1); break;
     case 'toggle-mobile-nav': {
       const sidebar = document.getElementById('sidebar');
       if (sidebar) sidebar.classList.toggle('is-mobile-open');
@@ -4270,6 +4347,13 @@ function refreshRegistryList() {
 /* ---------- Eventos de clique ---------- */
 
 document.addEventListener('click', event => {
+  const skipLink = event.target.closest('.skip-link');
+  if (skipLink) {
+    event.preventDefault();
+    const content = document.getElementById('content');
+    if (content) content.focus();
+    return;
+  }
   const searchIndex = event.target.closest('[data-search-index]');
   if (searchIndex) {
     runSearchItem(Number(searchIndex.dataset.searchIndex));
@@ -4370,17 +4454,17 @@ document.addEventListener('keydown', event => {
   }
   if (key === 'Escape') {
     if (document.getElementById('lock-screen')) return;
-    const results = document.getElementById('search-results');
-    if (results && !results.hidden) {
-      hideSearch();
-      return;
-    }
     if (document.getElementById('modal-root')?.innerHTML) {
       closeModal();
       return;
     }
     if (document.getElementById('drawer-root')?.innerHTML) {
       closeDrawer();
+      return;
+    }
+    const results = document.getElementById('search-results');
+    if (results && !results.hidden) {
+      hideSearch();
       return;
     }
     closeMobileNav();
@@ -4441,6 +4525,170 @@ document.addEventListener('keydown', event => {
     if (searchActive >= 0) runSearchItem(searchActive);
     else if (searchItems.length) runSearchItem(0);
   }
+});
+
+/* ---------- Navegação por teclado ----------
+   Atalhos globais para voltar/avançar, abrir telas, focar o menu, buscar,
+   abrir a ajuda e percorrer abas e listas de botões. Ficam fora dos campos
+   de texto, exceto os combos com Alt, que não digitam caracteres. */
+const JACI_KEY_PAGES = {
+  Digit1: 'hoje', Digit2: 'agenda', Digit3: 'cadastros', Digit4: 'visitas',
+  Digit5: 'grupos', Digit6: 'avisos', Digit7: 'consultas', Digit8: 'guias',
+  Digit9: 'relatorios', Digit0: 'config'
+};
+
+function jaciEmCampoDeTexto(alvo) {
+  if (!alvo || !alvo.tagName) return false;
+  return alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' ||
+    alvo.tagName === 'SELECT' || Boolean(alvo.isContentEditable);
+}
+function jaciAtalhosBloqueados() {
+  return Boolean(
+    document.getElementById('terms-modal') ||
+    document.getElementById('exit-screen') ||
+    document.getElementById('lock-screen')
+  );
+}
+function jaciHelpShortcut() {
+  if (typeof openHelp === 'function') openHelp();
+}
+window.jaciOpenHelp = jaciHelpShortcut;
+
+function jaciFocarMenuPrincipal() {
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar && window.innerWidth <= 700) sidebar.classList.add('is-mobile-open');
+  const atual = document.querySelector('.nav-item[data-nav].is-active') ||
+    document.querySelector('.nav-item[data-nav]');
+  if (atual && typeof atual.focus === 'function') atual.focus({ preventScroll: true });
+}
+
+function jaciNavegarAtalho(page) {
+  if (!PAGE_META[page]) return;
+  if (typeof closeModal === 'function') closeModal();
+  if (typeof closeDrawer === 'function') closeDrawer();
+  navigate(page);
+}
+
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented) return;
+  const key = event.key;
+  if (key === 'F1' || (key === '?' && !jaciEmCampoDeTexto(event.target))) {
+    if (jaciAtalhosBloqueados()) return;
+    event.preventDefault();
+    jaciHelpShortcut();
+    return;
+  }
+  if (jaciAtalhosBloqueados()) return;
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    const code = String(event.code || '').replace(/^Numpad/, 'Digit');
+    if (key === 'ArrowLeft' || code === 'ArrowLeft') {
+      event.preventDefault();
+      jaciHistoryGo(-1);
+      return;
+    }
+    if (key === 'ArrowRight' || code === 'ArrowRight') {
+      event.preventDefault();
+      jaciHistoryGo(1);
+      return;
+    }
+    if (key === 'Home' || code === 'Home') {
+      event.preventDefault();
+      jaciNavegarAtalho('hoje');
+      return;
+    }
+    if ((code || (key.length === 1 ? `Key${key.toUpperCase()}` : '')) === 'KeyM') {
+      event.preventDefault();
+      jaciFocarMenuPrincipal();
+      return;
+    }
+    const pagina = JACI_KEY_PAGES[code];
+    if (pagina) {
+      event.preventDefault();
+      jaciNavegarAtalho(pagina);
+    }
+  }
+});
+
+/* Setas percorrem os itens do menu lateral; Enter/Espaço abrem o item focado. */
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const item = event.target && event.target.closest
+    ? event.target.closest('.nav .nav-item[data-nav]')
+    : null;
+  if (!item) return;
+  const itens = [...document.querySelectorAll('.nav .nav-item[data-nav]')];
+  const indice = itens.indexOf(item);
+  if (indice < 0) return;
+  let proximo = -1;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') proximo = (indice + 1) % itens.length;
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') proximo = (indice - 1 + itens.length) % itens.length;
+  else if (event.key === 'Home') proximo = 0;
+  else if (event.key === 'End') proximo = itens.length - 1;
+  if (proximo < 0) return;
+  event.preventDefault();
+  itens[proximo].focus();
+});
+
+/* Abas e listas de navegação: setas movem e ativam a aba vizinha; Home/End
+   vão à primeira/última. Se a tela for redesenhada, o foco volta à aba certa. */
+function jaciRefocarAbaDepoisDoRender(aba) {
+  requestAnimationFrame(() => {
+    if (aba.isConnected) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const atributos = ['data-action', 'data-dim-action', 'data-wa-action', 'data-ap-action', 'data-tab', 'data-step', 'data-view', 'data-mode'];
+    const pares = atributos.filter(nome => aba.hasAttribute(nome));
+    if (!pares.length) return;
+    let seletor = '';
+    try {
+      seletor = pares.map(([nome, valor]) =>
+        `[${nome}="${String(valor).replace(/["\\]/g, '\\$&')}"]`).join('');
+      const deNovo = document.querySelector(seletor);
+      if (deNovo && typeof deNovo.focus === 'function') deNovo.focus({ preventScroll: true });
+    } catch (error) { /* seletor inválido: segue sem refocar */ }
+  });
+}
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+  const botao = event.target && event.target.closest ? event.target.closest('button') : null;
+  if (!botao) return;
+  const lista = botao.closest('[role="tablist"], .tabs, .record-tabs, .terms-tabs, .ap-tabs, .dim-steps, .settings-nav');
+  if (!lista) return;
+  const itens = [...lista.querySelectorAll('button')].filter(el => {
+    if (el.disabled || el.offsetParent === null) return false;
+    if (lista.classList.contains('ap-tabs') && el.dataset.action !== 'ap-view') return false;
+    return true;
+  });
+  const indice = itens.indexOf(botao);
+  if (indice < 0) return;
+  const vertical = lista.classList.contains('settings-nav');
+  let proximo = -1;
+  if (event.key === 'ArrowRight' && !vertical) proximo = (indice + 1) % itens.length;
+  else if (event.key === 'ArrowLeft' && !vertical) proximo = (indice - 1 + itens.length) % itens.length;
+  else if (event.key === 'ArrowDown' && vertical) proximo = (indice + 1) % itens.length;
+  else if (event.key === 'ArrowUp' && vertical) proximo = (indice - 1 + itens.length) % itens.length;
+  else if (event.key === 'Home') proximo = 0;
+  else if (event.key === 'End') proximo = itens.length - 1;
+  if (proximo < 0) return;
+  event.preventDefault();
+  const alvo = itens[proximo];
+  alvo.focus();
+  alvo.click();
+  jaciRefocarAbaDepoisDoRender(alvo);
+});
+
+/* Elementos com papel de botão/link que não são <button>/<a> também respondem
+   a Enter e Espaço, como os cartões de campanha e os chips de conta SISS. */
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const alvo = event.target;
+  if (!alvo || !alvo.closest) return;
+  const papel = alvo.closest('[role="button"], [role="link"]');
+  if (!papel || papel !== alvo) return;
+  if (papel.matches('button, a[href], input, select, textarea')) return;
+  event.preventDefault();
+  papel.click();
 });
 
 /* The magnifier becomes X and clears the search, as in the original sketch. */

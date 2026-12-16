@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#content">Pular para o conteúdo</a>
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
@@ -147,41 +148,41 @@
       <nav class="nav" aria-label="Navegação principal">
         <span class="nav-knob" aria-hidden="true"></span>
         <div class="nav-section">Dia a dia</div>
-        <button class="nav-item is-active" data-nav="hoje" type="button">
+        <button class="nav-item is-active" data-nav="hoje" type="button" title="Hoje (Alt+1)" aria-keyshortcuts="Alt+1">
           <svg class="icon"><use href="#i-sun"></use></svg><span>Hoje</span><span class="nav-badge" data-badge="hoje" hidden></span>
         </button>
-        <button class="nav-item" data-nav="agenda" type="button">
+        <button class="nav-item" data-nav="agenda" type="button" title="Agenda (Alt+2)" aria-keyshortcuts="Alt+2">
           <svg class="icon"><use href="#i-calendar"></use></svg><span>Agenda</span>
         </button>
-        <button class="nav-item" data-nav="cadastros" type="button">
+        <button class="nav-item" data-nav="cadastros" type="button" title="Cadastros (Alt+3)" aria-keyshortcuts="Alt+3">
           <svg class="icon"><use href="#i-users"></use></svg><span>Cadastros</span>
         </button>
-        <button class="nav-item" data-nav="visitas" type="button">
+        <button class="nav-item" data-nav="visitas" type="button" title="Visitas (Alt+4)" aria-keyshortcuts="Alt+4">
           <svg class="icon"><use href="#i-map-pin"></use></svg><span>Visitas</span><span class="nav-badge nav-badge-clay" data-badge="visitas" hidden></span>
         </button>
 
         <div class="nav-section">Organização</div>
-        <button class="nav-item" data-nav="grupos" type="button">
+        <button class="nav-item" data-nav="grupos" type="button" title="Grupos (Alt+5)" aria-keyshortcuts="Alt+5">
           <svg class="icon"><use href="#i-layers"></use></svg><span>Grupos</span>
         </button>
-        <button class="nav-item" data-nav="avisos" type="button">
+        <button class="nav-item" data-nav="avisos" type="button" title="Avisos (Alt+6)" aria-keyshortcuts="Alt+6">
           <svg class="icon"><use href="#i-megaphone"></use></svg><span>Avisos</span><span class="nav-badge nav-badge-clay" data-badge="avisos" hidden></span>
         </button>
-        <button class="nav-item" data-nav="consultas" type="button">
+        <button class="nav-item" data-nav="consultas" type="button" title="Consultas (Alt+7)" aria-keyshortcuts="Alt+7">
           <svg class="icon"><use href="#i-stethoscope"></use></svg><span>Consultas</span>
         </button>
-        <button class="nav-item" data-nav="guias" type="button">
+        <button class="nav-item" data-nav="guias" type="button" title="Guias de exames (Alt+8)" aria-keyshortcuts="Alt+8">
           <svg class="icon"><use href="#i-clipboard"></use></svg><span>Guias de exames</span>
         </button>
-        <button class="nav-item" data-nav="relatorios" type="button">
+        <button class="nav-item" data-nav="relatorios" type="button" title="Relatórios (Alt+9)" aria-keyshortcuts="Alt+9">
           <svg class="icon"><use href="#i-chart"></use></svg><span>Relatórios</span>
         </button>
-        <button class="nav-item" data-nav="gestao" type="button">
+        <button class="nav-item" data-nav="gestao" type="button" title="Gestão e território">
           <svg class="icon"><use href="#i-briefcase"></use></svg><span>Gestão</span>
         </button>
 
         <div class="nav-section">Sistema</div>
-        <button class="nav-item" data-nav="config" type="button">
+        <button class="nav-item" data-nav="config" type="button" title="Configurações (Alt+0)" aria-keyshortcuts="Alt+0">
           <svg class="icon"><use href="#i-settings"></use></svg><span>Configurações</span>
         </button>
       </nav>
@@ -192,7 +193,7 @@
           <span class="local-copy"><strong>Dados neste computador</strong><small>Cópia local do seu trabalho</small></span>
         </div>
         <div class="local-jobs" id="local-jobs" hidden></div>
-        <div class="version-line" id="app-version">Versão 0.1.18 • beta</div>
+        <div class="version-line" id="app-version">Versão 0.1.19 • beta</div>
         <div class="legal-links">
           <a href="politica-de-privacidade.html">Privacidade</a>
           <a href="termos-de-servico.html">Termos</a>
@@ -210,8 +211,20 @@
           <button class="icon-btn mobile-menu" data-action="toggle-mobile-nav" type="button" aria-label="Abrir menu">
             <svg class="icon"><use href="#i-menu"></use></svg>
           </button>
+          <div class="history-nav" role="group" aria-label="Histórico de navegação">
+            <button class="history-btn" id="jaci-back" data-action="history-back" type="button"
+                    aria-label="Voltar para a tela anterior" aria-keyshortcuts="Alt+ArrowLeft"
+                    title="Voltar (Alt+←)" disabled>
+              <svg class="icon"><use href="#i-arrow-left"></use></svg><span>Voltar</span>
+            </button>
+            <button class="history-btn history-btn-next" id="jaci-forward" data-action="history-forward" type="button"
+                    aria-label="Avançar para a próxima tela" aria-keyshortcuts="Alt+ArrowRight"
+                    title="Avançar (Alt+→)" disabled>
+              <svg class="icon"><use href="#i-arrow-right"></use></svg><span>Avançar</span>
+            </button>
+          </div>
           <div class="search-wrap" id="search-wrap">
-            <button class="search-icon" type="button" aria-label="Buscar" title="Buscar (Ctrl+F)">
+            <button class="search-icon" type="button" aria-label="Buscar" title="Buscar (Ctrl+F ou /)">
               <svg class="icon"><use href="#i-search"></use></svg>
             </button>
             <input id="global-search" type="search" autocomplete="off" spellcheck="false"
@@ -220,7 +233,8 @@
           </div>
         </div>
         <div class="topbar-right">
-          <button class="icon-btn topbar-help" data-action="open-help" type="button" aria-label="Ajuda">
+          <button class="icon-btn topbar-help" data-action="open-help" type="button" aria-label="Ajuda e atalhos"
+                  aria-keyshortcuts="F1" title="Ajuda e atalhos (F1)">
             <svg class="icon"><use href="#i-help"></use></svg>
           </button>
           <button class="user-chip" data-action="user-menu" type="button">

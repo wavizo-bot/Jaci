@@ -632,6 +632,23 @@ namespace Jaci
                 try { _web.CoreWebView2.ExecuteScriptAsync("window.jaciPrintCurrent ? window.jaciPrintCurrent() : null"); } catch { }
                 e.Handled = true;
             }
+            // Navegação por teclado: espelha os atalhos da página quando o
+            // WebView2 repassa a tecla para a janela. O JS também escuta.
+            else if (e.Alt && e.KeyCode == Keys.Left)
+            {
+                try { _web.CoreWebView2.ExecuteScriptAsync("window.jaciGoBack ? window.jaciGoBack() : null"); } catch { }
+                e.Handled = true;
+            }
+            else if (e.Alt && e.KeyCode == Keys.Right)
+            {
+                try { _web.CoreWebView2.ExecuteScriptAsync("window.jaciGoForward ? window.jaciGoForward() : null"); } catch { }
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.F1)
+            {
+                try { _web.CoreWebView2.ExecuteScriptAsync("window.jaciOpenHelp ? window.jaciOpenHelp() : null"); } catch { }
+                e.Handled = true;
+            }
         }
 
         private async void InitAsync(object s, EventArgs e)
