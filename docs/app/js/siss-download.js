@@ -166,15 +166,14 @@ function sissAlvoCadastrosPara(necessarias) {
 function sissCadastroCapsMarcar(acesso, arquivosResposta, faltandoInfo) {
   if (!acesso || !acesso.user || typeof sissMarkCapability !== 'function') return;
   const chaves = (arquivosResposta || []).map(item => String(item && item.chave || '').toLowerCase());
-  const faltas = (faltandoInfo || []).map(item => String(item));
   const temCadastro = chaves.some(chave => ['cadastro', 'condicoes', 'usuario'].includes(chave));
   const temDuplicidades = chaves.includes('duplicidades');
-  const faltaRelCadastro = faltas.some(nome => /FICHA DE CADASTRO INDIVIDUAL/i.test(nome));
-  const faltaRelDuplicidades = faltas.some(nome => /CADASTROS DE USU[ÁA]RIOS DA SA[ÚU]DE/i.test(nome));
+  /* Baixar não é a mesma coisa que provar que a conta não vê: uma falha
+     passageira ou um alvo parcial não podem gravar "sem acesso" e fazer o
+     Jaci pular essa conta nas próximas tentativas. Quem marca ausência é
+     somente o teste de acesso pela lista do Power BI (sissTestarAcessoAgora). */
   if (temCadastro) sissMarkCapability(acesso.user, 'cadastros', true);
-  else if (faltaRelCadastro) sissMarkCapability(acesso.user, 'cadastros', false);
   if (temDuplicidades) sissMarkCapability(acesso.user, 'duplicidades', true);
-  else if (faltaRelDuplicidades) sissMarkCapability(acesso.user, 'duplicidades', false);
 }
 
 /* Alguma conta salva ainda pode completar o que falta? Contas com a
@@ -194,12 +193,10 @@ function sissHaContaParaCadastros(necessarias) {
   }
   if (typeof sissAccessLoad === 'function') push(sissAccessLoad());
   if (typeof sissExtraLoad === 'function') push(sissExtraLoad());
-  const faltaCad = ['cadastro', 'condicoes', 'usuario'].some(chave => necessarias.has(chave));
-  const faltaDup = necessarias.has('duplicidades');
-  return lista.some(item => {
-    const caps = item.caps && typeof item.caps === 'object' ? item.caps : {};
-    return (faltaCad && caps.cadastros !== false) || (faltaDup && caps.duplicidades !== false);
-  });
+  /* Contas marcadas "sem acesso" por um teste antigo continuam elegíveis:
+     o acesso pode mudar ou o teste pode ter falhado. O download silencioso
+     tenta uma vez por rodada e só pula as demais contas marcadas. */
+  return lista.length > 0;
 }
 
 /* O outro acesso já guardado (principal ou de cadastros), se ainda não foi
@@ -379,6 +376,23 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
 
   const contas = sissContasCadastroList(acessoInicial);
   const necessarias = new Set(hooks && hooks.force ? SISS_CAD_AQUIVOS.slice() : await sissCadastrosPendentesChaves());
+  const contaBloqueada = acesso => {
+    const capsConta = acesso.caps && typeof acesso.caps === 'object' ? acesso.caps : {};
+    const faltaCadAgora = ['cadastro', 'condicoes', 'usuario'].some(chave => necessarias.has(chave));
+    const faltaDupAgora = necessarias.has('duplicidades');
+    return !(faltaCadAgora && capsConta.cadastros !== false)
+      && !(faltaDupAgora && capsConta.duplicidades !== false);
+  };
+  /* Se todas as contas já foram marcadas sem acesso, ainda tenta uma vez a
+     melhor delas: o teste pode ter falhado e o acesso pode ter mudado. */
+  let forcarConta = '';
+  if (!hooks.force && contas.length && SISS_CAD_AQUIVOS.some(chave => necessarias.has(chave)) && contas.every(contaBloqueada)) {
+    forcarConta = contas[0].user;
+    diagAviso('siss', 'Todas as contas salvas estavam marcadas sem acesso aos arquivos que faltam; tentando uma vez de novo', {
+      conta: sissMaskUser(forcarConta),
+      faltando: [...necessarias].slice(0, 8)
+    });
+  }
   let ultimoErro = '';
   let acessosComFalha = 0;
   let usuario = '';
@@ -389,10 +403,7 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
       if (!SISS_CAD_AQUIVOS.some(chave => necessarias.has(chave))) break;
       const acesso = contas.shift();
       sissAcessosTentados.add(acesso.user);
-      const capsConta = acesso.caps && typeof acesso.caps === 'object' ? acesso.caps : {};
-      const faltaCadAgora = ['cadastro', 'condicoes', 'usuario'].some(chave => necessarias.has(chave));
-      const faltaDupAgora = necessarias.has('duplicidades');
-      if (!hooks.force && !(faltaCadAgora && capsConta.cadastros !== false) && !(faltaDupAgora && capsConta.duplicidades !== false)) {
+      if (!hooks.force && acesso.user !== forcarConta && contaBloqueada(acesso)) {
         diagAviso('siss', 'Conta já testada sem acesso aos arquivos que faltam; pulando', {
           conta: sissMaskUser(acesso.user)
         });

@@ -414,7 +414,7 @@ function settingsAgendaRules() {
   const ativoDe = typeof sissActiveDaysBefore === 'function' ? addDays(TODAY, -sissActiveDaysBefore()) : '';
   const ativoAte = typeof sissActiveDaysAfter === 'function' ? addDays(TODAY, sissActiveDaysAfter()) : '';
   /* O rótulo fala da data mais antiga que está guardada de fato, não só do
-     limite configurado: se a base ainda não chegou aos 24 meses, o cartão
+     limite configurado: se a base ainda não chegou aos 12 meses, o cartão
      mostra o primeiro atendimento que existe. */
   const consultasDe = (() => {
     const guardados = (typeof SISS_ATENDIMENTOS_STORED !== 'undefined' && Array.isArray(SISS_ATENDIMENTOS_STORED))
@@ -454,7 +454,7 @@ function settingsAgendaRules() {
           <div class="divider"></div>
           <div class="form-section-head"><h3>Consultas — meses acompanhados</h3><span>Histórico que aparece em Organização → Consultas</span></div>
           <div class="form-grid">
-            <label class="field"><span>Meses no histórico</span>${regra('consultasMonths', 'consultas-months', 1, 60)}<span class="field-hint">Padrão: 24 meses.</span></label>
+            <label class="field"><span>Meses no histórico</span>${regra('consultasMonths', 'consultas-months', 1, 60)}<span class="field-hint">Padrão: 12 meses.</span></label>
             <label class="field"><span>Data mais antiga guardada</span><input class="input input-block" type="text" value="${esc(consultasDe ? fmtDate(consultasDe) : '—')}" disabled></label>
           </div>
           <p class="small muted" style="margin:.2rem 0 .9rem">Esta é a consulta mais antiga guardada neste computador. A lista de Consultas e os relatórios mostram apenas os últimos “Meses no histórico”; o que for mais antigo continua guardado, mas não aparece até você aumentar o período.</p>

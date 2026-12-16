@@ -1,5 +1,5 @@
 JACI — MANUAL DO PROJETO
-Versão 0.1.19 (beta) - 16/12/2026
+Versão 0.1.20 (beta) - 16/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.19 - beta)
+2. ESTADO ATUAL (0.1.20 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -80,6 +80,29 @@ Pronto e validado:
   conteúdo" no primeiro Tab.
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
+
+Nesta entrega (0.1.20 — beta):
+
+- Contagem de relatórios: o cartão "Relatórios baixados" e a lista passam a
+  contar só os relatórios com fonte real guardada em siss-fontes; as fontes
+  são carregadas na abertura mesmo com a base já pronta. Sem fonte de verdade,
+  os quatro relatórios de Cadastro não são marcados como baixados (o cartão
+  não mostra mais 20/20 com arquivos faltando).
+- Download de cadastros: uma falha passageira ou arquivo ausente não marca
+  mais a conta como "sem acesso" — só o teste de acesso pela lista do Power BI
+  grava ausência; o download grava apenas capacidades positivas. Se todas as
+  contas salvas estiverem marcadas como sem acesso, o download silencioso
+  ainda tenta uma vez a melhor conta e registra o erro real, e o planejador
+  não bloqueia a retomada a cada 6 h.
+- Histórico padrão: "Meses no histórico" em Períodos passa de 24 para 12
+  meses; o valor já salvo pelo usuário continua preservado.
+- Google Drive: as fichas de cuidado (inclusive "Sem novos agendamentos até
+  segunda ordem") viajam também pela área Grupos, além de Cadastros, com
+  mescla por ficha usando o updatedAt de cada registro; abrir a ficha não cria
+  mais registro vazio. Pausar/despausar em um computador chega ao outro e a
+  marcação sobrevive à reinstalação após o login/sincronização.
+- Pacote: entregas/windows/Jaci_0.1.20.0_x64.msix, SHA256
+  98894F8596DB99F2F9702B2EEECF8FE532CD07D9B375DC1638856A4A6CEB6FBB.
 
 Nesta entrega (0.1.19 — beta):
 
@@ -1049,7 +1072,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.19.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.20.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

@@ -1880,15 +1880,11 @@ async function dimPbiExtrasFromSiss(onStep) {
         dimPbiStoreTempoAmb(tempo.texto, 'SissOnline • tempo de admissão');
         achouTempo = true;
         if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'tempoAmb', true);
-      } else if (!achouTempo && typeof sissMarkCapability === 'function') {
-        sissMarkCapability(acesso.user, 'tempoAmb', false);
       }
       if (!achouAdmissoes && admissoes && admissoes.texto) {
         dimPbiStoreAdmissoes(admissoes.texto, 'SissOnline • admissões');
         achouAdmissoes = true;
         if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'admissoes', true);
-      } else if (!achouAdmissoes && typeof sissMarkCapability === 'function') {
-        sissMarkCapability(acesso.user, 'admissoes', false);
       }
       if (!achouTempo || !achouAdmissoes) {
         const faltando = (resposta && resposta.info && resposta.info.faltando) || [];
@@ -1937,7 +1933,8 @@ async function dimPbiFromSiss(onStep) {
         || arquivos[0];
       if (!arquivo || !arquivo.texto) {
         const faltando = (resposta && resposta.info && resposta.info.faltando) || [];
-        if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'procedimentos', false);
+        /* Download vazio não prova falta de acesso: a capacidade só é
+           marcada como positiva quando o relatório chega. */
         falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: ${faltando.length ? faltando.join(', ') : 'sem a tabela de procedimentos'}`);
         continue;
       }
@@ -1946,7 +1943,6 @@ async function dimPbiFromSiss(onStep) {
       if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'procedimentos', true);
       return total;
     } catch (error) {
-      if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'procedimentos', false);
       falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: ${String(error && error.message || error)}`);
     }
   }

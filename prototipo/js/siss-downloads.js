@@ -211,7 +211,29 @@ function sissReportsSnapshot() {
     }
     const arquivoCadastro = Object.keys(SISS_CADASTRO_CODES).find(chave => SISS_CADASTRO_CODES[chave] === item.code);
     if (!info.at && arquivoCadastro && meta && meta.real && meta.total) {
-      info = { at: meta.generatedAt || '', registros: meta.total, origem: 'Power BI' };
+      /* A base real só prova que aquele arquivo veio se a chave dele estiver
+         guardada em siss-fontes (ou fora da lista de fontes que faltam).
+         Sem isso, o cartão inventava 4/4 mesmo com arquivos faltando. */
+      let presente = null;
+      if (Array.isArray(sissFontesChavesCache)) {
+        presente = sissFontesChavesCache.includes(arquivoCadastro);
+      } else if (state.settings && Array.isArray(state.settings.sissCadastrosFaltando)) {
+        const nomesFaltando = state.settings.sissCadastrosFaltando.map(nome => String(nome));
+        const nomeArquivo = typeof SISS_CADASTRO_ARQUIVO_NOMES !== 'undefined'
+          ? SISS_CADASTRO_ARQUIVO_NOMES[arquivoCadastro]
+          : arquivoCadastro;
+        presente = !nomesFaltando.includes(nomeArquivo) && !nomesFaltando.includes(arquivoCadastro);
+      }
+      if (presente === true) {
+        const linhasFonte = typeof sissFontesLinhasCache !== 'undefined' && sissFontesLinhasCache
+          ? Number(sissFontesLinhasCache[arquivoCadastro])
+          : NaN;
+        info = {
+          at: meta.generatedAt || '',
+          registros: Number.isFinite(linhasFonte) && linhasFonte > 0 ? linhasFonte : meta.total,
+          origem: 'Power BI'
+        };
+      }
     }
     return {
       ...item,

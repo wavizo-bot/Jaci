@@ -2067,6 +2067,7 @@ function dispatchAction(action, element) {
       if (old && record.mesversarioDecisions && record.mesversarioDecisions[old] && record.mesversarioDecisions[old].choice === 'mudar') {
         delete record.mesversarioDecisions[old];
       }
+      record.updatedAt = new Date().toISOString();
       savePrefs();
       closeModal();
       render(true);
@@ -2087,6 +2088,7 @@ function dispatchAction(action, element) {
         at: stampNow()
       };
       if (choice === 'mudar') record.mesversarioAnchor = entryDate;
+      record.updatedAt = new Date().toISOString();
       savePrefs();
       render(true);
       addLog('Maycon Marques dos Reis Mello',
@@ -3551,6 +3553,7 @@ document.addEventListener('submit', event => {
     record.note = (values.note || '').trim();
     record.paused = Boolean(form.querySelector('[name="paused"]')?.checked);
     record.pausedReason = (values.pausedReason || '').trim();
+    record.updatedAt = new Date().toISOString();
     savePrefs();
     closeModal();
     render();
@@ -4103,6 +4106,7 @@ document.addEventListener('change', event => {
     const record = careRecord(patientId, true);
     if (target.checked) record.consults[entryId] = 'in';
     else record.consults[entryId] = 'out';
+    record.updatedAt = new Date().toISOString();
     savePrefs();
     if (target.closest('#care-person-form')) {
       const row = target.closest('.care-recent-item');

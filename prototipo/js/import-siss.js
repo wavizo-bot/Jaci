@@ -620,6 +620,7 @@ async function sissFontesLoad() {
   }
 }
 let sissFontesChavesCache = null;
+let sissFontesLinhasCache = null;
 async function sissFontesMerge(found, persist = true) {
   const saved = await sissFontesLoad();
   SISS_FONTES_KINDS.forEach(kind => {
@@ -634,11 +635,17 @@ async function sissFontesMerge(found, persist = true) {
     });
   });
   const chaves = new Set();
-  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => chaves.add(sissReportChave(kind, report))));
+  const linhas = {};
+  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => {
+    const chave = sissReportChave(kind, report);
+    chaves.add(chave);
+    linhas[chave] = Array.isArray(report.rows) ? report.rows.length : 0;
+  }));
   const faltando = SISS_CADASTRO_ARQUIVOS.filter(chave => !chaves.has(chave));
   if (persist) {
     await sissIdbPut(SISS_FONTES_KEY, saved);
     sissFontesChavesCache = [...chaves];
+    sissFontesLinhasCache = linhas;
   }
   return {
     ...saved,
@@ -650,11 +657,18 @@ async function sissFontesMerge(found, persist = true) {
 async function sissFontesResumo() {
   const saved = await sissFontesLoad();
   const chaves = new Set();
-  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => chaves.add(sissReportChave(kind, report))));
+  const linhas = {};
+  SISS_FONTES_KINDS.forEach(kind => saved[kind].forEach(report => {
+    const chave = sissReportChave(kind, report);
+    chaves.add(chave);
+    linhas[chave] = Array.isArray(report.rows) ? report.rows.length : 0;
+  }));
   sissFontesChavesCache = [...chaves];
+  sissFontesLinhasCache = linhas;
   const faltando = SISS_CADASTRO_ARQUIVOS.filter(chave => !chaves.has(chave));
   return {
     chaves: [...chaves],
+    linhas: { ...linhas },
     faltando,
     faltandoNomes: faltando.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave)
   };
@@ -767,6 +781,17 @@ async function sissLoadSavedBase() {
 /* Chamado antes de renderizar a primeira tela: se não há base de teste,
    aplica a última base importada neste computador. */
 async function hydrateLocalBase() {
+  /* As fontes reais (siss-fontes) dizem quais relatórios de cadastro já
+     vieram de fato. Carrega o resumo também quando a base já está pronta
+     para o cartão e a lista não contarem 4/4 sem os arquivos. */
+  try {
+    if (typeof sissFontesResumo === 'function') {
+      const resumo = await sissFontesResumo();
+      if (typeof state !== 'undefined' && state && state.settings && resumo && Array.isArray(resumo.faltandoNomes)) {
+        state.settings.sissCadastrosFaltando = resumo.faltandoNomes.slice();
+      }
+    }
+  } catch (error) { /* fontes são opcionais: a base local segue */ }
   if (typeof LARGE_BASE_META !== 'undefined' && LARGE_BASE_META && LARGE_BASE_META.total > 0) {
     diagInfo('base', 'Base de teste do pacote já estava carregada', {
       pessoas: Number(LARGE_BASE_META.total) || 0

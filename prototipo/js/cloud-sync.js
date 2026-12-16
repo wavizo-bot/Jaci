@@ -96,14 +96,56 @@ function cloudMergeArrays(local, remote, remoteNewer) {
   return Array.from(map.values());
 }
 
-function cloudMergeValue(local, remote, remoteNewer) {
+/* Ficha de cuidado sem nada preenchido (criada ao abrir a ficha, por
+   exemplo) não pode vencer uma ficha com dados só porque o documento local
+   é mais recente. */
+function cloudCareRecordHasData(record) {
+  if (!cloudIsObject(record)) return false;
+  if (record.paused === true) return true;
+  if (['pausedReason', 'note', 'motherName', 'dum', 'dpp', 'birthDate', 'firstAttendanceDate', 'mesversarioAnchor']
+    .some(key => String(record[key] || '').trim() !== '')) return true;
+  if (record.consults && typeof record.consults === 'object' && Object.keys(record.consults).length) return true;
+  if (record.mesversarioDecisions && typeof record.mesversarioDecisions === 'object' && Object.keys(record.mesversarioDecisions).length) return true;
+  return false;
+}
+
+function cloudMergeCareRecord(local, remote, remoteNewer) {
+  if (local === undefined) return remote;
+  if (remote === undefined) return local;
+  if (!cloudIsObject(local)) return cloudIsObject(remote) ? remote : (remoteNewer ? remote : local);
+  if (!cloudIsObject(remote)) return local;
+  const localTime = cloudTime(local.updatedAt);
+  const remoteTime = cloudTime(remote.updatedAt);
+  /* Cada ficha guarda o próprio updatedAt: pausar/despausar em um
+     computador não é sobrescrito pelo updatedAt do documento inteiro. */
+  if (localTime !== remoteTime) return remoteTime > localTime ? remote : local;
+  if (cloudCanon(local) === cloudCanon(remote)) return local;
+  const localData = cloudCareRecordHasData(local);
+  const remoteData = cloudCareRecordHasData(remote);
+  if (localData !== remoteData) return remoteData ? remote : local;
+  return remoteNewer ? remote : local;
+}
+
+function cloudMergeCareRecords(local, remote, remoteNewer) {
+  if (!cloudIsObject(local)) return remote;
+  if (!cloudIsObject(remote)) return local;
+  const out = {};
+  const keys = new Set(Object.keys(local).concat(Object.keys(remote)));
+  keys.forEach(id => {
+    out[id] = cloudMergeCareRecord(local[id], remote[id], remoteNewer);
+  });
+  return out;
+}
+
+function cloudMergeValue(local, remote, remoteNewer, key) {
   if (local === undefined) return remote;
   if (remote === undefined) return local;
   if (Array.isArray(local) && Array.isArray(remote)) return cloudMergeArrays(local, remote, remoteNewer);
   if (cloudIsObject(local) && cloudIsObject(remote)) {
+    if (key === 'careRecords') return cloudMergeCareRecords(local, remote, remoteNewer);
     const out = {};
     const keys = new Set(Object.keys(local).concat(Object.keys(remote)));
-    keys.forEach(key => { out[key] = cloudMergeValue(local[key], remote[key], remoteNewer); });
+    keys.forEach(k => { out[k] = cloudMergeValue(local[k], remote[k], remoteNewer, k); });
     return out;
   }
   return remoteNewer ? remote : local;
@@ -254,6 +296,7 @@ function cloudBuildData(area) {
     return {
       customGroups: cloudClone(state.customGroups || []),
       careGroups: cloudClone(state.careGroups || {}),
+      careRecords: cloudClone(state.careRecords || {}),
       deletedGroups: Array.from(new Set(state.deletedGroups || []))
     };
   }
@@ -285,6 +328,9 @@ function cloudApplyCadastros(data) {
   ['consultasNotes', 'careRecords', 'visitOutcomes', 'visitSent'].forEach(key => {
     if (data[key] && typeof data[key] === 'object') state[key] = data[key];
   });
+  if (data.careRecords && typeof data.careRecords === 'object' && typeof applyCarePrefs === 'function') {
+    applyCarePrefs();
+  }
   if (Array.isArray(data.savedVisitDays)) state.savedVisitDays = data.savedVisitDays;
   const pending = [];
   const notes = Array.isArray(data.notes) ? data.notes : [];
@@ -385,8 +431,15 @@ function cloudApply(area, document) {
     } else if (area === 'grupos') {
       state.customGroups = Array.isArray(data.customGroups) ? data.customGroups : [];
       state.careGroups = data.careGroups && typeof data.careGroups === 'object' ? data.careGroups : {};
+      /* As fichas de cuidado (inclusive "Sem novos agendamentos até segunda
+         ordem") também viajam com Grupos, para quem conecta só esta parte
+         não perder as marcações na reinstalação ou em outro computador. */
+      if (data.careRecords && typeof data.careRecords === 'object') {
+        state.careRecords = data.careRecords;
+      }
       state.deletedGroups = Array.isArray(data.deletedGroups) ? data.deletedGroups : [];
       if (typeof applyGroupPrefs === 'function') applyGroupPrefs();
+      if (typeof applyCarePrefs === 'function') applyCarePrefs();
     } else if (area === 'avisos') {
       cloudApplyAvisos(data);
     } else if (area === 'guias') {
@@ -451,7 +504,7 @@ function cloudRefreshUi(area) {
   else if (area === 'avisos' && state.page === 'avisos') render(true);
   else if (area === 'grupos' && state.page === 'grupos') render(true);
   else if (area === 'gestao' && state.page === 'gestao') render(true);
-  else if (area === 'cadastros' && state.page === 'cadastros') render(true);
+  else if (area === 'cadastros' && (state.page === 'cadastros' || state.page === 'grupos')) render(true);
   else if (area === 'agenda' && state.page === 'minha-agenda') render(true);
   else if (area === 'guias' && state.page === 'guias') render(true);
 }

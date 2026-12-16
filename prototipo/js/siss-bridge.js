@@ -507,22 +507,26 @@ async function sissNativeCadastrosNow({ user, password, challenge, alvo = 'todos
     arquivos.push({ chave: meta.chave, nome: meta.nome, linhas: meta.linhas, chars: total, texto });
   }
   if (markCaps && typeof sissMarkCapability === 'function') {
+    /* O download só grava capacidades positivas. Ausência de arquivo aqui
+       pode ser falha passageira ou alvo parcial; marcar "sem acesso" faria
+       o Jaci pular uma conta que tem acesso. Quem grava ausência é o teste
+       de acesso pela lista do Power BI (sissTestarAcessoAgora). */
     const chaves = new Set(arquivos.map(item => item.chave));
     if (alvo === 'procedimentos') {
-      sissMarkCapability(user, 'procedimentos', chaves.has('procedimentos'));
+      if (chaves.has('procedimentos')) sissMarkCapability(user, 'procedimentos', true);
     } else if (alvo === 'tempo-amb') {
-      sissMarkCapability(user, 'tempoAmb', chaves.has('tempo-amb'));
+      if (chaves.has('tempo-amb')) sissMarkCapability(user, 'tempoAmb', true);
     } else if (alvo === 'admissoes') {
-      sissMarkCapability(user, 'admissoes', chaves.has('admissoes'));
+      if (chaves.has('admissoes')) sissMarkCapability(user, 'admissoes', true);
     } else if (alvo === 'extras') {
-      sissMarkCapability(user, 'tempoAmb', chaves.has('tempo-amb'));
-      sissMarkCapability(user, 'admissoes', chaves.has('admissoes'));
+      if (chaves.has('tempo-amb')) sissMarkCapability(user, 'tempoAmb', true);
+      if (chaves.has('admissoes')) sissMarkCapability(user, 'admissoes', true);
     } else {
-      if (alvo !== 'duplicidades') {
-        sissMarkCapability(user, 'cadastros', chaves.has('cadastro') || chaves.has('condicoes') || chaves.has('usuario'));
+      if (alvo !== 'duplicidades' && (chaves.has('cadastro') || chaves.has('condicoes') || chaves.has('usuario'))) {
+        sissMarkCapability(user, 'cadastros', true);
       }
-      if (alvo !== 'cadastro') {
-        sissMarkCapability(user, 'duplicidades', chaves.has('duplicidades'));
+      if (alvo !== 'cadastro' && chaves.has('duplicidades')) {
+        sissMarkCapability(user, 'duplicidades', true);
       }
     }
   }

@@ -861,7 +861,7 @@ function openCarePerson(patientId, groupId) {
   }
   const group = groupId ? groupById(groupId) : null;
   const kind = group ? groupCareKind(group) : ((patient.conditions || []).includes('gestante') ? 'gestante' : 'crianca');
-  const record = careRecord(patient.id, true);
+  const record = careRecord(patient.id);
   const person = group && Array.isArray(group.carePeople)
     ? group.carePeople.find(item => item.patientId === patient.id)
     : null;

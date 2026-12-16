@@ -883,7 +883,7 @@ const PERIOD_RULE_DEFAULTS = {
   'siss-history-months-after': 1,
   'siss-active-days-before': 30,
   'siss-active-days-after': 30,
-  'consultas-months': 24
+  'consultas-months': 12
 };
 function periodRuleNumber(key) {
   const raw = state && state.settings ? state.settings[key] : undefined;
