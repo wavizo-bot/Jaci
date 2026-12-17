@@ -215,6 +215,7 @@ namespace AcompanhamentoConsultas
             sb.Append(",\"pacientes\":").Append(resultado.Pacientes);
             sb.Append(",\"chars\":").Append(texto.Length);
             sb.Append(",\"aviso\":\"").Append(Json(resultado.Aviso)).Append('"');
+            sb.Append(",\"usuario\":\"").Append(Json(resultado.Usuario)).Append('"');
             sb.Append('}');
             return sb.ToString();
         }

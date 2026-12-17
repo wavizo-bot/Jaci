@@ -59,7 +59,12 @@ function expandLargePatients() {
        realmente pedem uma ação da equipe. */
     result[index] = {
       id: 'pr' + (index + 1),
-      cadastro: cadastro || String(cns || '').replace(/\s/g, ''),
+      /* O número do cadastro só existe quando o relatório "Cadastros
+         Detalhados" (cidadão) chegou. O CNS não é o cadastro: usar um pelo
+         outro fazia os grupos e a ficha mostrarem o cartão do SUS no lugar
+         do prontuário. Bases antigas que gravaram o CNS nesse campo são
+         limpas aqui. */
+      cadastro: String(cadastro || '').replace(/\D/g, '') === String(cns || '').replace(/\D/g, '') ? '' : (cadastro || ''),
       name,
       cpf,
       cns,

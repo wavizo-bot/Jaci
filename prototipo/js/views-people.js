@@ -147,21 +147,45 @@ function filteredPatients() {
   const proximos = base.filter(patient => !vistos.has(patient.id) && fuzzyNameMatch(patient.name, query));
   return exatos.concat(proximos);
 }
+/* A agenda do SISS pode ter milhares de compromissos e a lista de Cadastros
+   desenha dezenas de linhas de uma vez. Sem este índice, cada linha varria a
+   agenda inteira e a troca de cadastro passava de dez segundos. O índice é
+   montado uma vez e só é refeito quando a agenda, a base ou a identidade
+   mudam. */
+let patientSissEventsCache = { agenda: null, size: -1, me: '', patients: -1, map: null };
 function patientSissEvents(patient) {
   if (!patient) return [];
   const source = typeof sissAgendaEvents === 'function'
     ? sissAgendaEvents()
     : (typeof SISS_AGENDA_EVENTS !== 'undefined' && Array.isArray(SISS_AGENDA_EVENTS) ? SISS_AGENDA_EVENTS : []);
-  return source.filter(event => {
-    if (!event) return false;
-    if (event.professional && typeof agendaProfessionalAllowed === 'function' && !agendaProfessionalAllowed(event.professional)) return false;
-    if (event.patientId && event.patientId === patient.id) return true;
-    if (typeof agendaPatientForEvent === 'function') {
-      const linked = agendaPatientForEvent(event);
-      if (linked) return linked.id === patient.id;
-    }
-    return normalize(event.title) === normalize(patient.name);
-  });
+  const me = typeof currentProfessional === 'function' ? currentProfessional() : null;
+  const meKey = me ? `${normalize(me.name)}|${normalize(me.team)}|${normalize(me.microarea)}` : '';
+  if (!patientSissEventsCache.map
+      || patientSissEventsCache.agenda !== source
+      || patientSissEventsCache.size !== source.length
+      || patientSissEventsCache.me !== meKey
+      || patientSissEventsCache.patients !== PATIENTS.length) {
+    const map = new Map();
+    const allowedByProfessional = new Map();
+    source.forEach(event => {
+      if (!event) return;
+      const professional = event.professional || '';
+      let allowed = allowedByProfessional.get(professional);
+      if (allowed === undefined) {
+        allowed = !professional
+          || typeof agendaProfessionalAllowed !== 'function'
+          || agendaProfessionalAllowed(professional);
+        allowedByProfessional.set(professional, allowed);
+      }
+      if (!allowed) return;
+      const linked = typeof agendaPatientForEvent === 'function' ? agendaPatientForEvent(event) : null;
+      if (!linked) return;
+      if (!map.has(linked.id)) map.set(linked.id, []);
+      map.get(linked.id).push(event);
+    });
+    patientSissEventsCache = { agenda: source, size: source.length, me: meKey, patients: PATIENTS.length, map };
+  }
+  return patientSissEventsCache.map.get(patient.id) || [];
 }
 function patientFutureEvents(patient) {
   const local = EVENTS.filter(event => event.patientId === patient.id && event.date >= TODAY);
@@ -220,7 +244,7 @@ function caregiverBlock(patient) {
     const linked = caregiver.patientId ? patientById(caregiver.patientId) : null;
     return `<div class="household-row caregiver-row">
       ${linked ? areaAvatar(linked, 'avatar-sm') : `<span class="search-kind-icon warn">${icon('heart')}</span>`}
-      <span class="household-copy"><strong>${esc(caregiver.name)}</strong><span>${esc(caregiver.relation || 'Cuidador(a)')}${caregiver.phone ? ` • ${esc(caregiver.phone)}` : ''}${linked ? ` • cadastro ${esc(linked.cadastro)}` : ''}</span></span>
+      <span class="household-copy"><strong>${esc(caregiver.name)}</strong><span>${esc(caregiver.relation || 'Cuidador(a)')}${caregiver.phone ? ` • ${esc(caregiver.phone)}` : ''}${linked ? ` • ${esc(patientCadastroLabel(linked))}` : ''}</span></span>
       <button class="btn btn-secondary btn-sm" data-action="caregiver-edit" data-patient="${patient.id}" type="button">${icon('edit')}Editar</button>
     </div>`;
   }
@@ -615,7 +639,9 @@ function patientRecord(patient) {
       <div class="record-identity">
         <h1>${esc(patient.name)}</h1>
         <div class="record-cadastro">
-          <button class="copy-pill" data-copy="${esc(patient.cadastro)}" type="button">Cadastro ${esc(patient.cadastro)} ${icon('copy')}</button>
+          ${patient.cadastro
+            ? `<button class="copy-pill" data-copy="${esc(patient.cadastro)}" type="button">Cadastro ${esc(patient.cadastro)} ${icon('copy')}</button>`
+            : `<span class="copy-pill">${esc(patientCadastroLabel(patient))}</span>`}
           ${patient.territoryArea ? `<span class="tag tag-gray" title="Área do território"><span class="territory-dot" style="background:${esc(patient.territoryColor || '#c8a2c8')}"></span>${esc(patient.territoryArea)}</span>` : tag('Sem área importada', 'gray')}
           ${tag(hasMicroarea(patient) ? `Microárea ${patient.microarea}` : 'Sem microárea', 'gray')}
           ${tag(patient.risk === 'Alto' ? 'Risco alto' : patient.risk === 'Médio' ? 'Risco médio' : 'Risco baixo', patient.risk === 'Alto' ? 'clay' : patient.risk === 'Médio' ? 'amber' : 'green')}
@@ -671,6 +697,8 @@ function renderCadastros() {
   ];
   const microOptions = registryMicroareaOptions();
   const areaOptions = registryAreaOptions();
+  const faltaDetalhados = typeof sissFaltaDetalhados === 'function' && sissFaltaDetalhados();
+  const semCadastro = faltaDetalhados && PATIENTS.some(item => !item.cadastro);
   return `<div class="page">
     ${pageHeader({
       eyebrow: 'Uma pessoa, uma ficha',
@@ -680,6 +708,7 @@ function renderCadastros() {
         <button class="btn btn-primary" data-action="new-patient" type="button">${icon('plus')}Novo cadastro</button>
         <button class="btn btn-secondary" data-action="merge-patient" type="button">${icon('copy')}Unificar</button>`
     })}
+    ${semCadastro ? `<div class="note" style="margin-bottom:.8rem">${icon('alert-triangle')}<span><strong>Falta o relatório Cadastros Detalhados (DUPLICIDADES).</strong> Ele é o único que traz o número de cadastro, a equipe, a microárea e os telefones. Enquanto não chega, o Jaci mostra o CNS identificado como CNS — nunca no lugar do cadastro. Baixe de novo em “Relatórios baixados” (Atualizar todos agora) ou importe o arquivo em Configurações → SISS.</span></div>` : ''}
 
     <div class="registry-layout">
       <section class="card registry-list">

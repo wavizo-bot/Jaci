@@ -133,6 +133,15 @@ function ageYears(birth) {
 function normalize(text) {
   return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
+/* O número do cadastro e o CNS são documentos diferentes. Quando o relatório
+   "Cadastros Detalhados" ainda não chegou, o cadastro fica vazio; mostrar o
+   CNS no lugar dele confundia a equipe. */
+function patientCadastroLabel(patient) {
+  const cadastro = String(patient && patient.cadastro || '').trim();
+  if (cadastro) return `Cadastro ${cadastro}`;
+  const cns = String(patient && patient.cns || '').trim();
+  return cns ? `CNS ${cns}` : 'Sem cadastro';
+}
 /* Busca tolerante a pontuação: "JOSE SALCEDO GARCIA 113" acha
    "José Salcedo Garcia, 113". */
 function searchNormalize(text) {
@@ -470,21 +479,24 @@ function localTeamMember(name) {
 function hasAgenda(member) {
   return Boolean(member) && member.agenda !== false;
 }
-/* Área de um profissional pelo território: o primeiro nome bate com a
-   enfermeira, a médica ou o ACS daquela área. É o que evita mostrar na
-   Gestão gente de outra equipe. */
+/* Área de um profissional pelo território: o nome inteiro precisa bater
+   com a enfermeira, a médica ou o ACS daquela área. É o que evita mostrar
+   na Gestão gente de outra equipe por coincidência de primeiro nome. */
 function professionalArea(name) {
-  const first = normalize(String(name || '').trim().split(/\s+/)[0] || '');
-  if (!first) return '';
-  if (typeof TERRITORY !== 'undefined' && TERRITORY.length) {
-    const row = TERRITORY.find(item => [item.nurse, item.doctor, item.chw]
-      .some(value => normalize(String(value || '').trim()) === first));
-    if (row) return String(row.area || '').trim();
+  const clean = String(name || '').replace(/\s+/g, ' ').trim();
+  const key = normalize(clean);
+  if (!key) return '';
+  if (typeof territoryAssignmentFor === 'function' && typeof TERRITORY !== 'undefined' && TERRITORY.length) {
+    const assignment = territoryAssignmentFor(clean);
+    if (assignment && assignment.area) return String(assignment.area).trim();
   }
   /* A lista de profissionais da equipe também guarda a área de cada um. */
-  const member = (typeof TEAM !== 'undefined' ? TEAM : []).find(item =>
-    normalize(String(item.name || '').trim().split(/\s+/)[0] || '') === first);
-  return member ? String(member.team || '').trim() : '';
+  const members = typeof TEAM !== 'undefined' && Array.isArray(TEAM) ? TEAM : [];
+  const exact = members.find(item => normalize(String(item.name || '').trim()) === key);
+  if (exact) return String(exact.team || '').trim();
+  const first = key.split(/\s+/)[0];
+  const singles = members.filter(item => normalize(String(item.name || '').trim()) === first);
+  return singles.length === 1 ? String(singles[0].team || '').trim() : '';
 }
 function teamLabel(team) {
   const value = String(team || '').trim();

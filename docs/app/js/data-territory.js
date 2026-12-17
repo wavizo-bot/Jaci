@@ -195,18 +195,65 @@ function territoryNormalizeRow(row, index = 0) {
   };
 }
 
-/* O território diz em qual área e microárea a pessoa trabalha quando o nome
-   dela está na planilha da equipe (ACS, enfermeira ou médica). */
+/* O território diz em qual área, papel e microárea a pessoa trabalha quando
+   o nome dela está na planilha da equipe (ACS, enfermeira ou médica).
+   O nome é comparado inteiro (sem acento, sem diferença de maiúsculas) para
+   não dar área/microárea a xará. Só aceita primeiro nome quando a planilha
+   guarda apenas o primeiro nome, de forma única, e ele não é o começo de
+   nenhum outro nome completo da planilha. */
 function territoryAssignmentFor(name) {
-  const wanted = String(name || '').trim().toLowerCase().split(/\s+/)[0];
-  if (!wanted) return null;
-  const first = value => String(value || '').trim().toLowerCase().split(/\s+/)[0];
-  const rows = TERRITORY.filter(row => [row.chw, row.nurse, row.doctor].some(value => first(value) === wanted));
-  if (!rows.length) return null;
-  const areas = new Set(rows.map(row => row.area));
+  const wanted = normalize(String(name || '').replace(/\s+/g, ' ').trim());
+  if (!wanted || typeof TERRITORY === 'undefined' || !Array.isArray(TERRITORY) || !TERRITORY.length) return null;
+  const roles = [
+    ['chw', 'chw'],
+    ['nurse', 'nurse'],
+    ['doctor', 'doctor']
+  ];
+  const exact = [];
+  const single = [];
+  TERRITORY.forEach(row => {
+    roles.forEach(([field, role]) => {
+      const stored = normalize(String(row[field] || '').replace(/\s+/g, ' ').trim());
+      if (!stored) return;
+      if (stored === wanted) {
+        exact.push({ row, role });
+        return;
+      }
+      if (/\s/.test(stored) || !/\s/.test(wanted)) return;
+      if (stored !== wanted.split(/\s+/)[0]) return;
+      single.push({ row, role, stored });
+    });
+  });
+  let matches = exact;
+  if (!matches.length && single.length) {
+    const firstName = wanted.split(/\s+/)[0];
+    const ambiguo = TERRITORY.some(row => [row.chw, row.nurse, row.doctor].some(value => {
+      const stored = normalize(String(value || '').replace(/\s+/g, ' ').trim());
+      if (!stored || stored === firstName) return false;
+      return stored.split(/\s+/)[0] === firstName;
+    }));
+    if (!ambiguo) {
+      const unico = single.every(item => item.stored === single[0].stored);
+      if (unico) matches = single;
+    }
+  }
+  if (!matches.length) return null;
+  const areas = new Set(matches.map(item => String(item.row.area || '').trim()).filter(Boolean));
   if (areas.size !== 1) return null;
-  const micros = [...new Set(rows.map(row => String(row.microarea || '').trim()).filter(Boolean))];
-  return { area: rows[0].area, microarea: micros.length === 1 ? micros[0] : '' };
+  const foundRoles = [...new Set(matches.map(item => item.role))];
+  if (foundRoles.length !== 1) return null;
+  const role = foundRoles[0];
+  const area = [...areas][0];
+  if (!area) return null;
+  let microarea = '';
+  if (role === 'chw') {
+    const micros = [...new Set(matches
+      .filter(item => item.role === 'chw')
+      .map(item => String(item.row.microarea || '').trim())
+      .filter(Boolean))];
+    if (micros.length === 1) microarea = micros[0];
+  }
+  return { area, microarea, role };
 }
 
 function territoryPrettyName(value) {
@@ -240,7 +287,7 @@ function territoryAreaProfessionals(area) {
 }
 
 /* A identidade local não inventa área nem microárea: quando o nome não está
-   na planilha do território, a abrangência cai para a unidade. */
+   na planilha do território, fica sem vínculo (e sem microárea residual). */
 function syncTeamWithTerritory() {
   if (!TERRITORY.length || typeof TEAM === 'undefined' || !TEAM.length) return;
   const areas = new Set(TERRITORY.map(row => row.area).filter(Boolean));
@@ -260,31 +307,38 @@ function syncTeamWithTerritory() {
     if (typeof agendaSanitizeProfessionals === 'function') agendaSanitizeProfessionals();
     return;
   }
-  /* Sem nome na planilha, a identidade fica sem área — o Jaci não sorteia
-     a área mais comum nem inventa microárea. */
+  /* Sem nome na planilha, a identidade fica sem área nem microárea — o Jaci
+     não sorteia a área mais comum nem herda uma microárea antiga/default.
+     Um perfil salvo manualmente pode manter a área digitada (se existir na
+     planilha), mas microárea só vem da planilha. */
   const assignment = territoryAssignmentFor(me.name);
+  const mesmaIdentidade = identidade && identidade.source !== 'visitor' && normalize(identidade.name) === normalize(me.name);
   if (assignment) {
     me.team = assignment.area;
     /* Sem microárea única na planilha (por exemplo enfermeira/médica que
        atende a área inteira), limpa a microárea antiga em vez de manter uma
        marcação fantasma. A microárea real do ACS continua sendo preservada. */
     me.microarea = assignment.microarea || '';
-    /* A identidade salva nas preferências também acompanha a planilha.
-       Sem isso, a ficha do perfil continuava mostrando a microárea antiga
-       (12) enquanto a agenda e os filtros já usavam a corrigida (06). */
-    const identidade = typeof state !== 'undefined' && state ? state.identity : null;
-    if (identidade && normalize(identidade.name) === normalize(me.name) && identidade.source !== 'visitor') {
-      identidade.team = me.team;
-      identidade.microarea = me.microarea || '';
-      if (state.integrations && state.integrations.sissauto) {
-        state.integrations.sissauto.microarea = identidade.microarea;
-      }
-      if (typeof savePrefs === 'function') savePrefs();
-    }
+  } else {
+    const manual = mesmaIdentidade && identidade.source === 'manual';
+    me.microarea = '';
+    if (!manual) me.team = '';
   }
   if (!areas.has(String(me.team || '').trim())) me.team = '';
   if (hasMicroarea(me) && !micros.has(String(me.microarea).trim())) me.microarea = '';
   if (!me.team) me.microarea = '';
+  /* A identidade salva nas preferências também acompanha a planilha.
+     Sem isso, a ficha do perfil continuava mostrando a microárea antiga
+     (12) enquanto a agenda e os filtros já usavam a corrigida (06), ou
+     mantinha uma microárea 06 fantasma para quem não está na planilha. */
+  if (mesmaIdentidade) {
+    identidade.team = assignment || identidade.source === 'manual' ? me.team : '';
+    identidade.microarea = me.microarea || '';
+    if (state.integrations && state.integrations.sissauto) {
+      state.integrations.sissauto.microarea = identidade.microarea;
+    }
+    if (typeof savePrefs === 'function') savePrefs();
+  }
   /* Com a base real, a equipe do Jaci é a equipe do território: nomes que
      existem na planilha, sem profissionais de demonstração. */
   rebuildTeamFromTerritory(me);

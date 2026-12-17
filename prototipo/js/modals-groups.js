@@ -75,7 +75,7 @@ function openGroupDrawer(groupId) {
         <div class="participant-list">
           ${linked.map(patient => `<button class="participant-row" data-action="event-patient" data-patient="${patient.id}" type="button">
             ${avatar(patient.name, 'avatar-sm')}
-            <span><strong>${esc(patient.name)}</strong><span>Cadastro ${esc(patient.cadastro)}</span></span>
+            <span><strong>${esc(patient.name)}</strong><span>${esc(patientCadastroLabel(patient))}</span></span>
             ${icon('chevron-right')}
           </button>`).join('')}
           ${group.memberNames.filter(name => !linked.some(patient => patient.name === name)).slice(0, 8).map(name => `<div class="participant-row is-static">
@@ -84,6 +84,7 @@ function openGroupDrawer(groupId) {
           </div>`).join('')}
         </div>
         <div class="note tiny" style="margin-top:.5rem">${group.participants - group.memberNames.length > 0 ? `+${group.participants - group.memberNames.length} participantes no grupo` : 'Lista de participantes vinculada à ficha e à agenda.'}</div>
+        ${linked.some(patient => !patient.cadastro) ? `<div class="note tiny" style="margin-top:.5rem">${icon('info')}<span>Alguns participantes ainda não têm número de cadastro porque o relatório Cadastros Detalhados (DUPLICIDADES) não chegou. O número exibido como CNS é o cartão do SUS, não o cadastro.</span></div>` : ''}
       </div>`}
 
       ${group.careMode === 'coletivo' ? `<div class="drawer-section">
@@ -913,7 +914,7 @@ function openCarePerson(patientId, groupId) {
         ${avatar(patient.name, 'avatar-lg')}
         <div>
           <strong>${esc(patient.name)}</strong>
-          <span>Cadastro ${esc(patient.cadastro)}${patient.team ? ` • ${esc(patient.team)}` : ''}</span>
+          <span>${esc(patientCadastroLabel(patient))}${patient.team ? ` • ${esc(patient.team)}` : ''}</span>
           <div class="chip-row">
             ${tag(kind === 'gestante' ? 'Gestante' : 'Bebê', kind === 'gestante' ? 'clay' : 'amber')}
             ${booked ? tag(`Agendada ${fmtDateShort(booked.date)}`, 'blue') : ''}

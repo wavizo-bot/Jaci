@@ -90,7 +90,7 @@ function openEventModal(eventId) {
       </div>
       ${person ? `<button class="event-patient" data-action="event-patient" data-patient="${person.id}" type="button">
         ${avatar(person.name)}
-        <span><strong>${esc(person.name)}</strong><span>Cadastro ${esc(person.cadastro)}${area ? ` • ${esc(area)}` : ''}</span></span>
+        <span><strong>${esc(person.name)}</strong><span>${esc(patientCadastroLabel(person))}${area ? ` • ${esc(area)}` : ''}</span></span>
         ${icon('chevron-right')}
       </button>` : `<div class="note">${icon('search')} Não encontrei este nome na base local. O compromisso continua visível, mas sem ficha, telefone ou endereço vinculados.</div>`}
       <div class="modal-section" style="margin-top:.9rem">
@@ -131,7 +131,7 @@ function openEventModal(eventId) {
     </div>
     ${patient ? `<button class="event-patient" data-action="event-patient" data-patient="${patient.id}" type="button">
       ${avatar(patient.name)}
-      <span><strong>${esc(patient.name)}</strong><span>Cadastro ${esc(patient.cadastro)}</span></span>
+      <span><strong>${esc(patient.name)}</strong><span>${esc(patientCadastroLabel(patient))}</span></span>
       ${icon('chevron-right')}
     </button>` : `<div class="note">Compromisso sem pessoa vinculada. Pode ser uma reunião, um grupo aberto ou uma atividade coletiva.</div>`}
     <div class="modal-section" style="margin-top:.9rem">

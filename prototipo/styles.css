@@ -3644,7 +3644,7 @@ html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { 
 .rep-kicker { font-size: .68rem; letter-spacing: .09em; text-transform: uppercase; color: var(--clay, #a4532f); font-weight: 700; }
 .rep-hub-card h2 { font-family: var(--serif); font-weight: 400; font-size: 1.18rem; margin: .05rem 0 0; line-height: 1.2; }
 .rep-hub-card p { font-size: .82rem; color: var(--muted); margin: 0; line-height: 1.5; flex: 1; }
-.rep-hub-stats { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .75rem; color: var(--muted); margin: .35rem 0 .6rem; }
+.rep-hub-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; font-size: .75rem; color: var(--muted); margin: .35rem 0 .6rem; }
 .rep-hub-stats strong { color: var(--ink); font-size: .95rem; font-family: var(--serif); font-weight: 400; }
 .rep-hub-card .btn { margin-top: auto; }
 

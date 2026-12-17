@@ -1078,7 +1078,7 @@ function dayEvent(event) {
     <span class="day-event-copy">
       <strong>${esc(event.title)}${patient && normalize(patient.name) !== normalize(event.title) ? ` — ${esc(patient.name)}` : ''}</strong>
       <span>${esc(event.professional)} • ${esc(event.place)}${event.end ? ` • até ${esc(fmtTime(event.end))}` : ''}</span>
-      ${patient ? `<span class="tiny muted">Cadastro ${esc(patient.cadastro)}${patient.team ? ` • ${esc(teamLabel(patient.team) || patient.team)}` : ''}${hasMicroarea(patient) ? ` • microárea ${esc(patient.microarea)}` : ''}</span>` : ''}
+      ${patient ? `<span class="tiny muted">${esc(patientCadastroLabel(patient))}${patient.team ? ` • ${esc(teamLabel(patient.team) || patient.team)}` : ''}${hasMicroarea(patient) ? ` • microárea ${esc(patient.microarea)}` : ''}</span>` : ''}
       <span style="display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.35rem">
         ${tag(EVENT_META[event.type].label, EVENT_META[event.type].tone)}
         ${event.espontanea ? tag('espontânea', 'clay') : ''}

@@ -1,5 +1,5 @@
-JACI — MANUAL DO PROJETO
-Versão 0.1.20 (beta) - 16/12/2026
+﻿JACI — MANUAL DO PROJETO
+Versão 0.1.21 (beta) - 16/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.20 - beta)
+2. ESTADO ATUAL (0.1.21 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -81,7 +81,43 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.20 — beta):
+Nesta entrega (0.1.21 - beta):
+
+- Abertura: o nome de quem entrou no SissOnline é lido no menu inicial e já
+  sugere/preenche o nome do usuário no onboarding, inclusive quando o nome
+  vem com os cadastros; a lista de nomes combina planilha da equipe, SISS e
+  nome logado, sem duplicar. Maycon Marques dos Reis Mello é reconhecido pelo
+  arquivo de equipes (Ipê, microárea 06) mesmo fora da lista ativa do SISS.
+- Microárea fantasma 06: quem não está na planilha (ex.: Alice Christina
+  Pereira Neves) nunca herda equipe/microárea 06; resíduos legados e
+  preferências antigas são limpos. O matching exige nome completo ou primeiro
+  nome único, sem falso positivo por homônimo.
+- Cadastros/CNS: o CNS nunca mais é gravado no campo do número de cadastro.
+  Bases antigas com CNS no lugar do cadastro são limpas; grupos, ficha e
+  agenda mostram "CNS ..." identificado quando o cadastro falta, em vez de
+  fingir que é cadastro. O aviso explica que o relatório "Cadastros
+  Detalhados (DUPLICIDADES)" é o único que traz número de cadastro, equipe,
+  microárea e telefones.
+- Desempenho: a lista de Cadastros passou a indexar a agenda do SISS por
+  paciente uma vez (antes cada linha varria toda a agenda); com 16.000
+  pacientes e 3.494 eventos, 40 linhas caíram de ~12 s para ~23 ms.
+- Relatórios: o resumo "X/20 relatórios • último em ..." alinha número e
+  data pela linha de base; a falta do relatório "Cadastros Detalhados
+  (DUPLICIDADES)" fica explicada na previsão da carga.
+- Testes headless de identidade, território, desempenho, CNS/cadastro e
+  regressões de 0.1.16 a 0.1.20 sem erros de script.
+- Duas abas WebView2 (ideia de downloads paralelos): experimento local
+  controlado com servidor simulado de 1,2 s por relatório mostrou ganho
+  de cerca de 1,7x (3,18 s em sequência para 1,85 s em paralelo) no mesmo
+  perfil, mas as duas abas compartilham os cookies: dois logins de contas
+  diferentes no mesmo perfil se sobrescreveram numa das rodadas. No Jaci o
+  host nativo, o capturador e o contador de scripts já serializam tudo;
+  habilitar duas abas exigiria sessão/perfil isolados e validação real no
+  SISS. Não foi ativado nesta versão.
+- Pacote: entregas/windows/Jaci_0.1.21.0_x64.msix, SHA256
+  8645A8D314B1CA6045E1A3B577BCE6DB232A1FEBE3840B60C3CA21B3619B51FD.
+
+Nesta entrega (0.1.20 - beta):
 
 - Contagem de relatórios: o cartão "Relatórios baixados" e a lista passam a
   contar só os relatórios com fonte real guardada em siss-fontes; as fontes
@@ -984,6 +1020,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 8. TIMELINE
 ======================================================================
 
+- 16/12/2026: 0.1.21, identidade no onboarding (nome lido do SISS, catalogo unificado e microarea fantasma 06 eliminada), CNS separado do numero de cadastro, indice da agenda por paciente e alinhamento do resumo de relatorios.
 - 25/11/2026: base real, grupos, cuidado, MSIX 0.1.0.0 e 0.1.0.1.
 - 27/11/2026: território público, landing e documentos legais.
 - 28/11/2026 a 30/11/2026: SISS, agenda, atendimentos, relatórios.
@@ -1072,7 +1109,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.20.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.21.0 ao Partner Center com os assets de loja/.
 2. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 3. Revisar a falha do PC0005 na conta de apoio.

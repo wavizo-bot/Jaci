@@ -56,6 +56,7 @@ const ONBOARDING = {
   picked: '',
   pickedTeam: '',
   pickedMicro: '',
+  teamManual: false,
   teamQuery: '',
   docs: { privacidade: false, uso: false, legal: false },
   sissOk: false,
@@ -217,32 +218,91 @@ const TYPE_FACES = [
 ];
 const FONT_SIZES = [['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande'], ['xl', 'Muito grande']];
 
-function onboardingTerritoryNames() {
-  if (typeof TERRITORY === 'undefined' || !TERRITORY.length) return [];
-  const map = new Map();
-  const add = (name, specialty, row) => {
-    const clean = String(name || '').trim();
-    if (!clean) return;
-    const key = normalize(clean);
-    if (map.has(key)) return;
-    map.set(key, {
-      name: clean,
-      specialty: specialty || '',
-      team: row.area || '',
-      microarea: specialty === 'ACS' ? String(row.microarea || '') : ''
-    });
-  };
-  TERRITORY.forEach(row => {
-    add(row.chw, 'ACS', row);
-    add(row.nurse, 'Enfermagem', row);
-    add(row.doctor, 'Medicina', row);
-  });
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+function onboardingNameKey(value) {
+  return normalize(String(value || '').replace(/\s+/g, ' ').trim());
 }
 
+function onboardingTerritoryNames() {
+  if (typeof TERRITORY === 'undefined' || !Array.isArray(TERRITORY) || !TERRITORY.length) return [];
+  const pretty = typeof territoryPrettyName === 'function'
+    ? territoryPrettyName
+    : value => String(value || '').trim();
+  const map = new Map();
+  const add = (name, specialty, row, microarea) => {
+    const clean = pretty(name);
+    if (!clean) return;
+    const key = onboardingNameKey(clean);
+    if (!key) return;
+    if (!map.has(key)) {
+      map.set(key, { name: clean, specialty, teams: new Set(), micros: new Set() });
+    }
+    const entry = map.get(key);
+    const team = String(row.area || '').trim();
+    if (team) entry.teams.add(team);
+    if (specialty === 'ACS') {
+      const micro = String(microarea || '').trim();
+      if (micro) entry.micros.add(micro);
+    }
+  };
+  TERRITORY.forEach(row => {
+    add(row.chw, 'ACS', row, row.microarea);
+    add(row.nurse, 'Enfermagem', row, '');
+    add(row.doctor, 'Medicina', row, '');
+  });
+  return [...map.values()].map(entry => {
+    const teams = [...entry.teams];
+    const micros = [...entry.micros];
+    return {
+      name: entry.name,
+      specialty: entry.specialty || '',
+      team: teams.length === 1 ? teams[0] : '',
+      microarea: micros.length === 1 ? micros[0] : '',
+      source: 'territory'
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+/* Lista única da abertura: planilha da equipe + profissionais lidos no SISS
+   + o nome de quem entrou no SISS. O mesmo nome vindo das duas fontes vira
+   uma só entrada, com especialidade do SISS e equipe/microárea da planilha. */
 function onboardingNameOptions() {
-  if (ONBOARDING.names.length) return ONBOARDING.names;
-  return onboardingTerritoryNames();
+  const map = new Map();
+  const add = item => {
+    const name = String(item && item.name || '').trim();
+    if (!name) return;
+    const key = onboardingNameKey(name);
+    if (!key) return;
+    const specialty = String(item.specialty || '').trim();
+    const team = String(item.team || '').trim();
+    const microarea = String(item.microarea || '').trim();
+    const source = String(item.source || '').trim();
+    const current = map.get(key);
+    if (current) {
+      if (specialty) current.specialty = specialty;
+      if (team && !current.team) current.team = team;
+      else if (team && current.team && normalize(current.team) !== normalize(team)) current.team = '';
+      if (microarea && !current.microarea) current.microarea = microarea;
+      else if (microarea && current.microarea && normalize(current.microarea) !== normalize(microarea)) current.microarea = '';
+      if (source === 'siss' || source === 'siss-user') current.fromSiss = true;
+      if (current.source === 'territory' && (source === 'siss' || source === 'siss-user') && /[a-z]/.test(name)) current.name = name;
+      return;
+    }
+    map.set(key, {
+      name, specialty, team, microarea, source,
+      fromSiss: source === 'siss' || source === 'siss-user'
+    });
+  };
+  onboardingTerritoryNames().forEach(add);
+  (Array.isArray(ONBOARDING.names) ? ONBOARDING.names : []).forEach(item => add({ ...item, source: item.source || 'siss' }));
+  if (ONBOARDING.sissName) add({ name: ONBOARDING.sissName, specialty: '', team: '', microarea: '', source: 'siss-user' });
+  [...map.values()].forEach(item => {
+    const territory = onboardingTerritoryFor(item.name);
+    if (!territory) return;
+    if (!item.team && territory.team) item.team = territory.team;
+    if (!item.microarea && territory.microarea) item.microarea = territory.microarea;
+    if (!item.specialty && territory.specialty) item.specialty = territory.specialty;
+  });
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 /* Equipes: arquivo próprio da unidade quando existe; senão, os nomes de
@@ -255,15 +315,23 @@ function onboardingTeamOptions() {
 }
 
 function onboardingNameFor(name) {
-  const key = normalize(name);
+  const key = onboardingNameKey(name);
   if (!key) return null;
   const list = onboardingNameOptions();
-  const exact = list.find(item => normalize(item.name) === key);
+  const exact = list.find(item => onboardingNameKey(item.name) === key);
   if (exact) return exact;
-  /* A planilha da equipe traz só o primeiro nome; quem digita o nome
-     completo continua reconhecido. */
-  const first = key.split(/\s+/)[0];
-  return list.find(item => normalize(item.name) === first) || null;
+  /* Só aceita primeiro nome quando ele é a única forma guardada na planilha
+     e não há mais de uma pessoa com esse primeiro nome na lista. */
+  const tokens = key.split(/\s+/);
+  if (tokens.length > 1) {
+    const first = tokens[0];
+    const singles = list.filter(item => {
+      const itemKey = onboardingNameKey(item.name);
+      return itemKey && !/\s/.test(itemKey) && itemKey === first;
+    });
+    if (singles.length === 1) return singles[0];
+  }
+  return null;
 }
 
 function onboardingSpecialty(name) {
@@ -278,22 +346,18 @@ function onboardingSpecialty(name) {
   return '';
 }
 
-/* Preenche equipe e microárea a partir da planilha do território. */
+/* Preenche equipe e microárea a partir da planilha do território. Nome fora
+   da planilha nunca recebe equipe nem microárea inventada. */
 function onboardingTerritoryFor(name) {
-  const key = normalize(name);
-  if (!key || typeof TERRITORY === 'undefined' || !TERRITORY.length) return null;
-  const firstName = key.split(/\s+/)[0];
-  const rows = TERRITORY.filter(row => {
-    const fields = [row.chw, row.nurse, row.doctor].map(value => normalize(value)).filter(Boolean);
-    return fields.some(value => value === key || value.split(/\s+/)[0] === firstName);
-  });
-  if (!rows.length) return null;
-  const row = rows[0];
-  const isChw = normalize(row.chw) === key || normalize(row.chw).split(/\s+/)[0] === firstName;
+  const key = onboardingNameKey(name);
+  if (!key || typeof territoryAssignmentFor !== 'function') return null;
+  const assignment = territoryAssignmentFor(name);
+  if (!assignment) return null;
+  const role = String(assignment.role || '').trim();
   return {
-    team: row.area || '',
-    microarea: isChw ? String(row.microarea || '') : '',
-    specialty: isChw ? 'ACS' : normalize(row.nurse) === key ? 'Enfermagem' : 'Medicina'
+    team: String(assignment.area || '').trim(),
+    microarea: String(assignment.microarea || '').trim(),
+    specialty: role === 'chw' ? 'ACS' : role === 'nurse' ? 'Enfermagem' : role === 'doctor' ? 'Medicina' : ''
   };
 }
 
@@ -401,14 +465,8 @@ async function onboardingSissLogin() {
     /* Assim que o login é aceito, os cadastros começam a baixar em segundo
        plano: o usuário não precisa chegar ao fim da abertura para isso. */
     onboardingStartCadastros({ user, password, challenge }, unit);
-    ONBOARDING.sissName = String((agenda.info && agenda.info.usuario) || '').trim();
-    if (ONBOARDING.sissName) {
-      /* Preenche a identidade só se a pessoa ainda não escreveu nada. */
-      const atual = ONBOARDING.userName.trim();
-      if (!atual || atual === String(ONBOARDING.loginUser || '').trim()) ONBOARDING.userName = ONBOARDING.sissName;
-      const input = document.querySelector('[data-onboarding-input="name"]');
-      if (input && (!input.value.trim() || input.value.trim() === String(ONBOARDING.loginUser || '').trim())) input.value = ONBOARDING.userName;
-    }
+    const nomeSiss = String((agenda.info && agenda.info.usuario) || '').trim();
+    if (nomeSiss) ONBOARDING.sissName = nomeSiss;
     applySissNames({ names: applied.discovery.active, establishment: unit });
     if (typeof state !== 'undefined' && state) {
       state.agendaSissPreview = true;
@@ -500,14 +558,12 @@ async function onboardingStartCadastros(acesso, unit) {
       } else {
         ONBOARDING.cadastrosNote = `Cadastros prontos: ${pessoas} pessoas.`;
       }
-      if (!ONBOARDING.sissName && result.usuario) {
-        ONBOARDING.sissName = result.usuario;
-        /* Se o campo de nome ainda tem o número do cartão, troca pelo nome
-           de quem entrou. Um nome digitado à mão é mantido. */
-        const atual = ONBOARDING.userName.trim();
-        if (!atual || atual === String(ONBOARDING.loginUser || '').trim()) ONBOARDING.userName = result.usuario;
-        const input = document.querySelector('[data-onboarding-input="name"]');
-        if (input && (!input.value.trim() || input.value.trim() === String(ONBOARDING.loginUser || '').trim())) input.value = ONBOARDING.userName;
+      if (result.usuario) {
+        const anteriorSiss = String(ONBOARDING.sissName || '').trim();
+        ONBOARDING.sissName = String(result.usuario || '').trim();
+        /* O nome de quem entrou no SISS chega junto com os cadastros: atualiza
+           o campo, a lista, a dica, o botão e a equipe/microárea na hora. */
+        onboardingReconcileIdentity({ previousSiss: anteriorSiss });
       }
     } else {
       ONBOARDING.cadastrosState = 'error';
@@ -593,12 +649,14 @@ function applySissNames(result) {
       name: String(item.name || '').trim(),
       specialty: String(item.specialty || item.especialidade || '').trim(),
       team: String(item.team || '').trim(),
-      microarea: String(item.microarea || '').trim()
+      microarea: String(item.microarea || '').trim(),
+      source: 'siss'
     }))
     .filter(item => item.name);
   ONBOARDING.establishment = String((result && result.establishment) || ONBOARDING.unit || '').trim();
   ONBOARDING.nameSource = ONBOARDING.names.length ? 'siss' : '';
   ONBOARDING.loading = false;
+  onboardingReconcileIdentity();
   onboardingSafeRender();
   /* A planilha da equipe vale para a unidade configurada. O arquivo é
      público (nomes de servidores já públicos e ruas), então pode vir do
@@ -643,11 +701,8 @@ async function fetchPublicTerritory(force = false) {
     if (typeof syncTeamWithTerritory === 'function') syncTeamWithTerritory();
     if (typeof refreshGroupsForTerritory === 'function') refreshGroupsForTerritory();
     ONBOARDING.teams = typeof territoryAreas === 'function' ? territoryAreas() : [];
-    if (!ONBOARDING.names.length || ONBOARDING.nameSource !== 'siss') {
-      ONBOARDING.names = onboardingTerritoryNames();
-      ONBOARDING.nameSource = 'territory';
-    }
     ONBOARDING.territorySource = 'public';
+    onboardingReconcileIdentity({ allowSuggest: false });
   } catch (error) {
     ONBOARDING.territoryError = `Não foi possível baixar a planilha pública da equipe (${String(error.message || error).slice(0, 100)}). O Jaci usa o território que já está neste computador.`;
   } finally {
@@ -657,20 +712,22 @@ async function fetchPublicTerritory(force = false) {
 }
 
 function useLocalTerritoryNames() {
-  ONBOARDING.names = onboardingTerritoryNames();
-  ONBOARDING.nameSource = 'territory';
   ONBOARDING.error = '';
+  onboardingReconcileIdentity({ allowSuggest: false });
   renderOnboarding();
 }
 
 function onboardingNamesForList() {
-  const query = normalize(ONBOARDING.userName);
+  const query = onboardingNameKey(ONBOARDING.userName);
   const list = onboardingNameOptions();
   if (!query) return list.slice(0, 60);
   const first = query.split(/\s+/)[0];
+  const oneWord = !/\s/.test(query);
   return list.filter(item => {
-    const name = normalize(item.name);
-    return name.includes(query) || name === first || name.startsWith(first) || query.startsWith(name);
+    const name = onboardingNameKey(item.name);
+    return name === query || name.includes(query) || name === first
+      || (oneWord && (name.startsWith(first) || name.split(/\s+/)[0] === first))
+      || query.startsWith(name);
   }).slice(0, 60);
 }
 
@@ -901,17 +958,53 @@ function onboardingMoonHtml() {
 }
 
 
+function onboardingIdentitySourceLabel() {
+  const hasSiss = Boolean((Array.isArray(ONBOARDING.names) && ONBOARDING.names.length) || ONBOARDING.sissName);
+  const hasTerritory = typeof TERRITORY !== 'undefined' && Array.isArray(TERRITORY) && TERRITORY.length > 0;
+  if (hasSiss && hasTerritory) return 'nomes do SISS e da planilha da equipe';
+  if (hasSiss) return 'nomes lidos do SISS';
+  if (hasTerritory) return 'nomes da planilha da equipe';
+  return 'digite seu nome';
+}
+
+function onboardingNameListHtml() {
+  const names = onboardingNamesForList();
+  return names.length
+    ? names.map(item => `<button class="onboarding-pick ${onboardingNameActive(item.name) ? 'is-active' : ''}" data-action="onboarding-pick-name" data-name="${esc(item.name)}" type="button" role="option">
+        <strong>${esc(item.name)}</strong>
+        <span>${esc(item.specialty || 'Sem especialidade informada')}${item.team ? ` • ${esc(teamLabel(item.team) || item.team)}` : ''}${item.microarea ? ` • microárea ${esc(item.microarea)}` : ''}</span>
+      </button>`).join('')
+    : '<div class="onboarding-pick-empty">Nenhum nome encontrado. Digite para criar um usuário não reconhecido.</div>';
+}
+
+function onboardingTeamListHtml() {
+  const teams = onboardingTeamsForList();
+  return `<button class="onboarding-pick ${!ONBOARDING.pickedTeam ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="" type="button" role="option"><strong>Sem equipe</strong><span>Continuar sem equipe e definir depois</span></button>
+    ${teams.length
+      ? teams.map(team => `<button class="onboarding-pick ${normalize(team) === normalize(ONBOARDING.pickedTeam) ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="${esc(team)}" type="button" role="option"><strong>${esc(team)}</strong></button>`).join('')
+      : '<div class="onboarding-pick-empty">Nenhuma equipe encontrada. Digite uma equipe nova.</div>'}`;
+}
+
+function onboardingTeamHintHtml() {
+  const ownFile = sissUnitHasOwnFile(ONBOARDING.unit);
+  const base = ownFile
+    ? 'As áreas vêm do arquivo próprio desta unidade.'
+    : 'Sem arquivo próprio, o Jaci usa os nomes de equipe do SISS desta unidade.';
+  return `${base}${ONBOARDING.pickedMicro ? ` Microárea ${esc(ONBOARDING.pickedMicro)} vem da planilha da equipe.` : ''}`;
+}
+
 function onboardingIdentityHint() {
   if (ONBOARDING.visitor) return 'Você entrou como VISITANTE. Pode usar o Jaci agora e definir seu nome depois em Configurações.';
-  const picked = onboardingNameFor(ONBOARDING.picked || ONBOARDING.userName);
+  const name = String(ONBOARDING.userName || '').trim();
+  const picked = onboardingNameFor(name);
   if (picked) {
-    const firstOnly = ONBOARDING.nameSource === 'territory' && String(ONBOARDING.userName || '').trim().split(/\s+/).length < 2;
+    const firstOnly = onboardingNameKey(picked.name).split(/\s+/).length < 2;
     const base = `Nome encontrado na lista • ${picked.specialty || 'sem especialidade informada'}`;
     return firstOnly
       ? `${base}. A planilha da equipe traz só o primeiro nome: complete o nome completo, porque é ele que o SissOnline e as Arboviroses usam no envio de visitas.`
       : base;
   }
-  if (ONBOARDING.userName.trim()) return 'Este nome não está na lista: você pode criar um usuário não reconhecido.';
+  if (name) return 'Este nome não está na lista: você pode criar um usuário não reconhecido.';
   return '';
 }
 
@@ -921,20 +1014,14 @@ function onboardingIdentityButtonLabel() {
 }
 
 function onboardingIdentityHtml() {
-  const names = onboardingNamesForList();
-  const teams = onboardingTeamsForList();
-  const sourceLabel = ONBOARDING.nameSource === 'siss' ? 'nomes lidos do SISS' : ONBOARDING.names.length ? 'primeiros nomes da planilha da equipe — complete o nome completo' : 'digite seu nome';
-  const ownFile = sissUnitHasOwnFile(ONBOARDING.unit);
+  const sourceLabel = onboardingIdentitySourceLabel();
   return `<div class="onboarding-block">
-    <div class="onboarding-block-head"><h3>Seu nome</h3><span>${esc(sourceLabel)}</span></div>
+    <div class="onboarding-block-head"><h3>Seu nome</h3><span data-onboarding-name-source>${esc(sourceLabel)}</span></div>
     ${onboardingTerritoryNote()}
     <div data-onboarding-progress-box>${onboardingProgressHtml()}</div>
     <label class="field"><span class="field-label">Nome de usuário</span><input class="input input-block" type="text" name="identityName" value="${esc(ONBOARDING.userName)}" placeholder="Digite seu nome para buscar na lista ou para inserir um novo." autocomplete="off" data-onboarding-input="name" data-onboarding-focus></label>
     <div class="onboarding-pick-list" id="onboarding-names" role="listbox" aria-label="Nomes encontrados">
-      ${names.length ? names.map(item => `<button class="onboarding-pick ${onboardingNameActive(item.name) ? 'is-active' : ''}" data-action="onboarding-pick-name" data-name="${esc(item.name)}" type="button" role="option">
-        <strong>${esc(item.name)}</strong>
-        <span>${esc(item.specialty || 'Sem especialidade informada')}${item.team ? ` • ${esc(teamLabel(item.team) || item.team)}` : ''}${item.microarea ? ` • microárea ${esc(item.microarea)}` : ''}</span>
-      </button>`).join('') : '<div class="onboarding-pick-empty">Nenhum nome carregado. Digite o seu para criar um usuário não reconhecido.</div>'}
+      ${onboardingNameListHtml()}
     </div>
     <div class="onboarding-name-hint" id="onboarding-name-hint">${esc(onboardingIdentityHint())}</div>
   </div>
@@ -942,12 +1029,9 @@ function onboardingIdentityHtml() {
     <div class="onboarding-block-head"><h3>Equipe de saúde</h3><span>Opcional</span></div>
     <label class="field"><span class="field-label">Equipe de saúde</span><input class="input input-block" type="text" name="identityTeam" value="${esc(ONBOARDING.pickedTeam)}" placeholder="Digite o nome da sua equipe para filtrar ou criar uma." autocomplete="off" data-onboarding-input="team"></label>
     <div class="onboarding-pick-list onboarding-pick-list-sm" id="onboarding-teams" role="listbox" aria-label="Equipes encontradas">
-      <button class="onboarding-pick ${!ONBOARDING.pickedTeam ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="" type="button" role="option"><strong>Sem equipe</strong><span>Continuar sem equipe e definir depois</span></button>
-      ${teams.length ? teams.map(team => `<button class="onboarding-pick ${normalize(team) === normalize(ONBOARDING.pickedTeam) ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="${esc(team)}" type="button" role="option"><strong>${esc(team)}</strong></button>`).join('') : '<div class="onboarding-pick-empty">Nenhuma equipe nesta unidade. Você pode digitar uma equipe nova.</div>'}
+      ${onboardingTeamListHtml()}
     </div>
-    <div class="onboarding-name-hint">${ownFile
-      ? 'As áreas vêm do arquivo próprio desta unidade.'
-      : 'Sem arquivo próprio, o Jaci usa os nomes de equipe do SISS desta unidade.'}${ONBOARDING.pickedMicro ? ` Microárea ${esc(ONBOARDING.pickedMicro)} vem da planilha da equipe.` : ''}</div>
+    <div class="onboarding-name-hint" id="onboarding-team-hint">${onboardingTeamHintHtml()}</div>
   </div>`;
 }
 
@@ -1073,6 +1157,72 @@ function onboardingSyncLoginFields() {
   if (challenge) ONBOARDING.challenge = challenge.value;
 }
 
+function onboardingIdentityStateFor(name, options = {}) {
+  const clean = String(name || '').trim();
+  const match = onboardingNameFor(clean);
+  const territory = match ? onboardingTerritoryFor(clean) : null;
+  const territoryTeam = String(territory && territory.team || '').trim();
+  const territoryMicro = String(territory && territory.microarea || '').trim();
+  const team = options.keepTeam ? String(options.team || '').trim() : territoryTeam;
+  const coherent = territory && team && (!territoryTeam || normalize(team) === normalize(territoryTeam));
+  return {
+    match,
+    territory,
+    picked: match ? match.name : '',
+    team,
+    microarea: coherent ? territoryMicro : ''
+  };
+}
+
+function onboardingSyncIdentityTeamState() {
+  const resolved = onboardingIdentityStateFor(ONBOARDING.userName, {
+    keepTeam: true,
+    team: ONBOARDING.pickedTeam
+  });
+  ONBOARDING.picked = resolved.picked;
+  ONBOARDING.pickedMicro = resolved.microarea;
+}
+
+/* Reaplica o catálogo atual sobre o nome da tela. O nome vindo do SISS é
+   sugerido só quando a pessoa ainda não escreveu outro; a equipe/microárea
+   são sempre recalculadas pela planilha, sem herdar estado antigo. */
+function onboardingReconcileIdentity(options = {}) {
+  const allowSuggest = options.allowSuggest !== false;
+  let current = String(ONBOARDING.userName || '').trim();
+  const login = String(ONBOARDING.loginUser || '').trim();
+  const incoming = String(ONBOARDING.sissName || '').trim();
+  const previousSiss = String(options.previousSiss || '').trim();
+  let replaced = false;
+  if (allowSuggest && incoming) {
+    const untouched = !current || current === login
+      || normalize(current) === normalize(incoming)
+      || (previousSiss && normalize(current) === normalize(previousSiss));
+    if (untouched && current !== incoming) {
+      ONBOARDING.userName = incoming;
+      current = incoming;
+      ONBOARDING.teamManual = false;
+      replaced = true;
+    }
+  }
+  const resolved = onboardingIdentityStateFor(current, {
+    keepTeam: Boolean(ONBOARDING.teamManual),
+    team: ONBOARDING.pickedTeam
+  });
+  ONBOARDING.picked = resolved.picked;
+  ONBOARDING.pickedTeam = resolved.team;
+  ONBOARDING.pickedMicro = resolved.microarea;
+  const nameInput = document.querySelector('[data-onboarding-input="name"]');
+  if (nameInput && (replaced || document.activeElement !== nameInput) && nameInput.value !== ONBOARDING.userName) {
+    nameInput.value = ONBOARDING.userName;
+  }
+  const teamInput = document.querySelector('[data-onboarding-input="team"]');
+  if (teamInput && (replaced || document.activeElement !== teamInput) && teamInput.value !== ONBOARDING.pickedTeam) {
+    teamInput.value = ONBOARDING.pickedTeam;
+  }
+  refreshOnboardingNameList();
+  refreshOnboardingTeamList();
+}
+
 function onboardingInput(kind, value) {
   if (kind === 'user') ONBOARDING.loginUser = value;
   if (kind === 'password') ONBOARDING.password = value;
@@ -1080,17 +1230,14 @@ function onboardingInput(kind, value) {
   if (kind === 'name') {
     ONBOARDING.userName = value;
     if (normalize(value) !== 'visitante') ONBOARDING.visitor = false;
-    const match = onboardingNameFor(value);
-    ONBOARDING.picked = match ? match.name : '';
-    if (match) {
-      ONBOARDING.pickedTeam = match.team || ONBOARDING.pickedTeam;
-      ONBOARDING.pickedMicro = match.microarea || '';
-    }
-    refreshOnboardingNameList();
+    ONBOARDING.teamManual = false;
+    onboardingReconcileIdentity({ allowSuggest: false });
   }
   if (kind === 'team') {
     ONBOARDING.pickedTeam = value;
     ONBOARDING.teamQuery = value;
+    ONBOARDING.teamManual = true;
+    onboardingSyncIdentityTeamState();
     refreshOnboardingTeamList();
   }
   if (kind === 'user' || kind === 'password' || kind === 'challenge' || kind === 'unit') {
@@ -1116,8 +1263,8 @@ function onboardingReveal() {
 }
 
 function onboardingNameActive(itemName) {
-  const item = normalize(itemName);
-  const typed = normalize(ONBOARDING.userName);
+  const item = onboardingNameKey(itemName);
+  const typed = onboardingNameKey(ONBOARDING.userName);
   if (!item || !typed) return false;
   return item === typed || (item.split(/\s+/).length === 1 && typed.split(/\s+/)[0] === item);
 }
@@ -1125,54 +1272,45 @@ function onboardingNameActive(itemName) {
 function refreshOnboardingNameList() {
   const list = document.getElementById('onboarding-names');
   if (!list) return;
-  const names = onboardingNamesForList();
-  list.innerHTML = names.length
-    ? names.map(item => `<button class="onboarding-pick ${onboardingNameActive(item.name) ? 'is-active' : ''}" data-action="onboarding-pick-name" data-name="${esc(item.name)}" type="button" role="option">
-        <strong>${esc(item.name)}</strong>
-        <span>${esc(item.specialty || 'Sem especialidade informada')}${item.team ? ` • ${esc(teamLabel(item.team) || item.team)}` : ''}${item.microarea ? ` • microárea ${esc(item.microarea)}` : ''}</span>
-      </button>`).join('')
-    : '<div class="onboarding-pick-empty">Nenhum nome encontrado. Digite para criar um usuário não reconhecido.</div>';
+  list.innerHTML = onboardingNameListHtml();
   const hint = document.getElementById('onboarding-name-hint');
   if (hint) hint.textContent = onboardingIdentityHint();
+  const source = document.querySelector('[data-onboarding-name-source]');
+  if (source) source.textContent = onboardingIdentitySourceLabel();
   const done = document.querySelector('[data-action="onboarding-identity-done"]');
   if (done) done.innerHTML = `${icon('check')}${esc(onboardingIdentityButtonLabel())}`;
 }
 
 function refreshOnboardingTeamList() {
   const list = document.getElementById('onboarding-teams');
-  if (!list) return;
-  const teams = onboardingTeamsForList();
-  list.innerHTML = `<button class="onboarding-pick ${!ONBOARDING.pickedTeam ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="" type="button" role="option"><strong>Sem equipe</strong><span>Continuar sem equipe e definir depois</span></button>
-    ${teams.length
-      ? teams.map(team => `<button class="onboarding-pick ${normalize(team) === normalize(ONBOARDING.pickedTeam) ? 'is-active' : ''}" data-action="onboarding-pick-team" data-team="${esc(team)}" type="button" role="option"><strong>${esc(team)}</strong></button>`).join('')
-      : '<div class="onboarding-pick-empty">Nenhuma equipe encontrada. Digite uma equipe nova.</div>'}`;
+  if (list) list.innerHTML = onboardingTeamListHtml();
+  const hint = document.getElementById('onboarding-team-hint');
+  if (hint) hint.innerHTML = onboardingTeamHintHtml();
 }
 
 function onboardingPickName(name) {
   const typed = String(ONBOARDING.userName || '').trim();
-  const key = normalize(name);
-  const typedKey = normalize(typed);
+  const key = onboardingNameKey(name);
+  const typedKey = onboardingNameKey(typed);
   const typedFirst = typedKey.split(/\s+/)[0];
   /* A planilha pública guarda o primeiro nome. Se a pessoa digitou o nome
      completo e escolheu o primeiro nome da lista, o nome completo fica. */
   const keepTyped = typed && typedKey !== key && typedFirst === key;
   ONBOARDING.userName = keepTyped ? typed : name;
-  ONBOARDING.picked = name;
   ONBOARDING.visitor = false;
-  const territory = onboardingTerritoryFor(name);
-  if (territory && territory.team) ONBOARDING.pickedTeam = territory.team;
-  if (territory && territory.microarea) ONBOARDING.pickedMicro = territory.microarea;
+  ONBOARDING.teamManual = false;
+  onboardingReconcileIdentity({ allowSuggest: false });
   const input = document.querySelector('[data-onboarding-input="name"]');
   if (input) input.value = ONBOARDING.userName;
   const teamInput = document.querySelector('[data-onboarding-input="team"]');
   if (teamInput) teamInput.value = ONBOARDING.pickedTeam;
-  refreshOnboardingNameList();
-  refreshOnboardingTeamList();
 }
 
 function onboardingPickTeam(team) {
   ONBOARDING.pickedTeam = team;
+  ONBOARDING.teamManual = true;
   ONBOARDING.teamQuery = '';
+  onboardingSyncIdentityTeamState();
   const input = document.querySelector('[data-onboarding-input="team"]');
   if (input) input.value = team;
   refreshOnboardingTeamList();
@@ -1189,6 +1327,7 @@ function onboardingVisitorLogin() {
   ONBOARDING.userName = 'Visitante';
   ONBOARDING.pickedTeam = '';
   ONBOARDING.pickedMicro = '';
+  ONBOARDING.teamManual = false;
   ONBOARDING.password = '';
   ONBOARDING.challenge = '';
   ONBOARDING.step = 'privacidade';
@@ -1201,10 +1340,13 @@ function onboardingApplyIdentity(visitor) {
     toast('Digite seu nome ou entre como visitante.', 'error');
     return;
   }
-  const territory = visitor ? null : onboardingTerritoryFor(name);
-  const team = visitor ? '' : String(ONBOARDING.pickedTeam || territory?.team || '').trim();
-  const microarea = visitor ? '' : String(ONBOARDING.pickedMicro || territory?.microarea || '').trim();
-  const picked = visitor ? null : onboardingNameFor(name);
+  const resolved = visitor
+    ? { match: null, territory: null, team: '', microarea: '' }
+    : onboardingIdentityStateFor(name, { keepTeam: Boolean(ONBOARDING.teamManual), team: ONBOARDING.pickedTeam });
+  const territory = resolved.territory;
+  const team = visitor ? '' : String(resolved.team || '').trim();
+  const microarea = visitor ? '' : String(resolved.microarea || '').trim();
+  const picked = resolved.match;
   const specialty = visitor ? '' : (picked?.specialty || onboardingSpecialty(name));
   const me = typeof TEAM !== 'undefined' ? (TEAM.find(member => member.id === 't1') || TEAM[0]) : null;
   if (me) {
@@ -1220,7 +1362,9 @@ function onboardingApplyIdentity(visitor) {
   state.identity = {
     name, team, microarea, specialty,
     unit: ONBOARDING.unit,
-    source: visitor ? 'visitor' : picked ? (ONBOARDING.nameSource === 'siss' ? 'siss' : 'territory') : 'new',
+    source: visitor ? 'visitor' : picked
+      ? (territory ? 'territory' : (picked.fromSiss || picked.source === 'siss' || picked.source === 'siss-user' ? 'siss' : 'territory'))
+      : 'new',
     at: stampNow()
   };
   if (state.integrations && state.integrations.sissauto) {

@@ -373,6 +373,7 @@ function sissPlanoPrevisaoHtml() {
     if (Array.isArray(cache)) fontesFaltando = cache.map(chave => nomesArquivos[chave] || chave);
   }
   const cadastrosOk = basePronta && fontesFaltando.length === 0;
+  const faltaDetalhados = typeof sissFaltaDetalhados === 'function' && sissFaltaDetalhados(settings);
   const snapshot = typeof sissReportsSnapshot === 'function' ? sissReportsSnapshot() : [];
   const porCodigo = {};
   snapshot.forEach(item => { porCodigo[item.code] = item; });
@@ -393,7 +394,7 @@ function sissPlanoPrevisaoHtml() {
       titulo: `Cadastros — ${Math.max(0, todasChaves.length - fontesFaltando.length)} de ${todasChaves.length} arquivos`,
       texto: cadastrosOk
         ? 'Base completa neste computador.'
-        : `Base parcial já funciona. Faltam: ${fontesFaltando.join(', ')}.`
+        : `Base parcial já funciona. Faltam: ${fontesFaltando.join(', ')}.${faltaDetalhados ? ' O relatório Cadastros Detalhados é o único que traz o número de cadastro, a equipe e a microárea; sem ele a base fica sem esses vínculos e nunca usa o CNS como se fosse cadastro.' : ''}`
     },
     {
       ok: agendaOk,

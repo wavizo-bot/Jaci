@@ -24,6 +24,22 @@ const SISS_CADASTRO_ARQUIVO_NOMES = {
   usuario: 'Cadastro Individual — Usuário Saúde Análise Detalhada',
   duplicidades: 'Cadastros Detalhados (Cadastros de Usuários da Saúde)'
 };
+/* O relatório "Cadastros Detalhados" (DUPLICIDADES no Power BI) é o único
+   que traz número de cadastro, equipe, microárea e telefones. Sem ele, a
+   base funciona com o CNS, mas não tem o número do cadastro — e o CNS nunca
+   deve aparecer rotulado como cadastro. */
+function sissFaltaDetalhados(settings = typeof state !== 'undefined' && state ? state.settings : null) {
+  const alvo = /Detalhados|DUPLICIDADES/i;
+  let lista = [];
+  if (settings && Array.isArray(settings.sissCadastrosFaltando)) {
+    lista = settings.sissCadastrosFaltando;
+  } else if (typeof sissFontesFaltandoCache === 'function') {
+    const cache = sissFontesFaltandoCache();
+    if (Array.isArray(cache)) lista = cache.map(chave => SISS_CADASTRO_ARQUIVO_NOMES[chave] || chave);
+  }
+  return lista.some(nome => alvo.test(String(nome || '')));
+}
+
 const SISS_REPORT_LABELS = {
   cadastro: 'Cadastro Análise Detalhada',
   saude: 'Usuário Saúde Análise Detalhada',

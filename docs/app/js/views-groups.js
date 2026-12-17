@@ -335,7 +335,7 @@ function renderGroupCommon(group) {
       <div class="participant-list">
         ${linked.map(patient => `<button class="participant-row" data-action="event-patient" data-patient="${patient.id}" type="button">
           ${avatar(patient.name, 'avatar-sm')}
-          <span><strong>${esc(patient.name)}</strong><span>Cadastro ${esc(patient.cadastro)}</span></span>
+          <span><strong>${esc(patient.name)}</strong><span>${esc(patientCadastroLabel(patient))}</span></span>
           ${icon('chevron-right')}
         </button>`).join('')}
         ${names.filter(name => !linked.some(patient => patient.name === name)).slice(0, 12).map(name => `<div class="participant-row is-static">
@@ -467,7 +467,9 @@ function carePersonRow(item, kind, group) {
         <span>
           <strong><button class="care-name-link" data-action="care-person" data-patient="${esc(person.patientId || '')}" data-group="${group.id}" type="button">${esc(person.name)}</button></strong>
           <span>${linked
-            ? `<button class="care-cadastro-copy" data-copy="${esc(linked.cadastro)}" type="button" title="Copiar somente os números do cadastro">Cadastro ${esc(linked.cadastro)} ${icon('copy')}</button>`
+            ? (linked.cadastro
+              ? `<button class="care-cadastro-copy" data-copy="${esc(linked.cadastro)}" type="button" title="Copiar somente os números do cadastro">Cadastro ${esc(linked.cadastro)} ${icon('copy')}</button>`
+              : esc(patientCadastroLabel(linked)))
             : 'Sem ficha vinculada'}${age ? ` • ${esc(age)}` : ''}</span>
           ${record.note ? `<span class="care-note-inline" title="${esc(record.note)}">${icon('info')}${esc(record.note)}</span>` : ''}
         </span>
@@ -1106,7 +1108,7 @@ function conversationView() {
           ${avatar(thread.name)}
           <span class="thread-head-copy">
             <strong>${esc(thread.name)}</strong>
-            <span>WhatsApp • ${group ? `${group.participants} participantes` : patient ? `Cadastro ${esc(patient.cadastro)}` : 'Contato da equipe'}</span>
+            <span>WhatsApp • ${group ? `${group.participants} participantes` : patient ? esc(patientCadastroLabel(patient)) : 'Contato da equipe'}</span>
           </span>
           ${patient ? `<button class="btn btn-secondary btn-sm" data-patient="${patient.id}" type="button">${icon('user')}Abrir ficha</button>` : ''}
           ${group ? `<button class="btn btn-secondary btn-sm" data-group="${group.id}" type="button">${icon('users')}Abrir grupo</button>` : ''}

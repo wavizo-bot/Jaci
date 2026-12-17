@@ -26,6 +26,7 @@ internal sealed class SissResultado
     public string Texto = "";   // agenda no formato do Acompanhamento (quando Ok)
     public string Erro = "";    // mensagem para o usuário (quando !Ok)
     public string Aviso = "";   // profissionais pedidos e não encontrados no PEC (quando Ok)
+    public string Usuario = ""; // nome de quem entrou, lido no menu inicial do SISS
     public int Agendamentos;
     public int Profissionais;
     public int Pacientes;
@@ -273,27 +274,31 @@ internal static class SissCapture
         string? erro = null;
         string csv = "";
         string aviso = "";
+        string usuario = "";
         SissJanela janela = null!;
         try
         {
             string finalCsv = "";
             string finalErro = "";
             string finalAviso = "";
+            string finalUsuario = "";
             janela = new SissJanela();
             janela.Load += delegate
             {
                 IniciarCaptura(janela, pedido,
-                    (csvOk, erroMsg, avisoMsg) =>
+                    (csvOk, erroMsg, avisoMsg, usuarioOk) =>
                     {
                         finalCsv = csvOk;
                         finalErro = erroMsg;
                         finalAviso = avisoMsg;
+                        finalUsuario = usuarioOk;
                     });
             };
             System.Windows.Forms.Application.Run(janela);
             csv = finalCsv;
             erro = finalErro;
             aviso = finalAviso;
+            usuario = finalUsuario;
         }
         finally
         {
@@ -336,15 +341,17 @@ internal static class SissCapture
             Agendamentos = contagens.Agendamentos,
             Profissionais = contagens.Profissionais,
             Pacientes = contagens.Pacientes,
-            Aviso = aviso
+            Aviso = aviso,
+            Usuario = usuario
         };
     }
 
-    private static async void IniciarCaptura(SissJanela janela, SissPedido pedido, Action<string, string, string> encerrar)
+    private static async void IniciarCaptura(SissJanela janela, SissPedido pedido, Action<string, string, string, string> encerrar)
     {
         string csvFinal = "";
         string erroFinal = "";
         string avisoFinal = "";
+        string usuarioFinal = "";
         try
         {
             string pastaUsuario = PastaUsuario();
@@ -673,6 +680,10 @@ internal static class SissCapture
                 Thread.Sleep(2000);
             }
 
+            /* O menu inicial do SISS mostra o nome de quem entrou. Ele
+               preenche a tela de identidade da primeira abertura. */
+            usuarioFinal = LerUsuario(core);
+
             /* r2 ASSISTIDO (caminhoAlvo /Relatorios): o clique do menu
                dispara o postback do ASP.NET e a navegação destrói o
                contexto JS antes do __sissRes entregar "OK" — o caminho
@@ -882,7 +893,33 @@ internal static class SissCapture
                 catch (Exception) { }
             }
         }
-        encerrar(csvFinal, erroFinal, avisoFinal);
+        encerrar(csvFinal, erroFinal, avisoFinal, usuarioFinal);
+    }
+
+    /* Lê o nome do profissional logado na página inicial do SISS. Tenta os
+       seletores conhecidos por alguns segundos e recusa valor numérico
+       (número do cartão). Nunca registra cartão, senha nem desafio. */
+    private static string LerUsuario(CoreWebView2 core)
+    {
+        string script =
+            "(function(){var s=['#UserName','#lblUserName','#lblNomeUsuario','#NomeUsuario'," +
+            "'#nomeUsuario','#UsuarioLogado','#usuarioLogado','.username','.user-name','.nome-usuario'];" +
+            "for(var i=0;i<s.length;i++){var el=document.querySelector(s[i]);if(el){" +
+            "var t=(el.textContent||'').replace(/\\s+/g,' ').trim();" +
+            "if(t&&t.length>2&&t.length<90&&!/^[0-9]+$/.test(t)){return t;}}}return '';})()";
+        DateTime ate = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < ate)
+        {
+            string nome = "";
+            try { nome = ScriptSync(core, script, 4000); } catch { }
+            nome = (nome ?? "").Trim();
+            if (nome.Length > 2)
+            {
+                return nome;
+            }
+            Thread.Sleep(600);
+        }
+        return "";
     }
 
     /* Puxa UMA fatia do CSV com AUTO-VERIFICAÇÃO: a página devolve
