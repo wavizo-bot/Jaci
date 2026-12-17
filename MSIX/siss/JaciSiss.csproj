@@ -25,6 +25,7 @@
     <Compile Include="Host.cs" />
     <Compile Include="CadastroCapture.cs" />
     <Compile Include="SissAtendimentos.cs" />
+    <Compile Include="SissSessaoCompartilhada.cs" />
   </ItemGroup>
 
   <ItemGroup>

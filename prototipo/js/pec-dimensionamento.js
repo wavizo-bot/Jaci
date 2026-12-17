@@ -911,6 +911,8 @@ function dimPecUnitDefault(project) {
   ).trim();
 }
 function dimPecAccess() {
+  const lote = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (lote && lote.user && lote.password && lote.challenge) return lote;
   const acesso = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
   return acesso && acesso.user ? acesso : null;
 }
@@ -991,6 +993,12 @@ function dimPecChunks(from, to) {
    trabalho para a que ainda não tem resultado conhecido. Inclui principal e
    apoio salvas nos dois formatos, sem exigir que a principal veja tudo. */
 function dimPecAccountCandidates(preferCode) {
+  /* Durante o lote paralelo todas as abas usam a mesma conta escolhida para
+     a sessão. Nunca troca de cartão no meio para não derrubar os cookies. */
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (loteAtivo && loteAtivo.user && loteAtivo.password && loteAtivo.challenge) {
+    return [loteAtivo];
+  }
   const lista = [];
   const vistos = new Set();
   const push = item => {
@@ -1042,11 +1050,16 @@ function dimPecAccessFor(codigo) {
 /* Lê um relatório do PEC usando a janela oculta do SissOnline. Devolve o
    texto (um bloco) ou as linhas já somadas (vários blocos); quem chama decide
    o que guardar. Se uma conta não vê o relatório, tenta a outra conta salva. */
-async function dimPecCapture(kind, onStep, unitOverride) {
+async function dimPecCapture(kind, onStep, unitOverride, acessoFixo) {
   const project = dimEnsure();
   const codigo = kind === '4' ? 'PC0004' : 'PC0005';
-  const candidatos = dimPecAccountCandidates(codigo);
-  if (!candidatos.length) {
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  /* Com conta fixa (lote paralelo) todas as tarefas usam o mesmo cartão;
+     não escolhe outra conta por conta própria. */
+  const candidatos = (acessoFixo && acessoFixo.user)
+    ? [acessoFixo]
+    : dimPecAccountCandidates(codigo);
+  if (!candidatos.length && !(loteAtivo && loteAtivo.user) && !(acessoFixo && acessoFixo.user)) {
     const antigo = dimPecAccess();
     if (antigo) candidatos.push(antigo);
   }
@@ -1065,6 +1078,7 @@ async function dimPecCapture(kind, onStep, unitOverride) {
       to: bloco.to,
       unidade,
       codigos: codigo,
+      jobKey: typeof sissProximoJob === 'function' ? sissProximoJob('pec-' + codigo.toLowerCase()) : undefined,
       onStep: mensagem => { if (typeof onStep === 'function') onStep(`${rotulo}${mensagem}`); }
     });
     const relatorio = (resposta.relatorios || []).find(item => item && item.codigo === codigo);
@@ -1080,12 +1094,43 @@ async function dimPecCapture(kind, onStep, unitOverride) {
         const texto = await capturar(acesso, blocos[0] || { from, to }, '');
         return { codigo, texto, unidade, from, to };
       }
+      /* Vários blocos do mesmo relatório podem ser lidos em abas
+         diferentes; a junção é feita na ordem cronológica dos blocos. */
+      const leituras = new Array(blocos.length);
+      const totalAbas = Math.max(1, Math.min(
+        blocos.length,
+        typeof sissConcorrenciaSiss === 'function' ? sissConcorrenciaSiss() : 1
+      ));
+      let proximo = 0;
+      const trabalhadores = [];
+      for (let t = 0; t < totalAbas; t += 1) {
+        trabalhadores.push((async () => {
+          while (true) {
+            const indice = proximo;
+            proximo += 1;
+            if (indice >= blocos.length) return;
+            const bloco = blocos[indice];
+            const rotulo = `Bloco ${indice + 1} de ${blocos.length} (${bloco.from} a ${bloco.to}) — `;
+            try {
+              const texto = await capturar(acesso, bloco, rotulo);
+              leituras[indice] = { ok: true, bloco, texto };
+            } catch (error) {
+              leituras[indice] = { ok: false, bloco, erro: String(error && error.message || error) };
+            }
+          }
+        })());
+      }
+      await Promise.all(trabalhadores);
       const linhas5 = new Map();
       const registros4 = [];
       for (let indice = 0; indice < blocos.length; indice += 1) {
-        const bloco = blocos[indice];
-        const rotulo = `Bloco ${indice + 1} de ${blocos.length} (${bloco.from} a ${bloco.to}) — `;
-        const texto = await capturar(acesso, bloco, rotulo);
+        const leitura = leituras[indice];
+        const bloco = leitura && leitura.bloco ? leitura.bloco : blocos[indice];
+        if (!leitura || !leitura.ok) {
+          throw new Error((leitura && leitura.erro)
+            || `O PEC não devolveu o ${codigo} em ${bloco.from} a ${bloco.to}.`);
+        }
+        const texto = leitura.texto;
         if (codigo === 'PC0005') {
           dimPecParse5(texto).forEach(row => {
             const atual = linhas5.get(row.code);
@@ -1216,20 +1261,32 @@ async function dimPecRunNow(kind) {
 /* Chamado pelos botões "Preencher com o SISS" e "Buscar no SISS e na equipe".
    Consulta PC0005, PC0004 e usa o histórico do Power BI já aprendido. Tudo
    em segundo plano, com a barra de progresso da lateral. */
-async function dimPecPullAll({ include4 = true, include5 = true, includePbi = true, jobId = 'dim-pec-all', skipWait = false } = {}) {
+async function dimPecPullAll({ include4 = true, include5 = true, includePbi = true, jobId = 'dim-pec-all', skipWait = false, lote = false } = {}) {
   if (!skipWait) await dimPecWaitIdle();
   if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) return false;
   const project = dimEnsure();
   if (dimPecPeriodProblem(project)) return false;
   /* Pode rodar só com a conta de apoio: qualquer conta salva que leia o
-     relatório serve, sem exigir que a principal tenha acesso. */
-  if (!dimPecAccountCandidates('PC0004').length && !dimPecAccountCandidates('PC0005').length) return false;
+     relatório serve, sem exigir que a principal tenha acesso. Uma única
+     conta é escolhida para as quatro leituras paralelas: todas as abas
+     compartilham a mesma sessão WebView2 e nunca alternam de cartão. */
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  let contaFixa = (loteAtivo && loteAtivo.user) ? loteAtivo : null;
+  if (!contaFixa && typeof sissEscolherContaUnica === 'function') {
+    contaFixa = sissEscolherContaUnica(dimPecAccess());
+  }
+  if (!contaFixa || !contaFixa.user) {
+    contaFixa = dimPecAccountCandidates('PC0005')[0]
+      || dimPecAccountCandidates('PC0004')[0]
+      || null;
+  }
+  if (!contaFixa || !contaFixa.user) return false;
   dimPecBusy = true;
   if (typeof jaciJobStart === 'function') jaciJobStart(jobId, 'Buscando os relatórios do PEC');
   const passo = mensagem => {
     if (typeof jaciJobUpdate === 'function') jaciJobUpdate(jobId, null, mensagem);
   };
-  if (!skipWait && typeof sissAguardarLeituraLivre === 'function') {
+  if (!skipWait && !lote && typeof sissAguardarLeituraLivre === 'function') {
     await sissAguardarLeituraLivre(() => passo('Aguardando a leitura do SISS que já está em andamento…'));
   }
   const falhas = [];
@@ -1238,49 +1295,116 @@ async function dimPecPullAll({ include4 = true, include5 = true, includePbi = tr
   const lembrarErro = (codigo, erro) => {
     if (typeof sissReportRemember === 'function') sissReportRemember(codigo, { erro: String(erro || '').slice(0, 140) });
   };
+  const coletas = {};
   try {
+    /* PC0005, PC0004, Power BI e os relatórios novos são independentes: as
+       abas leem em paralelo, cada uma no seu login já compartilhado. A
+       coleta não altera o projeto; a gravação acontece depois, em ordem. */
+    const tarefas = [];
     if (include5) {
-      try {
-        passo('Lendo o PC0005 — procedimentos e quantidades…');
-        dimPecStore(await dimPecCapture('5', passo));
-        itens.PC0005 = true;
-        lidos += 1;
-      } catch (error) {
-        const motivo = String(error && error.message || error);
+      tarefas.push((async () => {
+        try {
+          passo('Lendo o PC0005 — procedimentos e quantidades…');
+          coletas.PC0005 = { ok: true, captura: await dimPecCapture('5', passo, null, contaFixa) };
+        } catch (error) {
+          coletas.PC0005 = { ok: false, erro: String(error && error.message || error) };
+        }
+      })());
+    }
+    if (include4) {
+      tarefas.push((async () => {
+        try {
+          passo('Lendo o PC0004 — pessoas por procedimento…');
+          coletas.PC0004 = { ok: true, captura: await dimPecCapture('4', passo, null, contaFixa) };
+        } catch (error) {
+          coletas.PC0004 = { ok: false, erro: String(error && error.message || error) };
+        }
+      })());
+    }
+    if (includePbi) {
+      tarefas.push((async () => {
+        try {
+          passo('Lendo o Power BI — procedimentos por profissional…');
+          coletas.PROCEDIMENTOS = { ok: true, captura: await dimPbiCapturarProcedimentosSiss(passo, contaFixa) };
+        } catch (error) {
+          coletas.PROCEDIMENTOS = { ok: false, erro: String(error && error.message || error) };
+        }
+      })());
+      tarefas.push((async () => {
+        try {
+          passo('Lendo o Power BI — tempo de admissão e diagnósticos…');
+          coletas.EXTRAS = { ok: true, captura: await dimPbiCapturarExtrasSiss(passo, contaFixa) };
+        } catch (error) {
+          coletas.EXTRAS = { ok: false, erro: String(error && error.message || error) };
+        }
+      })());
+    }
+    await Promise.all(tarefas);
+
+    if (include5) {
+      const coleta = coletas.PC0005 || { ok: false, erro: 'leitura não concluída' };
+      if (coleta.ok) {
+        try {
+          dimPecStore(coleta.captura);
+          itens.PC0005 = true;
+          lidos += 1;
+        } catch (error) {
+          const motivo = String(error && error.message || error);
+          itens.PC0005 = false;
+          falhas.push(`PC0005: ${motivo}`);
+          lembrarErro('PC0005', motivo);
+        }
+      } else {
+        const motivo = String(coleta.erro || 'leitura não concluída');
         itens.PC0005 = false;
         falhas.push(`PC0005: ${motivo}`);
         lembrarErro('PC0005', motivo);
       }
     }
     if (include4) {
-      try {
-        passo('Lendo o PC0004 — pessoas por procedimento…');
-        dimPecStore(await dimPecCapture('4', passo));
-        itens.PC0004 = true;
-        lidos += 1;
-      } catch (error) {
-        const motivo = String(error && error.message || error);
+      const coleta = coletas.PC0004 || { ok: false, erro: 'leitura não concluída' };
+      if (coleta.ok) {
+        try {
+          dimPecStore(coleta.captura);
+          itens.PC0004 = true;
+          lidos += 1;
+        } catch (error) {
+          const motivo = String(error && error.message || error);
+          itens.PC0004 = false;
+          falhas.push(`PC0004: ${motivo}`);
+          lembrarErro('PC0004', motivo);
+        }
+      } else {
+        const motivo = String(coleta.erro || 'leitura não concluída');
         itens.PC0004 = false;
         falhas.push(`PC0004: ${motivo}`);
         lembrarErro('PC0004', motivo);
       }
     }
     if (includePbi) {
-      try {
-        passo('Lendo o Power BI — procedimentos por profissional…');
-        await dimPbiFromSiss(passo);
-        itens.PROCEDIMENTOS = true;
-        lidos += 1;
-      } catch (error) {
-        const motivo = String(error && error.message || error);
+      const coletaProc = coletas.PROCEDIMENTOS || { ok: false, erro: 'leitura não concluída' };
+      if (coletaProc.ok) {
+        try {
+          dimPbiAplicarProcedimentosSiss(coletaProc.captura);
+          itens.PROCEDIMENTOS = true;
+          lidos += 1;
+        } catch (error) {
+          const motivo = String(error && error.message || error);
+          itens.PROCEDIMENTOS = false;
+          falhas.push(`Power BI: ${motivo}`);
+          lembrarErro('PROCEDIMENTOS', motivo);
+        }
+      } else {
+        const motivo = String(coletaProc.erro || 'leitura não concluída');
         itens.PROCEDIMENTOS = false;
         falhas.push(`Power BI: ${motivo}`);
         lembrarErro('PROCEDIMENTOS', motivo);
       }
       dimPbiExtrasUltimo = { tempo: false, admissoes: false, faltando: [] };
       try {
-        passo('Lendo o Power BI — tempo de admissão e diagnósticos…');
-        await dimPbiExtrasFromSiss(passo);
+        const coletaExtra = coletas.EXTRAS || { ok: false, erro: 'leitura não concluída' };
+        if (!coletaExtra.ok) throw new Error(coletaExtra.erro || 'O SissOnline não devolveu os relatórios novos.');
+        dimPbiAplicarExtrasSiss(coletaExtra.captura);
         const tempoOk = Boolean(dimPbiExtrasUltimo && dimPbiExtrasUltimo.tempo);
         const admissoesOk = Boolean(dimPbiExtrasUltimo && dimPbiExtrasUltimo.admissoes);
         itens['TEMPO-AMB'] = tempoOk;
@@ -1343,7 +1467,13 @@ function dimPecAutoFromButtons(scope) {
   dimPecEnfileirar('Relatórios do PEC', () => dimPecAutoFromButtonsNow(scope));
 }
 async function dimPecAutoFromButtonsNow(scope, options = {}) {
-  const ok = await dimPecPullAll({ include4: true, include5: true, jobId: 'dim-pec-all', skipWait: Boolean(options && options.skipWait) });
+  const ok = await dimPecPullAll({
+    include4: true,
+    include5: true,
+    jobId: 'dim-pec-all',
+    skipWait: Boolean(options && options.skipWait),
+    lote: Boolean(options && options.lote)
+  });
   if (!ok) return false;
   const project = dimEnsure();
   const historico = project.source && project.source.pbi ? project.source.pbi : null;
@@ -1616,9 +1746,9 @@ function dimTempoAmbRows(texto) {
   return rows;
 }
 
-function dimPbiStoreTempoAmb(texto, arquivo) {
+function dimPbiStoreTempoAmb(texto, arquivo, rowsPreparadas) {
   const projeto = dimEnsure();
-  const rows = dimTempoAmbRows(texto);
+  const rows = Array.isArray(rowsPreparadas) ? rowsPreparadas : dimTempoAmbRows(texto);
   const porCodigo = {};
   const porEspecialidade = {};
   rows.forEach(row => {
@@ -1793,9 +1923,9 @@ function dimAdmissoesRows(texto) {
   return rows;
 }
 
-function dimPbiStoreAdmissoes(texto, arquivo) {
+function dimPbiStoreAdmissoes(texto, arquivo, rowsPreparadas) {
   const project = dimEnsure();
-  const rows = dimAdmissoesRows(texto);
+  const rows = Array.isArray(rowsPreparadas) ? rowsPreparadas : dimAdmissoesRows(texto);
   const catalogo = {
     at: new Date().toISOString(),
     file: arquivo || 'SissOnline',
@@ -1846,11 +1976,13 @@ function dimPbiStoreAdmissoes(texto, arquivo) {
   return aplicados;
 }
 
-/* Busca os dois relatórios novos na mesma sessão do SissOnline. */
-async function dimPbiExtrasFromSiss(onStep) {
+async function dimPbiCapturarExtrasSiss(onStep, acessoFixo) {
   if (typeof sissNativeCadastros !== 'function') throw new Error('Esta versão não sabe buscar o Power BI dentro do SissOnline.');
-  const candidatos = dimPecAccountCandidates('extras');
-  if (!candidatos.length) {
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  const candidatos = (acessoFixo && acessoFixo.user)
+    ? [acessoFixo]
+    : dimPecAccountCandidates('extras');
+  if (!candidatos.length && !(loteAtivo && loteAtivo.user) && !(acessoFixo && acessoFixo.user)) {
     const principal = dimPecAccess();
     if (principal) candidatos.push(principal);
     const apoio = typeof sissExtraLoad === 'function' ? sissExtraLoad() : null;
@@ -1863,50 +1995,88 @@ async function dimPbiExtrasFromSiss(onStep) {
   const falhas = [];
   let achouTempo = false;
   let achouAdmissoes = false;
+  let tempo = null;
+  let admissoes = null;
   for (const acesso of candidatos) {
     if (achouTempo && achouAdmissoes) break;
+    const rotuloConta = typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta';
     try {
       const resposta = await sissNativeCadastros({
         user: acesso.user,
         password: acesso.password,
         challenge: acesso.challenge,
         alvo: 'extras',
+        jobKey: typeof sissProximoJob === 'function' ? sissProximoJob('pbi-extra') : undefined,
         onStep
       });
       const arquivos = (resposta && resposta.arquivos) || [];
-      const tempo = arquivos.find(item => /tempo/i.test(String(item.chave || '')));
-      const admissoes = arquivos.find(item => /admiss/i.test(String(item.chave || '')));
-      if (!achouTempo && tempo && tempo.texto) {
-        dimPbiStoreTempoAmb(tempo.texto, 'SissOnline • tempo de admissão');
-        achouTempo = true;
-        if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'tempoAmb', true);
+      const arqTempo = arquivos.find(item => /tempo/i.test(String(item.chave || '')));
+      const arqAdmissoes = arquivos.find(item => /admiss/i.test(String(item.chave || '')));
+      if (!achouTempo && arqTempo && arqTempo.texto) {
+        try {
+          const rows = dimTempoAmbRows(arqTempo.texto);
+          tempo = { texto: arqTempo.texto, arquivo: 'SissOnline • tempo de admissão', rows, user: acesso.user };
+          achouTempo = true;
+        } catch (error) {
+          falhas.push(`${rotuloConta}: ${String(error && error.message || error)}`);
+        }
       }
-      if (!achouAdmissoes && admissoes && admissoes.texto) {
-        dimPbiStoreAdmissoes(admissoes.texto, 'SissOnline • admissões');
-        achouAdmissoes = true;
-        if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'admissoes', true);
+      if (!achouAdmissoes && arqAdmissoes && arqAdmissoes.texto) {
+        try {
+          const rows = dimAdmissoesRows(arqAdmissoes.texto);
+          admissoes = { texto: arqAdmissoes.texto, arquivo: 'SissOnline • admissões', rows, user: acesso.user };
+          achouAdmissoes = true;
+        } catch (error) {
+          falhas.push(`${rotuloConta}: ${String(error && error.message || error)}`);
+        }
       }
       if (!achouTempo || !achouAdmissoes) {
         const faltando = (resposta && resposta.info && resposta.info.faltando) || [];
-        falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: ${!achouTempo && !achouAdmissoes ? 'sem as tabelas novas' : 'faltou ' + [!achouTempo ? 'tempo de admissão' : '', !achouAdmissoes ? 'admissões' : ''].filter(Boolean).join(' e ')}${faltando.length ? ' (' + faltando.join(', ') + ')' : ''}`);
+        falhas.push(`${rotuloConta}: ${!achouTempo && !achouAdmissoes ? 'sem as tabelas novas' : 'faltou ' + [!achouTempo ? 'tempo de admissão' : '', !achouAdmissoes ? 'admissões' : ''].filter(Boolean).join(' e ')}${faltando.length ? ' (' + faltando.join(', ') + ')' : ''}`);
       }
     } catch (error) {
-      falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: ${String(error && error.message || error)}`);
+      falhas.push(`${rotuloConta}: ${String(error && error.message || error)}`);
     }
   }
+  return { tempo, admissoes, falhas };
+}
+
+function dimPbiAplicarExtrasSiss(captura) {
+  let achouTempo = false;
+  let achouAdmissoes = false;
+  if (captura && captura.tempo && captura.tempo.texto) {
+    dimPbiStoreTempoAmb(captura.tempo.texto, captura.tempo.arquivo, captura.tempo.rows);
+    achouTempo = true;
+    if (captura.tempo.user && typeof sissMarkCapability === 'function') {
+      sissMarkCapability(captura.tempo.user, 'tempoAmb', true);
+    }
+  }
+  if (captura && captura.admissoes && captura.admissoes.texto) {
+    dimPbiStoreAdmissoes(captura.admissoes.texto, captura.admissoes.arquivo, captura.admissoes.rows);
+    achouAdmissoes = true;
+    if (captura.admissoes.user && typeof sissMarkCapability === 'function') {
+      sissMarkCapability(captura.admissoes.user, 'admissoes', true);
+    }
+  }
+  const falhas = captura && Array.isArray(captura.falhas) ? captura.falhas.slice() : [];
   dimPbiExtrasUltimo = { tempo: achouTempo, admissoes: achouAdmissoes, faltando: falhas.slice() };
   const lidos = (achouTempo ? 1 : 0) + (achouAdmissoes ? 1 : 0);
   if (lidos) return lidos;
   throw new Error(falhas.join(' • ') || 'O SissOnline não devolveu os relatórios novos.');
 }
 
-/* Busca o painel “MONITORAMENTO DE PROCEDIMENTOS LANÇADOS” dentro do
-   SissOnline, na mesma sessão usada pelo PEC. O C# abre o relatório e
-   exporta a tabela; aqui a gente só converte o CSV. */
-async function dimPbiFromSiss(onStep) {
+/* Busca os dois relatórios novos na mesma sessão do SissOnline. */
+async function dimPbiExtrasFromSiss(onStep) {
+  return dimPbiAplicarExtrasSiss(await dimPbiCapturarExtrasSiss(onStep));
+}
+
+async function dimPbiCapturarProcedimentosSiss(onStep, acessoFixo) {
   if (typeof sissNativeCadastros !== 'function') throw new Error('Esta versão não sabe buscar o Power BI dentro do SissOnline.');
-  const candidatos = dimPecAccountCandidates('procedimentos');
-  if (!candidatos.length) {
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  const candidatos = (acessoFixo && acessoFixo.user)
+    ? [acessoFixo]
+    : dimPecAccountCandidates('procedimentos');
+  if (!candidatos.length && !(loteAtivo && loteAtivo.user) && !(acessoFixo && acessoFixo.user)) {
     const principal = dimPecAccess();
     if (principal) candidatos.push(principal);
     /* O cartão da agenda pode não ver o painel de procedimentos. Quando o
@@ -1926,6 +2096,7 @@ async function dimPbiFromSiss(onStep) {
         password: acesso.password,
         challenge: acesso.challenge,
         alvo: 'procedimentos',
+        jobKey: typeof sissProximoJob === 'function' ? sissProximoJob('pbi-proc') : undefined,
         onStep
       });
       const arquivos = (resposta && resposta.arquivos) || [];
@@ -1939,14 +2110,32 @@ async function dimPbiFromSiss(onStep) {
         continue;
       }
       const raw = dimPbiRowsFromTable(dimPbiCsvRows(arquivo.texto));
-      const total = dimPbiStoreRaw(raw, 'SissOnline • procedimentos');
-      if (typeof sissMarkCapability === 'function') sissMarkCapability(acesso.user, 'procedimentos', true);
-      return total;
+      if (!dimPbiSummary(raw).length) {
+        falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: a exportação não trouxe procedimentos reconhecíveis`);
+        continue;
+      }
+      return { raw, file: 'SissOnline • procedimentos', user: acesso.user };
     } catch (error) {
       falhas.push(`${typeof sissMaskUser === 'function' ? sissMaskUser(acesso.user) : 'conta'}: ${String(error && error.message || error)}`);
     }
   }
   throw new Error(falhas.join(' • ') || 'O SissOnline não devolveu a tabela de procedimentos.');
+}
+
+function dimPbiAplicarProcedimentosSiss(captura) {
+  if (!captura) throw new Error('O SissOnline não devolveu a tabela de procedimentos.');
+  const total = dimPbiStoreRaw(captura.raw, captura.file);
+  if (captura.user && typeof sissMarkCapability === 'function') {
+    sissMarkCapability(captura.user, 'procedimentos', true);
+  }
+  return total;
+}
+
+/* Busca o painel “MONITORAMENTO DE PROCEDIMENTOS LANÇADOS” dentro do
+   SissOnline, na mesma sessão usada pelo PEC. O C# abre o relatório e
+   exporta a tabela; aqui a gente só converte o CSV. */
+async function dimPbiFromSiss(onStep) {
+  return dimPbiAplicarProcedimentosSiss(await dimPbiCapturarProcedimentosSiss(onStep));
 }
 
 function dimPbiRunFromSiss() {

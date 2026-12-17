@@ -82,6 +82,21 @@ namespace AcompanhamentoConsultas
             catch { return ""; }
         }
 
+        /* Fecha a janela keeper da sessão compartilhada. A próxima leitura
+           faz login de novo. */
+        public static string EncerrarSessaoSiss()
+        {
+            try
+            {
+                SissSessaoCompartilhada.Encerrar();
+                return "ok";
+            }
+            catch (Exception ex)
+            {
+                return Erro(ex.Message);
+            }
+        }
+
         /* Entra no SissOnline na MESMA sessão WebView2 informada, usando o
            cartão/senha/desafio que o Jaci guarda neste computador, e escolhe
            a unidade quando o site pede. É o mesmo login da captura de agenda.
@@ -95,6 +110,10 @@ namespace AcompanhamentoConsultas
                 if (mapa == null)
                 {
                     return Erro("O desafio do cartão não está completo (16 células).");
+                }
+                if (SissSessaoCompartilhada.AnexarSeAtiva(core, cartao, senha))
+                {
+                    return "ok";
                 }
                 JaciCadastroBridge.Entrar(core, cartao, senha, mapa);
                 try { Thread.Sleep(1400); } catch { }

@@ -41,6 +41,8 @@ function sissExtraClear() {
 }
 
 function sissAcessoDoCadastro() {
+  const lote = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (lote && lote.user && lote.password && lote.challenge) return lote;
   const extra = sissExtraLoad();
   const principal = typeof sissAccessLoad === 'function' ? sissAccessLoad() : null;
   const completo = item => item && typeof sissAccessComplete === 'function' && sissAccessComplete(item);
@@ -111,6 +113,11 @@ const SISS_CAD_AQUIVOS = ['cadastro', 'condicoes', 'usuario', 'duplicidades'];
 /* Contas disponíveis para cadastros, ordenadas pelo que já provaram ver:
    a conta que dá menos trabalho (vê os dois relatórios) é tentada primeiro. */
 function sissContasCadastroList(acessoInicial) {
+  /* No lote paralelo existe UMA conta só para todas as abas. */
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (loteAtivo && loteAtivo.user && loteAtivo.password && loteAtivo.challenge) {
+    return [loteAtivo];
+  }
   const lista = [];
   const vistos = new Set();
   const push = item => {
@@ -179,6 +186,8 @@ function sissCadastroCapsMarcar(acesso, arquivosResposta, faltandoInfo) {
 /* Alguma conta salva ainda pode completar o que falta? Contas com a
    capacidade marcada como falsa para todo o tipo pendente não são chamadas. */
 function sissHaContaParaCadastros(necessarias) {
+  const lote = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (lote && lote.user && lote.password && lote.challenge) return true;
   const lista = [];
   const vistos = new Set();
   const push = item => {
@@ -375,6 +384,14 @@ async function sissBaixarCadastrosSilenciosoAgora(acessoInicial, hooks = {}) {
   if (typeof jaciJobStart === 'function') jaciJobStart('cadastros', 'Cadastros do SISS');
 
   const contas = sissContasCadastroList(acessoInicial);
+  /* No lote paralelo existe UMA conta só para todas as abas: trocar de
+     cartão no meio derrubaria a sessão compartilhada dos atendimentos e do
+     dimensionamento. */
+  const loteAtivo = typeof sissAcessoLote === 'function' ? sissAcessoLote() : null;
+  if (loteAtivo && loteAtivo.user && loteAtivo.password && loteAtivo.challenge) {
+    contas.length = 0;
+    contas.push(loteAtivo);
+  }
   const necessarias = new Set(hooks && hooks.force ? SISS_CAD_AQUIVOS.slice() : await sissCadastrosPendentesChaves());
   const contaBloqueada = acesso => {
     const capsConta = acesso.caps && typeof acesso.caps === 'object' ? acesso.caps : {};
@@ -565,6 +582,8 @@ async function sissAplicarBaixados() {
    conforme o perfil). Antes de pedir outro cartão, tenta o outro acesso já
    guardado; só então mostra o formulário. */
 function sissPedirOutroAcesso(motivo = '') {
+  /* Trocar de cartão no meio do lote derrubaria a sessão das outras abas. */
+  if (typeof sissEmLoteSessao === 'function' && sissEmLoteSessao()) return;
   const salvo = sissOutroAcessoSalvo();
   if (salvo) {
     sissRodarDownload(salvo, sissAlvoFaltante());

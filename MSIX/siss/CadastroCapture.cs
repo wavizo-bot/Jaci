@@ -295,13 +295,16 @@ namespace AcompanhamentoConsultas
             new[] { "admissoes", RelatorioAdmissoes, "CONSOLIDADO", "" }
         };
 
-        private static string _log = "";
-        private static string _unidade = "";
-        private static string _usuario = "";
+        /* Cada operação roda na própria thread STA. O estado de execução
+           fica nesta thread para duas leituras simultâneas (abas diferentes)
+           não trocarem log, unidade ou usuário uma da outra. */
+        [ThreadStatic] private static string _log;
+        [ThreadStatic] private static string _unidade;
+        [ThreadStatic] private static string _usuario;
 
         private static void Logar(string mensagem)
         {
-            if (_log.Length == 0) return;
+            if (string.IsNullOrEmpty(_log)) return;
             try
             {
                 File.AppendAllText(_log,
@@ -321,6 +324,8 @@ namespace AcompanhamentoConsultas
         {
             resultado = new JaciCadastroResultado();
             _usuario = "";
+            _unidade = "";
+            _log = null;
 
             string caminhoLog = Path.Combine(Path.GetTempPath(), "jaci-cadastros.log");
             if (Environment.GetEnvironmentVariable("JACI_CAD_LOG") == "1")
@@ -340,8 +345,10 @@ namespace AcompanhamentoConsultas
             }
 
             SissJanela janela = null;
+            IDisposable sessao = null;
             try
             {
+                sessao = SissSessaoCompartilhada.Adquirir(cartao, senha, desafio);
                 janela = new SissJanela();
                 SissJanela form = janela;
                 JaciCadastroResultado saida = resultado;
@@ -356,6 +363,7 @@ namespace AcompanhamentoConsultas
             }
             finally
             {
+                try { sessao?.Dispose(); } catch { }
                 try { janela?.Dispose(); } catch { }
             }
 
@@ -423,8 +431,8 @@ namespace AcompanhamentoConsultas
                     ev.Cancel = true;
                 };
 
-                Entrar(core, cartao, senha, mapa);
-                Logar("login concluido");
+                SissSessaoCompartilhada.Anexar(core);
+                Logar("sessao anexada");
 
                 ListarERelatorios(core, alvo, resultado);
                 resultado.Ok = true;

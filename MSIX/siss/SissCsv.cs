@@ -1,3 +1,4 @@
+#nullable enable annotations
 using System.Text;
 using System.Text.RegularExpressions;
 

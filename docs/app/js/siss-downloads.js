@@ -681,6 +681,142 @@ async function sissAguardarLeituraLivre(onWait) {
   }
 }
 
+/* Lote paralelo da primeira carga: uma conta e uma sessão WebView2 para
+   cadastros, atendimentos e dimensionamento. Assim que o login/agenda termina,
+   as três frentes começam juntas; o plano inicial depois só espera o que já
+   está rodando em vez de começar tudo de novo. */
+let sissLoteParalelo = null;
+
+function sissLoteParaleloAtivo() {
+  return Boolean(sissLoteParalelo && sissLoteParalelo.ativo);
+}
+
+/* Inicia as tarefas pesadas que não dependem da base de cadastros em
+   segundo plano, depois de fixar a conta única do lote. Devolve o lote (ou
+   null quando a ponte nativa não está disponível, como na prévia). */
+async function sissIniciarCargaEmParalelo(acesso, unit, hooks = {}) {
+  if (sissLoteParalelo && sissLoteParalelo.ativo) {
+    sissLoteParalelo.participantes = (sissLoteParalelo.participantes || 1) + 1;
+    return sissLoteParalelo;
+  }
+  if (typeof sissNativeAvailable !== 'function' || !sissNativeAvailable()) return null;
+  if (typeof sissAccessComplete === 'function' && !sissAccessComplete(acesso)) return null;
+  const lote = {
+    ativo: true,
+    participantes: 1,
+    inicio: Date.now(),
+    conta: null,
+    tarefas: {},
+    aviso: hooks && typeof hooks.onStep === 'function' ? hooks.onStep : null
+  };
+  sissLoteParalelo = lote;
+  if (typeof sissIniciarLoteSessao === 'function') {
+    try { lote.conta = await sissIniciarLoteSessao(acesso) || acesso || null; }
+    catch (error) { lote.conta = acesso || null; }
+  } else {
+    lote.conta = acesso || null;
+  }
+  const conta = lote.conta || acesso;
+  if (!conta || !conta.user) return lote;
+  const hoje = typeof TODAY !== 'undefined' ? TODAY : new Date().toISOString().slice(0, 10);
+  const avisoLote = (texto) => { try { if (typeof lote.aviso === 'function') lote.aviso(texto); } catch { /* segue */ } };
+
+  /* Atendimentos: mesmos 3 meses do plano, agora em paralelo com os cadastros. */
+  if (typeof sissBaixarAtendimentos === 'function') {
+    const recente = !hooks.force && typeof sissAtendimentosRecente === 'function' && sissAtendimentosRecente(12);
+    if (recente) {
+      lote.tarefas.atendimentos = {
+        promise: Promise.resolve({ ok: true, pulado: true, motivo: 'recente' }),
+        inicio: Date.now()
+      };
+    } else {
+      const atdDe = typeof sissDiscoveryAddDays === 'function' ? sissDiscoveryAddDays(hoje, -92) : hoje;
+      const atdInicio = Date.now();
+      lote.tarefas.atendimentos = {
+        inicio: atdInicio,
+        promise: (async () => {
+          try {
+            const lidos = await sissBaixarAtendimentos({
+              from: atdDe,
+              to: hoje,
+              onStep: mensagem => avisoLote(`Atendimentos: ${mensagem}`)
+            });
+            return { ok: true, lidos, ms: Date.now() - atdInicio, periodo: `${atdDe} a ${hoje}` };
+          } catch (error) {
+            return {
+              ok: false,
+              erro: String(error && error.message || error).slice(0, 160),
+              ms: Date.now() - atdInicio,
+              periodo: `${atdDe} a ${hoje}`
+            };
+          }
+        })()
+      };
+    }
+  }
+
+  /* Dimensionamento: PC0005, PC0004 e Power BI também não dependem da base. */
+  if (typeof dimPecAutoFromButtonsNow === 'function') {
+    const ocupado = typeof dimPecBusy !== 'undefined' && dimPecBusy;
+    if (ocupado) {
+      lote.tarefas.dimensionamento = {
+        promise: Promise.resolve({ ok: false, pulado: true, ocupado: true }),
+        inicio: Date.now()
+      };
+    } else {
+      const dimInicio = Date.now();
+      lote.tarefas.dimensionamento = {
+        inicio: dimInicio,
+        promise: (async () => {
+          try {
+            await dimPecAutoFromButtonsNow('production', { skipWait: true, lote: true });
+            const ultimo = typeof dimPecUltimoResultado !== 'undefined' && dimPecUltimoResultado
+              ? {
+                  at: dimPecUltimoResultado.at,
+                  lidos: Number(dimPecUltimoResultado.lidos) || 0,
+                  itens: { ...(dimPecUltimoResultado.itens || {}) },
+                  falhas: (dimPecUltimoResultado.falhas || []).slice()
+                }
+              : null;
+            return { ok: true, ultimo, ms: Date.now() - dimInicio };
+          } catch (error) {
+            return { ok: false, erro: String(error && error.message || error).slice(0, 160), ms: Date.now() - dimInicio };
+          }
+        })()
+      };
+    }
+  }
+  return lote;
+}
+
+/* Entrega uma tarefa pré-iniciada para o plano (uma vez só). */
+function sissLotePegarTarefa(nome) {
+  const lote = sissLoteParalelo;
+  if (!lote || !lote.ativo || !lote.tarefas) return null;
+  const tarefa = lote.tarefas[nome];
+  if (!tarefa || tarefa.consumida) return null;
+  tarefa.consumida = true;
+  return tarefa;
+}
+
+/* Encerra o lote depois que todas as tarefas pré-iniciadas terminarem; só
+   então libera a conta única para ações avulsas voltarem a escolher contas. */
+async function sissFinalizarCargaEmParalelo() {
+  const lote = sissLoteParalelo;
+  if (!lote) return;
+  lote.participantes = Math.max(0, (lote.participantes || 1) - 1);
+  if (lote.participantes > 0) return;
+  lote.ativo = false;
+  const pendentes = Object.keys(lote.tarefas || {})
+    .map(nome => lote.tarefas[nome] && lote.tarefas[nome].promise)
+    .filter(Boolean);
+  if (pendentes.length) {
+    try { await Promise.allSettled(pendentes); } catch { /* segue */ }
+  }
+  if (sissLoteParalelo === lote) sissLoteParalelo = null;
+  if (typeof sissFinalizarLoteSessao === 'function') sissFinalizarLoteSessao();
+}
+
 function sissPlanoInicial(options = {}) {
   return sissPlanoNaFila(() => sissPlanoInicialAgora(options));
 }
@@ -845,7 +981,37 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
        passo falhar; a próxima abertura tenta de novo. Depois da primeira
        abertura, os atendimentos podem já ter vindo em segundo plano. */
     let atendimentosOk = false;
-    if (typeof sissBaixarAtendimentos === 'function') {
+    const atendimentosPre = typeof sissLotePegarTarefa === 'function' ? sissLotePegarTarefa('atendimentos') : null;
+    if (atendimentosPre) {
+      aviso(etapa(3, 'Os atendimentos já estão sendo baixados em paralelo…'), 62);
+      const resultado = await atendimentosPre.promise;
+      if (cancelado()) return { ok: false, cancelado: true };
+      if (resultado && resultado.ok) {
+        atendimentosOk = true;
+        if (resultado.pulado) {
+          aviso(etapa(3, 'Os atendimentos já estão neste computador (baixados há pouco).'), 70);
+          operacao.etapa('atendimentos pulados: baixados nas últimas 12 h');
+        } else {
+          const lidos = resultado.lidos || {};
+          if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('atendimentos', Number(resultado.ms) || 0);
+          aviso(etapa(3, `Atendimentos recebidos em paralelo (${Number(lidos.novos || 0).toLocaleString('pt-BR')} linhas).`), 70);
+          operacao.etapa(`atendimentos recebidos (${Number(lidos && lidos.novos || 0).toLocaleString('pt-BR')} linhas)`, {
+            ms: resultado.ms,
+            etapas: lidos && lidos.etapas,
+            etapasOk: lidos && lidos.etapasOk,
+            falhas: lidos && lidos.relatoriosFalhos,
+            paralelo: true
+          });
+        }
+      } else {
+        const motivo = String(resultado && resultado.erro || 'leitura não concluída').slice(0, 160);
+        aviso(etapa(3, `Os atendimentos não vieram agora: ${motivo}`), 70);
+        diagAviso('siss', 'Os atendimentos não vieram nesta carga', {
+          erro: motivo,
+          periodo: resultado && resultado.periodo
+        });
+      }
+    } else if (typeof sissBaixarAtendimentos === 'function') {
       const atendimentosRecentes = !force && typeof sissAtendimentosRecente === 'function' && sissAtendimentosRecente(12);
       if (atendimentosRecentes) {
         aviso(etapa(3, 'Os atendimentos já estão neste computador (baixados há pouco).'), 70);
@@ -884,39 +1050,60 @@ async function sissPlanoInicialAgora({ force = false, skipCadastros = false, per
     let dimItens = {};
     let dimFalhas = [];
     if (cancelado()) return { ok: false, cancelado: true };
-    const dimOcupado = typeof dimPecBusy !== 'undefined' && dimPecBusy;
-    if (typeof dimPecAutoFromButtonsNow === 'function') {
+    const resumirDimensionamento = (inicioDim, ultimo) => {
+      if (ultimo) {
+        dimItens = { ...(ultimo.itens || {}) };
+        dimFalhas = (ultimo.falhas || []).slice();
+        dimensionamentoOk = Number(ultimo.lidos) > 0;
+      } else {
+        dimensionamentoOk = false;
+      }
+      const dimCodigos = ['PC0004', 'PC0005', 'PROCEDIMENTOS', 'TEMPO-AMB', 'ADMISSOES'];
+      const dimEntregues = dimCodigos.filter(code => dimItens[code] === true);
+      const dimFaltandoCodigos = dimCodigos.filter(code => dimItens[code] !== true);
+      dimensionamentoCompleto = dimFaltandoCodigos.length === 0 && !dimFalhas.length;
+      if (dimensionamentoOk) {
+        aviso(etapa(4, dimensionamentoCompleto
+          ? 'Relatórios do dimensionamento concluídos.'
+          : `Dimensionamento parcial: ${dimEntregues.length} de 5 relatórios.`), 96);
+      } else {
+        aviso(etapa(4, 'Os relatórios do dimensionamento não vieram agora; o Jaci tenta de novo depois.'), 90);
+        diagAviso('siss', 'O dimensionamento não veio nesta carga', { falhas: dimFalhas.slice(0, 4) });
+      }
+      operacao.etapa(dimensionamentoCompleto ? 'dimensionamento completo' : (dimensionamentoOk ? 'dimensionamento parcial' : 'dimensionamento não veio'), {
+        ms: Date.now() - inicioDim,
+        itens: dimEntregues.join(', '),
+        faltando: dimFaltandoCodigos.slice(0, 5),
+        falhas: dimFalhas.slice(0, 3)
+      });
+    };
+    const dimPre = typeof sissLotePegarTarefa === 'function' ? sissLotePegarTarefa('dimensionamento') : null;
+    if (dimPre) {
+      aviso(etapa(4, 'Os relatórios do dimensionamento já estão sendo baixados em paralelo…'), 78);
+      const resultado = await dimPre.promise;
+      if (cancelado()) return { ok: false, cancelado: true };
+      if (resultado && resultado.ocupado) {
+        aviso(etapa(4, 'O dimensionamento já está sendo baixado em outra janela do Jaci.'), 90);
+      } else if (resultado && resultado.ok) {
+        if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('dimensionamento', Number(resultado.ms) || 0);
+        resumirDimensionamento(Date.now() - (Number(resultado.ms) || 0), resultado.ultimo || null);
+      } else {
+        const motivo = String(resultado && resultado.erro || 'leitura não concluída').slice(0, 160);
+        aviso(etapa(4, `O dimensionamento não terminou agora: ${motivo}`), 90);
+        diagAviso('siss', 'O dimensionamento não veio nesta carga', { erro: motivo });
+      }
+    } else if (typeof dimPecAutoFromButtonsNow === 'function') {
+      const dimOcupado = typeof dimPecBusy !== 'undefined' && dimPecBusy;
       if (!dimOcupado) {
         aviso(etapa(4, 'Baixando os relatórios do dimensionamento…'), 78);
         try {
           const inicioDim = Date.now();
           await dimPecAutoFromButtonsNow('production', { skipWait: true });
           if (typeof sissRegistrarTempo === 'function') sissRegistrarTempo('dimensionamento', Date.now() - inicioDim);
-          if (typeof dimPecUltimoResultado !== 'undefined' && dimPecUltimoResultado) {
-            dimItens = { ...(dimPecUltimoResultado.itens || {}) };
-            dimFalhas = (dimPecUltimoResultado.falhas || []).slice();
-            dimensionamentoOk = Number(dimPecUltimoResultado.lidos) > 0;
-          } else {
-            dimensionamentoOk = false;
-          }
-          const dimCodigos = ['PC0004', 'PC0005', 'PROCEDIMENTOS', 'TEMPO-AMB', 'ADMISSOES'];
-          const dimEntregues = dimCodigos.filter(code => dimItens[code] === true);
-          const dimFaltandoCodigos = dimCodigos.filter(code => dimItens[code] !== true);
-          dimensionamentoCompleto = dimFaltandoCodigos.length === 0 && !dimFalhas.length;
-          if (dimensionamentoOk) {
-            aviso(etapa(4, dimensionamentoCompleto
-              ? 'Relatórios do dimensionamento concluídos.'
-              : `Dimensionamento parcial: ${dimEntregues.length} de 5 relatórios.`), 96);
-          } else {
-            aviso(etapa(4, 'Os relatórios do dimensionamento não vieram agora; o Jaci tenta de novo depois.'), 90);
-            diagAviso('siss', 'O dimensionamento não veio nesta carga', { falhas: dimFalhas.slice(0, 4) });
-          }
-          operacao.etapa(dimensionamentoCompleto ? 'dimensionamento completo' : (dimensionamentoOk ? 'dimensionamento parcial' : 'dimensionamento não veio'), {
-            ms: Date.now() - inicioDim,
-            itens: dimEntregues.join(', '),
-            faltando: dimFaltandoCodigos.slice(0, 5),
-            falhas: dimFalhas.slice(0, 3)
-          });
+          const ultimo = typeof dimPecUltimoResultado !== 'undefined' && dimPecUltimoResultado
+            ? dimPecUltimoResultado
+            : null;
+          resumirDimensionamento(inicioDim, ultimo);
         } catch (error) {
           const motivo = String(error && error.message || error).slice(0, 160);
           aviso(etapa(4, `O dimensionamento não terminou agora: ${motivo}`), 90);

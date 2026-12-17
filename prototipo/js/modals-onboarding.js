@@ -539,6 +539,12 @@ async function onboardingStartCadastros(acesso, unit) {
   let cadastrosOk = false;
   let cadastrosCancelado = false;
   try {
+    /* Fixa a conta única do lote e começa atendimentos e dimensionamento em
+       paralelo com os cadastros; o plano inicial reaproveita essas tarefas. */
+    if (typeof sissIniciarCargaEmParalelo === 'function') {
+      try { await sissIniciarCargaEmParalelo(acesso, unit, { onStep: aviso }); }
+      catch (error) { /* segue com os cadastros normalmente */ }
+    }
     const inicioCadastros = Date.now();
     const result = await sissBaixarCadastrosSilencioso(acesso, { onStep: aviso });
     if (result.cancelado) {
@@ -618,6 +624,11 @@ async function onboardingStartCadastros(acesso, unit) {
     } catch (error) {
       if (!ONBOARDING.cadastrosNote) ONBOARDING.cadastrosNote = 'Os relatórios entram na próxima atualização.';
     }
+  }
+  /* O lote só é desfeito depois que as tarefas paralelas terminarem: a
+     sessão única continua viva até o último relatório. */
+  if (typeof sissFinalizarCargaEmParalelo === 'function') {
+    try { await sissFinalizarCargaEmParalelo(); } catch (error) { /* segue */ }
   }
   const label = document.querySelector('[data-onboarding-cadastros]');
   if (label) label.textContent = ONBOARDING.cadastrosNote;

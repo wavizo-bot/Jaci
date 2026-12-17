@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -759,6 +759,7 @@ namespace Jaci
                 FormClosing += (ss, ee) =>
                 {
                     try { LancamentoWindow.FecharSeAberta(); } catch { }
+                    try { if (_siss != null) _siss.EncerrarSessaoSiss(); } catch { }
                     try { GatewayWa.Parar(); } catch { }
                     try { if (_splash != null && !_splash.IsDisposed) _splash.Close(); } catch { }
                 };
@@ -1448,27 +1449,86 @@ namespace Jaci
     {
         private readonly CoreWebView2 _core;
         private readonly object _trava = new object();
-        private string _estado = "idle";
-        private string _info = "{}";
-        private string _texto = "";
-        private bool _ocupado;
+        private readonly System.Collections.Generic.Dictionary<string, Job> _jobs =
+            new System.Collections.Generic.Dictionary<string, Job>(StringComparer.Ordinal);
+
+        private sealed class Job
+        {
+            public string Tipo = "";
+            public string Estado = "idle";
+            public string Info = "{}";
+            public string Texto = "";
+            public System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo> CadArquivos =
+                new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+            public System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo> AtdArquivos =
+                new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
+        }
 
         public JaciSissHost(CoreWebView2 core)
         {
             _core = core;
         }
 
+        private static string NormKey(string key, string padrao)
+        {
+            return string.IsNullOrWhiteSpace(key) ? padrao : key.Trim();
+        }
+
+        private Job Obter(string chave)
+        {
+            if (string.IsNullOrEmpty(chave)) chave = "agenda";
+            Job job;
+            if (!_jobs.TryGetValue(chave, out job))
+            {
+                job = new Job();
+                _jobs[chave] = job;
+            }
+            return job;
+        }
+
+        private static string ErroInfo(string mensagem)
+        {
+            return "{\"ok\":false,\"erro\":\"Falha na ponte do SISS: "
+                + (mensagem ?? "").Replace("\\", "/").Replace("\"", "'") + "\"}";
+        }
+
+        private void Notificar(string chave, string kind, string estado)
+        {
+            try
+            {
+                _core.PostWebMessageAsJson(
+                    "{\"source\":\"jaciSiss\",\"kind\":\"" + kind + "\",\"key\":\""
+                    + chave.Replace("\\", "/").Replace("\"", "'")
+                    + "\",\"state\":\"" + estado + "\"}");
+            }
+            catch { }
+        }
+
+        /* ---------------- agenda ---------------- */
+
         public string Start(string user, string password, string challenge, string from, string to)
+        {
+            return IniciarAgenda("agenda", user, password, challenge, from, to);
+        }
+
+        public string StartAgendaJob(string key, string user, string password, string challenge, string from, string to)
+        {
+            return IniciarAgenda(NormKey(key, "agenda"), user, password, challenge, from, to);
+        }
+
+        private string IniciarAgenda(string chave, string user, string password, string challenge, string from, string to)
         {
             lock (_trava)
             {
-                if (_ocupado) return "ocupado";
-                _ocupado = true;
-                _estado = "running";
-                _texto = "";
-                _info = "{}";
+                Job job = Obter(chave);
+                if (job.Estado == "running") return "ocupado";
+                job.Estado = "running";
+                job.Tipo = "agenda";
+                job.Texto = "";
+                job.Info = "{}";
+                job.CadArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+                job.AtdArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
             }
-
             try
             {
                 Thread thread = new Thread(delegate()
@@ -1482,27 +1542,20 @@ namespace Jaci
                     }
                     catch (Exception ex)
                     {
-                        info = "{\"ok\":false,\"erro\":\"Falha na ponte do SISS: "
-                            + ex.Message.Replace("\\", "/").Replace("\"", "'") + "\"}";
+                        info = ErroInfo(ex.Message);
                         texto = "";
                     }
-
+                    string estado;
                     lock (_trava)
                     {
-                        _texto = texto ?? "";
-                        _info = info;
-                        _estado = _info.StartsWith("{\"ok\":true", StringComparison.Ordinal)
-                            ? "done"
-                            : "erro";
-                        _ocupado = false;
+                        Job job = Obter(chave);
+                        job.Texto = texto ?? "";
+                        job.Info = info;
+                        estado = job.Info.StartsWith("{\"ok\":true", StringComparison.Ordinal)
+                            ? "done" : "erro";
+                        job.Estado = estado;
                     }
-
-                    try
-                    {
-                        _core.PostWebMessageAsJson(
-                            "{\"source\":\"jaciSiss\",\"state\":\"" + _estado + "\"}");
-                    }
-                    catch { }
+                    Notificar(chave, "agenda", estado);
                 });
                 thread.SetApartmentState(ApartmentState.STA);
                 thread.IsBackground = true;
@@ -1513,69 +1566,59 @@ namespace Jaci
             {
                 lock (_trava)
                 {
-                    _ocupado = false;
-                    _estado = "erro";
-                    _info = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
+                    Job job = Obter(chave);
+                    job.Estado = "erro";
+                    job.Info = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
                 }
                 return "erro";
             }
         }
 
-        public string CaptureState()
-        {
-            lock (_trava) { return _estado; }
-        }
-
-        public string CaptureInfo()
-        {
-            lock (_trava) { return _info; }
-        }
-
-        public string CaptureText(int start, int length)
-        {
-            lock (_trava)
-            {
-                if (start < 0) start = 0;
-                if (length < 0) length = 0;
-                if (start >= _texto.Length) return "";
-                if (start + length > _texto.Length) length = _texto.Length - start;
-                return _texto.Substring(start, length);
-            }
-        }
+        public string CaptureState() { return JobState("agenda"); }
+        public string CaptureInfo() { return JobInfo("agenda"); }
+        public string CaptureText(int start, int length) { return JobText("agenda", start, length); }
 
         public void Reset()
         {
             lock (_trava)
             {
-                if (_ocupado) return;
-                _estado = "idle";
-                _info = "{}";
-                _texto = "";
+                Job job = Obter("agenda");
+                if (job.Estado == "running") return;
+                job.Tipo = "";
+                job.Estado = "idle";
+                job.Info = "{}";
+                job.Texto = "";
+                job.CadArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+                job.AtdArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
             }
         }
 
-        private string _cadEstado = "idle";
-        private string _cadInfo = "{}";
-        private System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo> _cadArquivos =
-            new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+        /* ---------------- cadastros / Power BI ---------------- */
 
-        /// <summary>
-        /// Baixa os cadastros do Power BI do SissOnline (Ficha de Cadastro
-        /// Individual e pÃ¡ginas detalhadas). Reaproveita o mesmo login da
-        /// agenda; o texto vem depois, em partes, por CadastroChunk.
-        /// </summary>
         public string StartCadastros(string user, string password, string challenge, string alvo)
+        {
+            return IniciarCadastros("cadastros", user, password, challenge, alvo);
+        }
+
+        public string StartCadastrosJob(string key, string user, string password, string challenge, string alvo)
+        {
+            return IniciarCadastros(NormKey(key, "cadastros"), user, password, challenge, alvo);
+        }
+
+        private string IniciarCadastros(string chave, string user, string password, string challenge, string alvo)
         {
             if (string.IsNullOrEmpty(alvo)) alvo = "todos";
             lock (_trava)
             {
-                if (_ocupado) return "ocupado";
-                _ocupado = true;
-                _cadEstado = "running";
-                _cadInfo = "{}";
-                _cadArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+                Job job = Obter(chave);
+                if (job.Estado == "running") return "ocupado";
+                job.Estado = "running";
+                job.Tipo = "cadastros";
+                job.Texto = "";
+                job.Info = "{}";
+                job.CadArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+                job.AtdArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
             }
-
             try
             {
                 Thread thread = new Thread(delegate()
@@ -1589,29 +1632,21 @@ namespace Jaci
                     }
                     catch (Exception ex)
                     {
-                        info = "{\"ok\":false,\"erro\":\"Falha na ponte do SISS: "
-                            + ex.Message.Replace("\\", "/").Replace("\"", "'") + "\"}";
+                        info = ErroInfo(ex.Message);
                     }
-
+                    string estado;
                     lock (_trava)
                     {
-                        _cadInfo = info;
-                        _cadArquivos = (resultado != null && resultado.Ok)
+                        Job job = Obter(chave);
+                        job.Info = info;
+                        job.CadArquivos = (resultado != null && resultado.Ok)
                             ? resultado.Arquivos
                             : new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
-                        _cadEstado = _cadInfo.StartsWith("{\"ok\":true", StringComparison.Ordinal)
-                            ? "done"
-                            : "erro";
-                        _ocupado = false;
+                        estado = job.Info.StartsWith("{\"ok\":true", StringComparison.Ordinal)
+                            ? "done" : "erro";
+                        job.Estado = estado;
                     }
-
-                    try
-                    {
-                        _core.PostWebMessageAsJson(
-                            "{\"source\":\"jaciSiss\",\"kind\":\"cadastros\",\"state\":\""
-                            + _cadEstado + "\"}");
-                    }
-                    catch { }
+                    Notificar(chave, "cadastros", estado);
                 });
                 thread.SetApartmentState(ApartmentState.STA);
                 thread.IsBackground = true;
@@ -1622,78 +1657,61 @@ namespace Jaci
             {
                 lock (_trava)
                 {
-                    _ocupado = false;
-                    _cadEstado = "erro";
-                    _cadInfo = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
+                    Job job = Obter(chave);
+                    job.Estado = "erro";
+                    job.Info = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
                 }
                 return "erro";
             }
         }
 
-        public string CadastroState()
-        {
-            lock (_trava) { return _cadEstado; }
-        }
-
-        public string CadastroInfo()
-        {
-            lock (_trava) { return _cadInfo; }
-        }
-
+        public string CadastroState() { return JobState("cadastros"); }
+        public string CadastroInfo() { return JobInfo("cadastros"); }
         public string CadastroChunk(int indice, int inicio, int tamanho)
         {
-            lock (_trava)
-            {
-                if (indice < 0 || indice >= _cadArquivos.Count) return "";
-                string texto = _cadArquivos[indice].Texto ?? "";
-                if (inicio < 0) inicio = 0;
-                if (tamanho < 0) tamanho = 0;
-                if (inicio >= texto.Length) return "";
-                if (inicio + tamanho > texto.Length) tamanho = texto.Length - inicio;
-                return texto.Substring(inicio, tamanho);
-            }
+            return ChunkDe("cadastros", true, indice, inicio, tamanho);
         }
 
-        private string _atdEstado = "idle";
-        private string _atdInfo = "{}";
-        private System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo> _atdArquivos =
-            new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
+        /* ---------------- atendimentos / lista ---------------- */
 
-        /// <summary>
-        /// LÃª os relatÃ³rios de atendimento do PEC (AT0019, PC0004, PC0005,
-        /// AT0056 e os demais). O texto de cada um vem depois, em partes, por
-        /// AtendimentosChunk. A unidade Ã© usada sÃ³ nos relatÃ³rios que abrem
-        /// com o estabelecimento em branco (PC0005).
-        /// </summary>
         public string StartAtendimentos(string user, string password, string challenge,
             string from, string to, string codigos, string unidade)
         {
-            return IniciarAtendimentos(user, password, challenge, from, to, codigos, unidade, false);
+            return IniciarAtendimentos("atendimentos", user, password, challenge, from, to, codigos, unidade, false);
         }
 
-        /// <summary>
-        /// Confere em segundos quais relatórios aparecem na lista da conta,
-        /// sem gerar nenhum. Serve para o teste de acesso e para o painel de
-        /// contas, sem baixar todos os relatórios.
-        /// </summary>
+        public string StartAtendimentosJob(string key, string user, string password, string challenge,
+            string from, string to, string codigos, string unidade)
+        {
+            return IniciarAtendimentos(NormKey(key, "atendimentos"), user, password, challenge, from, to, codigos, unidade, false);
+        }
+
         public string StartListaRelatorios(string user, string password, string challenge,
             string codigos)
         {
-            return IniciarAtendimentos(user, password, challenge, "", "", codigos, "", true);
+            return IniciarAtendimentos("lista", user, password, challenge, "", "", codigos, "", true);
         }
 
-        private string IniciarAtendimentos(string user, string password, string challenge,
+        public string StartListaRelatoriosJob(string key, string user, string password, string challenge,
+            string codigos)
+        {
+            return IniciarAtendimentos(NormKey(key, "lista"), user, password, challenge, "", "", codigos, "", true);
+        }
+
+        private string IniciarAtendimentos(string chave, string user, string password, string challenge,
             string from, string to, string codigos, string unidade, bool somenteLista)
         {
             lock (_trava)
             {
-                if (_ocupado) return "ocupado";
-                _ocupado = true;
-                _atdEstado = "running";
-                _atdInfo = "{}";
-                _atdArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
+                Job job = Obter(chave);
+                if (job.Estado == "running") return "ocupado";
+                job.Estado = "running";
+                job.Tipo = somenteLista ? "lista" : "atendimentos";
+                job.Texto = "";
+                job.Info = "{}";
+                job.CadArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciCadastroArquivo>();
+                job.AtdArquivos = new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
             }
-
             try
             {
                 Thread thread = new Thread(delegate()
@@ -1710,29 +1728,21 @@ namespace Jaci
                     }
                     catch (Exception ex)
                     {
-                        info = "{\"ok\":false,\"erro\":\"Falha na ponte do SISS: "
-                            + ex.Message.Replace("\\", "/").Replace("\"", "'") + "\"}";
+                        info = ErroInfo(ex.Message);
                     }
-
+                    string estado;
                     lock (_trava)
                     {
-                        _atdInfo = info;
-                        _atdArquivos = (resultado != null && resultado.Ok)
+                        Job job = Obter(chave);
+                        job.Info = info;
+                        job.AtdArquivos = (resultado != null && resultado.Ok)
                             ? resultado.Arquivos
                             : new System.Collections.Generic.List<AcompanhamentoConsultas.JaciRelatorioArquivo>();
-                        _atdEstado = _atdInfo.StartsWith("{\"ok\":true", StringComparison.Ordinal)
-                            ? "done"
-                            : "erro";
-                        _ocupado = false;
+                        estado = job.Info.StartsWith("{\"ok\":true", StringComparison.Ordinal)
+                            ? "done" : "erro";
+                        job.Estado = estado;
                     }
-
-                    try
-                    {
-                        _core.PostWebMessageAsJson(
-                            "{\"source\":\"jaciSiss\",\"kind\":\"atendimentos\",\"state\":\""
-                            + _atdEstado + "\"}");
-                    }
-                    catch { }
+                    Notificar(chave, somenteLista ? "lista" : "atendimentos", estado);
                 });
                 thread.SetApartmentState(ApartmentState.STA);
                 thread.IsBackground = true;
@@ -1743,35 +1753,105 @@ namespace Jaci
             {
                 lock (_trava)
                 {
-                    _ocupado = false;
-                    _atdEstado = "erro";
-                    _atdInfo = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
+                    Job job = Obter(chave);
+                    job.Estado = "erro";
+                    job.Info = "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
                 }
                 return "erro";
             }
         }
 
-        public string AtendimentosState()
-        {
-            lock (_trava) { return _atdEstado; }
-        }
-
-        public string AtendimentosInfo()
-        {
-            lock (_trava) { return _atdInfo; }
-        }
-
+        public string AtendimentosState() { return JobState("atendimentos"); }
+        public string AtendimentosInfo() { return JobInfo("atendimentos"); }
         public string AtendimentosChunk(int indice, int inicio, int tamanho)
+        {
+            return ChunkDe("atendimentos", false, indice, inicio, tamanho);
+        }
+
+        /* ---------------- API generica por job ---------------- */
+
+        public string JobState(string key)
+        {
+            lock (_trava) { return Obter(NormKey(key, "agenda")).Estado; }
+        }
+
+        public string JobInfo(string key)
+        {
+            lock (_trava) { return Obter(NormKey(key, "agenda")).Info; }
+        }
+
+        public string JobText(string key, int start, int length)
         {
             lock (_trava)
             {
-                if (indice < 0 || indice >= _atdArquivos.Count) return "";
-                string texto = _atdArquivos[indice].Texto ?? "";
+                string texto = Obter(NormKey(key, "agenda")).Texto ?? "";
+                if (start < 0) start = 0;
+                if (length < 0) length = 0;
+                if (start >= texto.Length) return "";
+                if (start + length > texto.Length) length = texto.Length - start;
+                return texto.Substring(start, length);
+            }
+        }
+
+        public string JobChunk(string key, int indice, int inicio, int tamanho)
+        {
+            string chave = NormKey(key, "agenda");
+            lock (_trava)
+            {
+                Job job = Obter(chave);
+                bool cadastro = string.Equals(job.Tipo, "cadastros", StringComparison.Ordinal)
+                    || (string.IsNullOrEmpty(job.Tipo) && job.CadArquivos != null && job.CadArquivos.Count > 0);
+                return ChunkDe(chave, cadastro, indice, inicio, tamanho);
+            }
+        }
+
+        private string ChunkDe(string chave, bool cadastro, int indice, int inicio, int tamanho)
+        {
+            lock (_trava)
+            {
+                Job job = Obter(chave);
+                string texto;
+                if (cadastro)
+                {
+                    if (job.CadArquivos == null || indice < 0 || indice >= job.CadArquivos.Count) return "";
+                    texto = job.CadArquivos[indice].Texto ?? "";
+                }
+                else
+                {
+                    if (job.AtdArquivos == null || indice < 0 || indice >= job.AtdArquivos.Count) return "";
+                    texto = job.AtdArquivos[indice].Texto ?? "";
+                }
                 if (inicio < 0) inicio = 0;
                 if (tamanho < 0) tamanho = 0;
                 if (inicio >= texto.Length) return "";
                 if (inicio + tamanho > texto.Length) tamanho = texto.Length - inicio;
                 return texto.Substring(inicio, tamanho);
+            }
+        }
+
+        public string ReleaseJob(string key)
+        {
+            string chave = NormKey(key, "");
+            if (chave.Length == 0) return "erro";
+            lock (_trava)
+            {
+                Job job;
+                if (!_jobs.TryGetValue(chave, out job)) return "ok";
+                if (job.Estado == "running") return "ocupado";
+                _jobs.Remove(chave);
+            }
+            return "ok";
+        }
+
+        public string EncerrarSessaoSiss()
+        {
+            try
+            {
+                return AcompanhamentoConsultas.JaciSissBridge.EncerrarSessaoSiss();
+            }
+            catch (Exception ex)
+            {
+                return "{\"ok\":false,\"erro\":\"" + ex.Message.Replace("\"", "'") + "\"}";
             }
         }
 

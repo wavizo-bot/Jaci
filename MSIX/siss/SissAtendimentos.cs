@@ -146,8 +146,10 @@ namespace AcompanhamentoConsultas
             }
 
             SissJanela janela = null;
+            IDisposable sessao = null;
             try
             {
+                sessao = SissSessaoCompartilhada.Adquirir(cartao, senha, desafio);
                 janela = new SissJanela();
                 SissJanela form = janela;
                 JaciRelatorioResultado saida = resultado;
@@ -162,6 +164,7 @@ namespace AcompanhamentoConsultas
             }
             finally
             {
+                try { sessao?.Dispose(); } catch { }
                 try { janela?.Dispose(); } catch { }
             }
 
@@ -178,6 +181,8 @@ namespace AcompanhamentoConsultas
             string mapa, string dataInicial, string dataFinal, string unidade,
             List<string[]> pedidos, bool somenteLista, JaciRelatorioResultado resultado)
         {
+            _textoDoRelatorio = "";
+            _dialogo = "";
             try
             {
                 string pasta = SissLogin.PastaUsuario();
@@ -245,8 +250,8 @@ namespace AcompanhamentoConsultas
                     ev.Accept();
                 };
 
-                JaciCadastroBridge.Entrar(core, cartao, senha, mapa);
-                Logar("login concluído");
+                SissSessaoCompartilhada.Anexar(core);
+                Logar("sessão anexada");
 
                 if (somenteLista)
                 {
@@ -1159,8 +1164,10 @@ namespace AcompanhamentoConsultas
             SissLogin.Script(core, "try{window.__sissCsv='';}catch(e){}", 4000);
         }
 
-        private static string _textoDoRelatorio = "";
-        private static string _dialogo = "";
+        /* Estado por thread: cada leitura roda na própria STA, podendo haver
+           várias abas simultâneas na mesma sessão do SISS. */
+        [ThreadStatic] private static string _textoDoRelatorio;
+        [ThreadStatic] private static string _dialogo;
 
         private static string ScriptClicarGerar()
         {

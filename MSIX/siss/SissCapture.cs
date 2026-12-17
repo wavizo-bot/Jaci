@@ -1,3 +1,4 @@
+#nullable enable annotations
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using System.Text;
@@ -32,14 +33,44 @@ internal sealed class SissResultado
     public int Pacientes;
 }
 
-// Contador de ExecuteScriptAsync EM CURSO na captura do SISS. O popup do
-// AG0005 nasce DENTRO de um script pendente (lin.click() -> Print ->
-// window.open). A navegação re-entrante guilhotina o script igual e o
-// resultado chegava como "{}" (2 car: falha real comprovada no Avisador).
-// A navegação do popup só tem licença com Pendentes == 0.
+// Contador de ExecuteScriptAsync EM CURSO, POR WebView. O popup do AG0005
+// nasce DENTRO de um script pendente (lin.click() -> Print -> window.open).
+// A navegação re-entrante guilhotina o script igual e o resultado chegava
+// como "{}" (2 car: falha real comprovada no Avisador). A navegação do popup
+// só tem licença quando NENHUM script daQUELA WebView está pendente. Com
+// várias abas na mesma sessão, o contador global bloquearia popups alheios.
 internal static class SissScriptGuard
 {
-    internal static int Pendentes;
+    internal sealed class Contador
+    {
+        internal int Pendentes;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, Contador> Mapa = new();
+
+    internal static Contador De(CoreWebView2 core)
+    {
+        return Mapa.GetOrCreateValue(core);
+    }
+
+    internal static void Entrar(CoreWebView2 core)
+    {
+        Interlocked.Increment(ref De(core).Pendentes);
+    }
+
+    internal static void Sair(CoreWebView2 core)
+    {
+        Interlocked.Decrement(ref De(core).Pendentes);
+    }
+
+    internal static bool Ocupado(CoreWebView2? core)
+    {
+        if (core == null)
+        {
+            return false;
+        }
+        return Volatile.Read(ref De(core).Pendentes) > 0;
+    }
 }
 
 /// <summary>
@@ -105,7 +136,7 @@ internal sealed class SissJanela : Form
             timer.Interval = 120;
             timer.Tick += delegate(object? remetente, EventArgs tickArgs)
             {
-                if (SissScriptGuard.Pendentes > 0)
+                if (SissScriptGuard.Ocupado(Core))
                 {
                     return;
                 }
@@ -158,31 +189,21 @@ internal static class SissCapture
     internal const string UrlStart = "https://pec.jundiai.sp.gov.br/start";
     internal const string UrlUnidades = "https://pec.jundiai.sp.gov.br/unidades";
 
-    private static int emUso;
-
     internal static void Disparar(SissPedido pedido)
     {
-        if (Interlocked.CompareExchange(ref emUso, 1, 0) != 0)
-        {
-            ResponderErro(pedido, "Uma captura do SISS já está em execução — aguarde terminar.");
-            return;
-        }
         if (string.IsNullOrWhiteSpace(pedido.Cartao) || string.IsNullOrWhiteSpace(pedido.Senha))
         {
-            SoltarEmUso();
             ResponderErro(pedido, "Cartão ou senha do SISS em branco.");
             return;
         }
         if (!DesafioValido(pedido.DesafioTexto))
         {
-            SoltarEmUso();
             ResponderErro(pedido, "Desafio incompleto: as 16 células (1:A a 4:D) precisam estar preenchidas.");
             return;
         }
         if (!Regex.IsMatch(pedido.DataInicial, "^\\d{2}/\\d{2}/\\d{4}$") ||
             !Regex.IsMatch(pedido.DataFinal, "^\\d{2}/\\d{2}/\\d{4}$"))
         {
-            SoltarEmUso();
             ResponderErro(pedido, "Datas inválidas: informe data inicial e final (dd/mm/aaaa).");
             return;
         }
@@ -190,11 +211,6 @@ internal static class SissCapture
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start(pedido);
-    }
-
-    private static void SoltarEmUso()
-    {
-        Interlocked.Exchange(ref emUso, 0);
     }
 
     private static void ResponderErro(SissPedido pedido, string erro)
@@ -214,15 +230,14 @@ internal static class SissCapture
         SissResultado resultado;
         try
         {
-            resultado = Executar(pedido);
+            using (IDisposable sessao = SissSessaoCompartilhada.Adquirir(pedido.Cartao, pedido.Senha, pedido.DesafioTexto))
+            {
+                resultado = Executar(pedido);
+            }
         }
         catch (Exception ex)
         {
             resultado = new SissResultado { Ok = false, Erro = Sanear(ex.Message) };
-        }
-        finally
-        {
-            SoltarEmUso();
         }
         try
         {
@@ -358,7 +373,11 @@ internal static class SissCapture
             Directory.CreateDirectory(pastaUsuario);
 
             CoreWebView2Environment ambiente =
-                await CoreWebView2Environment.CreateAsync(null, pastaUsuario, null);
+                await CoreWebView2Environment.CreateAsync(null, pastaUsuario,
+                    new CoreWebView2EnvironmentOptions(
+                        "--disable-background-timer-throttling " +
+                        "--disable-backgrounding-occluded-windows " +
+                        "--disable-renderer-backgrounding"));
             /* Espera BOMBEANDO a thread STA: bloquear com .Wait() aqui
                congelaria a entrega do EnsureCoreWebView2 (a conclusão chega
                pela bomba de mensagens desta mesma thread). */
@@ -395,290 +414,7 @@ internal static class SissCapture
             };
 
             Progresso(pedido, "Entrando no SissOnline…");
-            if (!NavegarSync(core, UrlLogin, 40000))
-            {
-                throw new Exception("A página de login do SISS não carregou (40s).");
-            }
-
-            string? mapa = MontarMapaDesafio(pedido.DesafioTexto);
-
-            /* ENTRADA EM ESTÁGIOS (comprovado na página real com os MESMOS
-               scripts): cada clique do btEntrar é um POST que RECARREGA o
-               documento — o contexto JS de um script "faz tudo" morre no
-               meio (r1 vazio; as esperas estouravam: "2×30s"). Agora:
-               rodada 1 preenche cartão+senha e dispara; o polling decide
-               (SAIU / POPUP / DESAFIO); rodadas seguintes preenchem AS
-               CÉLULAS VISÍVEIS do desafio (célula SEM letra = ESPAÇO,
-               validado no site real) e disparam; o desafio pode pedir
-               mais de uma célula e o loop cobre (5 rodadas). */
-            bool logado = false;
-            string falhaLogin = "";
-            string estado = "ESPERA";
-            string auxAuth = "";
-            string dbgLogin = "";
-            for (int rodada = 1; rodada <= 5 && !logado && falhaLogin.Length == 0; rodada++)
-            {
-                if (rodada > 1)
-                {
-                    Progresso(pedido, "Entrando no SissOnline (tentativa " + rodada + " de 5)…");
-                }
-                if (rodada == 1)
-                {
-                    string rA = ScriptSync(core, ScriptLoginEnviar()
-                        .Replace("__CARTAO__", Literal(pedido.Cartao))
-                        .Replace("__SENHA__", Literal(pedido.Senha)), 20000);
-                    if (rA.StartsWith("FALHA", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Preenchimento do login (rodada 1, rA:" + rA.Length + "car): " + Sanear(DepoisDe(rA, "FALHA"));
-                        break;
-                    }
-                    if (rA.IndexOf("ja-logado", StringComparison.Ordinal) >= 0)
-                    {
-                        logado = true;
-                        break;
-                    }
-                }
-                else
-                {
-                    /* AUTENTICAÇÃO REAL (lida de LoginController no site):
-                       as células preenchidas alimentam SÓ o controller;
-                       quem autentica é o AjaxLogin.LoginCartao (AJAX do
-                       próprio site) e o form final vai por GET (frmLogin
-                       met=get — viewstate na query). Um 2º click de
-                       btEntrar duplicava a autenticação e o documento
-                       final ficava vazio (repro real no harness). */
-                    if (rodada == 3)
-                    {
-                        /* Re-login: o GET anterior caiu em página vazia —
-                           volta ao /login limpo e refaz cartão+senha. */
-                        if (!NavegarSync(core, UrlLogin, 30000))
-                        {
-                            falhaLogin = "A página de login não recarregou no re-login (rodada 3)";
-                            break;
-                        }
-                        string rA2 = ScriptSync(core, ScriptLoginEnviar()
-                            .Replace("__CARTAO__", Literal(pedido.Cartao))
-                            .Replace("__SENHA__", Literal(pedido.Senha)), 20000);
-                        if (rA2.StartsWith("FALHA", StringComparison.Ordinal))
-                        {
-                            falhaLogin = "Preenchimento do login no re-login (rodada 3): " + Sanear(DepoisDe(rA2, "FALHA"));
-                            break;
-                        }
-                    }
-                    /* Espera o desafio ficar visível (a montagem via AJAX
-                       GetChallengeFields leva ~8s na 1ª vez). */
-                    DateTime limDesafio = DateTime.UtcNow.AddSeconds(20);
-                    while (DateTime.UtcNow < limDesafio && !logado && falhaLogin.Length == 0)
-                    {
-                        estado = EstadoLoginAgora(core);
-                        if (estado.StartsWith("DESAFIO", StringComparison.Ordinal) ||
-                            estado.StartsWith("POPUP", StringComparison.Ordinal) ||
-                            estado.StartsWith("SAIU", StringComparison.Ordinal))
-                        {
-                            break;
-                        }
-                        System.Windows.Forms.Application.DoEvents();
-                        Thread.Sleep(700);
-                    }
-                    if (logado)
-                    {
-                        break;
-                    }
-                    if (falhaLogin.Length == 0 && estado.StartsWith("POPUP", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Entrada recusada pelo servidor (rodada " + rodada + "): " + Sanear(TextoPopupEFechar(core));
-                        break;
-                    }
-                    if (falhaLogin.Length == 0 && estado.StartsWith("SAIU", StringComparison.Ordinal))
-                    {
-                        logado = true;
-                        break;
-                    }
-                    if (falhaLogin.Length == 0 && !estado.StartsWith("DESAFIO", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Desafio não apareceu (rodada " + rodada + ", estado " + estado + "; pagina: " + MetricasPagina(core) + ").";
-                        break;
-                    }
-                    if (falhaLogin.Length > 0)
-                    {
-                        break;
-                    }
-                    string rB = ScriptSync(core, ScriptChallengePreencher()
-                        .Replace("__MAPA__", mapa ?? "{}"), 12000);
-                    if (rB.StartsWith("FALHA", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Preenchimento do desafio (rodada " + rodada + "): " + Sanear(DepoisDe(rB, "FALHA"));
-                        break;
-                    }
-                    string caminhoAuth;
-                    string rC = ScriptAssistido(core, ScriptLoginAjax(), 20000, null, out caminhoAuth);
-                    if (rC.StartsWith("FALHA", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Autenticação do desafio (rodada " + rodada + "): " + Sanear(DepoisDe(rC, "FALHA"));
-                        break;
-                    }
-                    string rdb = ScriptSync(core, "(String(window.__dbg||''))", 6000);
-                    dbgLogin = Sanear(rdb);
-                    if (rdb.IndexOf("tokLen=0", StringComparison.Ordinal) >= 0)
-                    {
-                        falhaLogin = "Servidor recusou o desafio (rodada " + rodada + "): " + Sanear(rdb);
-                        break;
-                    }
-                    /* Submit ÚNICA do form (met=get → /authentication.siss
-                       com 12 params; a resposta 200-vazio é NORMAL — o
-                       monitor confirma a sessão com a sonda /start). */
-                    ScriptSync(core, "try{document.forms[0].submit();}catch(e){}", 6000);
-                }
-
-                /* Observa o servidor (30 s por rodada): posta de novo como
-                   /start (SAIU), outro desafio (DESAFIO), popup de recusa
-                   (POPUP) ou nada (ESPERA persistente). */
-                DateTime limiteRodada = DateTime.UtcNow.AddSeconds(30);
-                int ciclosDesafio = 0;
-                int ciclosAuth = 0;
-                int ciclosVazio = 0;
-                while (DateTime.UtcNow < limiteRodada)
-                {
-                    estado = EstadoLoginAgora(core);
-                    if (estado.StartsWith("SAIU", StringComparison.Ordinal))
-                    {
-                        logado = true;
-                        break;
-                    }
-                    if (estado.StartsWith("POPUP", StringComparison.Ordinal))
-                    {
-                        falhaLogin = "Entrada recusada pelo servidor (rodada " + rodada + "): " + Sanear(TextoPopupEFechar(core));
-                        break;
-                    }
-                    if (estado.StartsWith("AUTH", StringComparison.Ordinal))
-                    {
-                        /* /authentication.siss = GET final EM CURSO (met=
-                           get, 12 params): responde 200 VAZIO sem redirect
-                           mas a sessão fica setada no servidor. NÃO conta
-                           como SAIU — o falso positivo corria o r2 no meio
-                           do post. Depois de ~16s SONDA /start: se
-                           renderizar, a sessão está viva. Diagnóstico
-                           (MetricasPagina): só comprimentos/contagens. */
-                        ciclosAuth++;
-                        if (ciclosAuth == 20)
-                        {
-                            /* A resposta do login é uma página vazia com
-                               window.location para /unidades. Em vez de
-                               pular direto para /start (que vem vazio sem
-                               estabelecimento escolhido), abre /unidades e
-                               seleciona a primeira unidade. */
-                            if (AbrirUnidadeEPaginaInicial(core, pedido))
-                            {
-                                logado = true;
-                                break;
-                            }
-                            estado = EstadoLoginAgora(core);
-                        }
-                        if (ciclosAuth == 10 || ciclosAuth == 25)
-                        {
-                            auxAuth = MetricasPagina(core);
-                        }
-                        System.Windows.Forms.Application.DoEvents();
-                        Thread.Sleep(800);
-                        continue;
-                    }
-                    if (estado.StartsWith("UNIDADES", StringComparison.Ordinal))
-                    {
-                        /* Sessão autenticada, mas o SISS ainda pede a
-                           unidade. Não faz re-login (o servidor recusa a
-                           segunda autenticação do mesmo cartão): repete a
-                           escolha do estabelecimento na sessão atual. */
-                        if (AbrirUnidadeEPaginaInicial(core, pedido))
-                        {
-                            logado = true;
-                            break;
-                        }
-                        System.Windows.Forms.Application.DoEvents();
-                        Thread.Sleep(1200);
-                        continue;
-                    }
-                    if (estado.StartsWith("VAZIO", StringComparison.Ordinal))
-                    {
-                        /* A senha passou, mas a página inicial veio em branco:
-                           o servidor não abriu sessão útil para este acesso.
-                           Sem isso a captura seguia para uma tela vazia e
-                           acusava AG0005 — erro enganoso. */
-                        ciclosVazio++;
-                        if (ciclosVazio >= 3)
-                        {
-                            falhaLogin = "O SissOnline não abriu a página inicial (tela vazia). " +
-                                "Este usuário pode não ter acesso à Emissão de Relatórios. " +
-                                "Pagina: " + MetricasPagina(core) + "." +
-                                (dbgLogin.Length > 0 ? " Login: " + dbgLogin + "." : "");
-                            break;
-                        }
-                        System.Windows.Forms.Application.DoEvents();
-                        Thread.Sleep(800);
-                        continue;
-                    }
-                    ciclosVazio = 0;
-                    if (estado.StartsWith("DESAFIO", StringComparison.Ordinal))
-                    {
-                        /* Rodada 1: o desafio acabou de montar → sai e a
-                           rodada 2 preenche. Rodadas 2+: desafio PERSISTENTE
-                           após o submit = o GET não andou (~8s de folga) →
-                           a rodada seguinte refaz (3: re-login). NUNCA
-                           re-clicar btEntrar aqui: duplicava LoginCartao
-                           (repro real: dois posts a 2.2s e 2.9s). */
-                        ciclosDesafio++;
-                        if (rodada == 1 || ciclosDesafio >= 10)
-                        {
-                            break;
-                        }
-                        System.Windows.Forms.Application.DoEvents();
-                        Thread.Sleep(800);
-                        continue;
-                    }
-                    System.Windows.Forms.Application.DoEvents();
-                    Thread.Sleep(800);
-                }
-
-                if (logado || falhaLogin.Length > 0)
-                {
-                    break;
-                }
-                /* Rodada 1 sem desafio: não há com o que preencher. */
-                if (rodada == 1 && !estado.StartsWith("DESAFIO", StringComparison.Ordinal))
-                {
-                    falhaLogin = "Desafio não apareceu (rodada 1, estado " + Sanear(estado) + "; pagina: " + MetricasPagina(core) + ").";
-                    break;
-                }
-                /* Rodada 4: um 2º ciclo de autenticação também parou em
-                   /authentication.siss → para com diagnóstico (evita
-                   marteladas que podem travar o cartão). */
-                if (rodada >= 4 && estado.StartsWith("AUTH", StringComparison.Ordinal))
-                {
-                    falhaLogin = "Login do SISS não avançou (AUTH travado após 2 tentativas; pagina: " + MetricasPagina(core) +
-                        (auxAuth.Length > 0 ? "; antes: " + auxAuth : "") + ").";
-                    break;
-                }
-                /* Demais saídas (AUTH nas rodadas 2/3, desafio persistente):
-                   a rodada seguinte refaz o que falta (3: re-login; 4/5:
-                   preenche e autentica de novo). */
-            }
-            if (falhaLogin.Length > 0)
-            {
-                throw new Exception(falhaLogin);
-            }
-            if (!logado)
-            {
-                throw new Exception("Entrada no SISS não terminou em 5 rodadas.");
-            }
-            Thread.Sleep(1500);
-
-            /* Depois do login o SISS pede a unidade: /unidades → escolha →
-               /start. Sem isso /start responde vazio. */
-            if (!AbrirUnidadeEPaginaInicial(core, pedido))
-            {
-                Progresso(pedido, "Abrindo a página inicial do SISS…");
-                NavegarSync(core, UrlStart, 30000);
-                Thread.Sleep(2000);
-            }
+            SissSessaoCompartilhada.Anexar(core);
 
             /* O menu inicial do SISS mostra o nome de quem entrou. Ele
                preenche a tela de identidade da primeira abertura. */
@@ -1102,14 +838,14 @@ internal static class SissCapture
         /* Conta o script em curso: o DoEvents abaixo despacha Timers e
            BeginInvoke — se a navegação do popup sair nesse meio-tempo,
            o contexto JS é guilhotinado e o resultado vira "{}". */
-        SissScriptGuard.Pendentes++;
+        SissScriptGuard.Entrar(core);
         try
         {
             return LerScriptBruto(core, script, timeoutMs, out bruto);
         }
         finally
         {
-            SissScriptGuard.Pendentes--;
+            SissScriptGuard.Sair(core);
         }
     }
 
@@ -1189,7 +925,7 @@ internal static class SissCapture
            \u0001 (caractere que nunca aparece no CSV nem nos textos). */
         string leitor =
             "(function(){return '' + (window.__sissRes||'') + '\\u0001' + (location.pathname||'');})()";
-        SissScriptGuard.Pendentes++;
+        SissScriptGuard.Entrar(core);
         try
         {
             /* Dispara e ignora o "{}" da promise — a execução segue no
@@ -1225,7 +961,7 @@ internal static class SissCapture
         }
         finally
         {
-            SissScriptGuard.Pendentes--;
+            SissScriptGuard.Sair(core);
         }
     }
 
