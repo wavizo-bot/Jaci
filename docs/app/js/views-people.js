@@ -202,22 +202,66 @@ function patientFutureEvents(patient) {
 function patientNextEvent(patient) {
   return sortEvents(patientFutureEvents(patient))[0] || null;
 }
+/* Separa logradouro, número e complemento sem confundir o complemento com
+   o número da casa. A base compacta do SISS traz "Rua, número, complemento"
+   separados por vírgula; o complemento é detalhe do domicílio, não outra rua. */
+function visitAddressParts(address) {
+  const raw = String(address || '').replace(/\s+/g, ' ').trim();
+  const pieces = raw ? raw.split(',').map(part => part.trim()) : [];
+  const street = pieces[0] || '';
+  const rawNumber = pieces[1] || '';
+  const digits = rawNumber.replace(/\D/g, '');
+  const numeric = digits ? Number(digits) : 0;
+  const number = numeric > 0 ? String(numeric) : '';
+  const complement = pieces.slice(2).filter(Boolean).join(', ');
+  return { raw, street, rawNumber, number, complement };
+}
+function visitStreetKey(street, number = 0) {
+  if (typeof territoryStreetKey === 'function') return territoryStreetKey(street, Number(number) || 0);
+  return searchNormalize(street);
+}
+function visitStreetLabel(street, number = 0) {
+  const raw = String(street || '').trim();
+  if (!raw) return '';
+  if (typeof territoryStreetLabel === 'function') return territoryStreetLabel(raw, Number(number) || 0) || raw;
+  return raw;
+}
+/* Chave do domicílio: rua padronizada + número, sem o complemento. Assim
+   "Augusta Teixeira Rodrigues, 3918", "Dario Bocchino, 3918" e os moradores
+   com "RUA 8" ou "RUA OITO" caem na mesma casa. */
+function visitHouseKey(address) {
+  const parts = visitAddressParts(address);
+  if (!parts.street || !parts.number) return '';
+  return `${visitStreetKey(parts.street, parts.number)}|${parts.number}`;
+}
+function visitAddressCanonical(address) {
+  const parts = visitAddressParts(address);
+  const streetKey = visitStreetKey(parts.street, parts.number);
+  const streetLabel = visitStreetLabel(parts.street, parts.number) || parts.street;
+  const houseKey = parts.street && parts.number ? `${streetKey}|${parts.number}` : '';
+  return {
+    raw: parts.raw,
+    street: parts.street,
+    rawNumber: parts.rawNumber,
+    number: parts.number,
+    numberValue: Number(parts.number) || 0,
+    complement: parts.complement,
+    streetKey,
+    streetLabel,
+    houseKey,
+    displayAddress: houseKey ? `${streetLabel}, ${parts.number}` : parts.raw
+  };
+}
 /* A base real traz uma ficha por pessoa; quem divide rua e número é o mesmo
    domicílio. A convivência é derivada do endereço quando não veio explícita. */
 function patientHouseNumber(patient) {
-  const parts = String(patient.address || '').split(',');
-  const number = String(parts[1] || '').replace(/\D/g, '');
-  return number === '0' ? '' : number;
+  return visitAddressParts(patient && patient.address).number;
 }
 function patientAddressText(patient) {
   return String(patient.address || '').trim() || 'Endereço não informado';
 }
 function householdAddressKey(address) {
-  const parts = String(address || '').split(',');
-  const number = String(parts[1] || '').replace(/\D/g, '');
-  /* Rua sem número não é um domicílio confirmado: não junta a rua inteira. */
-  if (!number || number === '0') return '';
-  return searchNormalize(`${parts[0] || ''} ${number}`);
+  return visitHouseKey(address);
 }
 function householdEmptyMessage(patient) {
   return patientHouseNumber(patient)
@@ -821,7 +865,8 @@ function realVisitDay(date) {
   const territoryKey = typeof TERRITORY !== 'undefined'
     ? `${TERRITORY.length}:${typeof TERRITORY_META !== 'undefined' ? (TERRITORY_META.version || '') : ''}`
     : '0';
-  const key = `${date}|${PATIENTS.length}|${territoryKey}|${scope}|${ref.team}|${ref.microarea}`;
+  const aliasKey = typeof streetAliases === 'function' ? JSON.stringify(streetAliases()) : '';
+  const key = `${date}|${PATIENTS.length}|${territoryKey}|${aliasKey}|${scope}|${ref.team}|${ref.microarea}`;
   if (realVisitCache.key === key) return realVisitCache.flat;
   const areaOf = patient => typeof patientAreaLabel === 'function'
     ? patientAreaLabel(patient)
@@ -842,13 +887,26 @@ function realVisitDay(date) {
     if (!inScope(patient)) return;
     const address = String(patient.address || '').trim();
     if (!/,\s*\d/.test(address) || /não informado/i.test(address)) return;
-    const street = address.replace(/,\s*\d.*$/, '').trim();
-    const groupKey = address;
-    if (!grouped.has(groupKey)) grouped.set(groupKey, { address, street, patients: [] });
+    const info = visitAddressCanonical(address);
+    /* Cadastro sem número confirmado continua visível como endereço próprio,
+       sem juntar a rua inteira nem ser escondido do dia. */
+    const groupKey = info.houseKey || address;
+    if (!groupKey) return;
+    if (!grouped.has(groupKey)) {
+      grouped.set(groupKey, {
+        key: groupKey,
+        address: info.houseKey ? info.displayAddress : address,
+        street: info.houseKey ? info.streetLabel : (info.streetLabel || info.street),
+        numberValue: info.houseKey ? info.numberValue : 0,
+        patients: []
+      });
+    }
     grouped.get(groupKey).patients.push(patient);
   });
   const houses = [...grouped.values()]
-    .sort((a, b) => a.street.localeCompare(b.street, 'pt-BR') || a.address.localeCompare(b.address, 'pt-BR', { numeric: true }));
+    .sort((a, b) => a.street.localeCompare(b.street, 'pt-BR', { sensitivity: 'base' })
+      || a.numberValue - b.numberValue
+      || a.address.localeCompare(b.address, 'pt-BR', { numeric: true, sensitivity: 'base' }));
   const flat = [];
   houses.forEach((house, index) => {
     const minutes = 8 * 60 + (index * 5) % (9 * 60);
@@ -891,11 +949,13 @@ function visitPatient(visit) {
 }
 function visitAddress(visit) {
   const patient = visitPatient(visit);
-  return patient ? patient.address : 'Endereço não informado';
+  if (!patient) return 'Endereço não informado';
+  return visitAddressCanonical(patient.address).displayAddress || 'Endereço não informado';
 }
 function visitAddressKey(visit) {
   const patient = visitPatient(visit);
-  return patient ? patient.address : visit.id;
+  if (!patient) return visit.id;
+  return visitHouseKey(patient.address) || String(patient.address || visit.id);
 }
 function visitOutcome(visit) {
   if (state.visitOutcomes[visit.id]) return state.visitOutcomes[visit.id];
@@ -903,26 +963,39 @@ function visitOutcome(visit) {
   if (visit.status === 'ausente') return 'nao';
   return 'pendente';
 }
-/* Um endereço reúne todos os moradores visitados no mesmo dia. */
+/* Um endereço reúne todos os moradores visitados no mesmo dia, pela rua
+   padronizada + número. O complemento fica como detalhe e não separa casas. */
 function visitAddressGroups(list = conferenceVisits()) {
   const map = new Map();
   list.forEach(visit => {
     const patient = visitPatient(visit);
     if (!patient) return;
-    const key = visitAddressKey(visit);
+    const info = visitAddressCanonical(patient.address);
+    const key = info.houseKey || String(patient.address || visit.id);
+    const rawAddress = String(patient.address || '').trim();
     if (!map.has(key)) {
       map.set(key, {
-        key, address: patient.address,
-        street: String(patient.address || '').replace(/,\s*\d.*$/, '').trim(),
+        key,
+        address: info.houseKey ? info.displayAddress : (rawAddress || 'Endereço não informado'),
+        street: info.houseKey
+          ? info.streetLabel
+          : String(rawAddress || '').replace(/,\s*\d.*$/, '').trim(),
+        numberValue: info.houseKey ? info.numberValue : 0,
+        complements: [],
+        rawAddresses: [],
         visits: [], patients: [], time: visit.time
       });
     }
     const group = map.get(key);
     group.visits.push(visit);
     group.patients.push(patient);
+    if (rawAddress && !group.rawAddresses.includes(rawAddress)) group.rawAddresses.push(rawAddress);
+    if (info.complement && !group.complements.includes(info.complement)) group.complements.push(info.complement);
     if (visit.time < group.time) group.time = visit.time;
   });
   map.forEach(group => {
+    group.complements.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    group.complementText = group.complements.join(' · ');
     /* A área vem da planilha do território da unidade. Nomes de equipe do
        SISS continuam guardados no cadastro, mas não entram no filtro por
        área: eram eles que faziam "Área" voltar vazia. */
@@ -936,7 +1009,8 @@ function visitAddressGroups(list = conferenceVisits()) {
   /* Rua em ordem alfabética e, dentro dela, número em ordem numérica: "8"
      vem antes de "100" e os zeros à esquerda não mudam o lugar. */
   return [...map.values()].sort((a, b) =>
-    a.street.localeCompare(b.street, 'pt-BR', { sensitivity: 'base' })
+    String(a.street || '').localeCompare(String(b.street || ''), 'pt-BR', { sensitivity: 'base' })
+    || (a.numberValue || 0) - (b.numberValue || 0)
     || a.address.localeCompare(b.address, 'pt-BR', { numeric: true, sensitivity: 'base' }));
 }
 function addressOutcome(group) {
@@ -1091,7 +1165,12 @@ function visitScopeHint(count, total = count) {
 function visitMatchGroup(group, query) {
   if (state.visitStreet !== 'todas' && normalize(group.street) !== normalize(state.visitStreet)) return false;
   if (!query) return true;
-  const haystack = `${group.address} ${group.patients.map(p => p.name).join(' ')}`.toLowerCase();
+  const haystack = [
+    group.address,
+    group.complementText || '',
+    ...(group.rawAddresses || []),
+    ...group.patients.map(p => p.name)
+  ].join(' ').toLowerCase();
   return haystack.includes(query);
 }
 const VISIT_PAGE_SIZE = 60;
@@ -1157,14 +1236,15 @@ const ARBO_UNIDADES = [
   'USF II DR JOSE RODOLFO ZIMMERMANN DIAS'
 ];
 
-/* "Rua das Acácias, 128" vira rua + número; o número pode vir com "s/n". */
+/* "Rua das Acácias, 128" vira rua + número; o número pode vir com "s/n".
+   O complemento é o que vem depois do número, nunca o número da casa. */
 function splitVisitAddress(address) {
-  const raw = String(address || '').replace(/\s+/g, ' ').trim();
-  const match = /^(.*?),\s*([^,]*)$/.exec(raw);
-  if (!match) return { rua: raw, numero: '' };
-  const rua = match[1].trim();
-  const numero = match[2].trim();
-  return { rua, numero };
+  const info = visitAddressCanonical(address);
+  return {
+    rua: info.street ? info.streetLabel : info.raw,
+    numero: info.number || info.rawNumber || '',
+    complemento: info.complement
+  };
 }
 
 /* Um plano por bairro: o formulário oficial recebe UM bairro por envio e o
@@ -1187,7 +1267,7 @@ function buildSissAutoPlans(channel = 'arboviroses') {
     if (!patient) return;
     const outcome = visitOutcome(visit);
     if (outcome !== 'realizada' && outcome !== 'nao') return;
-    const { rua, numero } = splitVisitAddress(patient.address);
+    const { rua, numero, complemento } = splitVisitAddress(patient.address);
     const bairro = String(cfg.bairro || '').trim();
     const key = normalize(bairro) || 'sem bairro';
     if (!buckets.has(key)) buckets.set(key, { bairro, dias: new Map(), casas: new Set(), pessoas: 0 });
@@ -1198,11 +1278,11 @@ function buildSissAutoPlans(channel = 'arboviroses') {
       nome: patient.name,
       rua,
       numero,
-      complemento: '',
+      complemento,
       status: outcome === 'realizada' ? 'realizada' : 'nao',
       acompanhamento: []
     });
-    bucket.casas.add(`${normalize(rua)}|${normalize(numero)}`);
+    bucket.casas.add(visitHouseKey(patient.address) || `${normalize(rua)}|${normalize(numero)}`);
     bucket.pessoas += 1;
   });
 
@@ -1252,11 +1332,26 @@ function visitPhotoStore() {
   if (!state.visitPhotos || typeof state.visitPhotos !== 'object') state.visitPhotos = {};
   return state.visitPhotos;
 }
+function visitPhotoKeys(group) {
+  const keys = [];
+  const add = value => {
+    const key = normalize(value || '');
+    if (key && !keys.includes(key)) keys.push(key);
+  };
+  if (!group) return keys;
+  add(group.key);
+  add(group.address);
+  (Array.isArray(group.rawAddresses) ? group.rawAddresses : []).forEach(add);
+  return keys;
+}
 function visitPhotoKey(group) {
-  return normalize((group && (group.address || group.key)) || '');
+  return normalize((group && (group.key || group.address)) || '');
 }
 function visitPhotoFor(group) {
-  return visitPhotoStore()[visitPhotoKey(group)] || null;
+  const store = visitPhotoStore();
+  const photos = visitPhotoKeys(group).map(key => store[key]).filter(Boolean);
+  if (!photos.length) return null;
+  return photos.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0];
 }
 function visitPhotoCompress(file) {
   return new Promise((resolve, reject) => {
@@ -1293,7 +1388,11 @@ function visitPhotoApply(group, file) {
     return;
   }
   visitPhotoCompress(file).then(result => {
-    visitPhotoStore()[visitPhotoKey(group)] = {
+    const store = visitPhotoStore();
+    /* A casa agora tem uma chave só: a foto antiga presa ao endereço com
+       complemento é migrada para essa chave ao trocar/adicionar. */
+    visitPhotoKeys(group).forEach(key => { delete store[key]; });
+    store[visitPhotoKey(group)] = {
       dataUrl: result.dataUrl,
       width: result.width,
       height: result.height,
@@ -1345,7 +1444,8 @@ function visitPhotoPasteFromBrowser(group) {
 function visitPhotoDelete(group) {
   if (!group) return;
   if (!confirm('Excluir a foto deste endereço?')) return;
-  delete visitPhotoStore()[visitPhotoKey(group)];
+  const store = visitPhotoStore();
+  visitPhotoKeys(group).forEach(key => { delete store[key]; });
   if (typeof savePrefs === 'function') savePrefs();
   if (typeof render === 'function') render(true);
   openVisitAddressModal(group.key);
@@ -1384,6 +1484,7 @@ function openVisitAddressModal(key) {
       ${visitAddressPhotoHtml(group)}
       <div class="visit-address-residents">
         <h4>${group.patients.length} ${group.patients.length === 1 ? 'morador' : 'moradores'}</h4>
+        ${group.complementText ? `<p class="small muted">Complemento: ${esc(group.complementText)}</p>` : ''}
         <div class="visit-resident-list">${residents}</div>
         <p class="small muted">Toque em um morador para abrir o cadastro dele.</p>
       </div>

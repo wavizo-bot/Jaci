@@ -1,5 +1,5 @@
 ﻿JACI — MANUAL DO PROJETO
-Versão 0.1.22 (beta) - 17/12/2026
+Versão 0.1.23 (beta) - 18/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.22 - beta)
+2. ESTADO ATUAL (0.1.23 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -59,8 +59,9 @@ Pronto e validado:
   e E; ordenação A-Z.
 - Agenda confirmada: somente consultas futuras de médicas e enfermeiras,
   com a coluna ÚLTIMA antes das demais.
-- Visitas com endereços da base local, agrupamento por casa e busca por
-  rua, número ou morador.
+- Visitas com endereços da base local, agrupamento por casa (rua padronizada
+  + número, sem separar por complemento) e busca por rua, número, complemento
+  ou morador.
 - Comunicação: contas de WhatsApp, sessões persistentes, leitura periódica,
   respostas automáticas (desligadas por padrão), campanhas, cotas e histórico.
 - Relatórios automáticos: a lista de downloads entra na carga inicial, sem
@@ -81,7 +82,31 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.22 - beta):
+Nesta entrega (0.1.23 - beta):
+
+- Visitas / Endereços do dia: as casas passam a ser agrupadas pela chave
+  canônica rua padronizada + número, sem fragmentar o mesmo domicílio por
+  complemento. O complemento fica como detalhe do endereço e entra na busca;
+  fotos antigas presas ao endereço original continuam localizáveis e são
+  migradas ao salvar, excluir ou trocar a foto.
+- Cadastros sem número confirmado (0, 000 ou s/n) ficam visíveis como grupo
+  próprio, sem esconder o registro nem juntar a rua inteira a ele. O plano do
+  SissAuto usa a mesma chave canônica de casa.
+- Padronização de ruas: Augusta Teixeira Rodrigues, Agusta Teixeira Rodrigues,
+  Rua 8, Rua Oito, 8 e Oito apontam para Dario Bocchino até o número 4080, na
+  importação da base e na padronização do SISS. A busca territorial deixou de
+  usar o fallback para a rua inteira quando o número existe e nenhuma faixa o
+  cobre, evitando área indevida em números como 3906, 3910 e 4200.
+- Base real local conferida de forma mascarada: o trecho 3914-4080 tem 32
+  casas e 143 pessoas (142 em Augusta Teixeira Rodrigues + 1 em Dario Bocchino
+  com Rua 8 no complemento), sendo 4 pessoas na casa 3918; zero ruas ou opções
+  com Augusta, Agusta, Rua 8, Rua Oito, 8 ou Oito como nome. Teste fictício de
+  regressão 65/65, testes headless anteriores sem erros e `node --check` nos
+  arquivos alterados.
+- Pacote: entregas/windows/Jaci_0.1.23.0_x64.msix, SHA256
+  5A61D483C583CA790503A2E1CBA53486646C3176C1AEFA93992C041F99E48800.
+
+Nesta entrega anterior (0.1.22 - beta):
 
 - Carga inicial em paralelo: depois do login/agenda do onboarding, cadastros,
   atendimentos (3 meses) e dimensionamento começam juntos, sem esperar os
@@ -939,8 +964,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.22.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.22.0_x64.msix.
+- Versão atual: 0.1.23.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.23.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -1046,6 +1071,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 8. TIMELINE
 ======================================================================
 
+- 18/12/2026: 0.1.23, agrupamento de visitas por casa canônica (rua padronizada + número, sem separar por complemento), complemento como detalhe e busca, foto antiga migrada, padronização Augusta/Agusta até 4080 e Rua 8/Oito para Dario Bocchino, e busca territorial sem fallback indevido para números fora das faixas.
 - 17/12/2026: 0.1.22, carga inicial em paralelo (cadastros, atendimentos e dimensionamento na mesma conta e sessão, login único, até 4 abas adaptativas, divisão de atendimentos em etapas/faixas, fallback sequencial e jobs concorrentes no host).
 - 16/12/2026: 0.1.21, identidade no onboarding (nome lido do SISS, catalogo unificado e microarea fantasma 06 eliminada), CNS separado do numero de cadastro, indice da agenda por paciente e alinhamento do resumo de relatorios.
 - 25/11/2026: base real, grupos, cuidado, MSIX 0.1.0.0 e 0.1.0.1.
@@ -1136,7 +1162,7 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.22.0 ao Partner Center com os assets de loja/.
+1. Enviar o MSIX 0.1.23.0 ao Partner Center com os assets de loja/.
 2. Validar a carga paralela no SISSOnline real com o app instalado: login
    único, 2 a 4 abas na mesma conta/sessão, fallback sequencial e tempos
    de cadastros, atendimentos e dimensionamento.

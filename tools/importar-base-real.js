@@ -115,13 +115,14 @@ function listaCns(value) {
   return parts.filter((item, index) => parts.indexOf(item) === index);
 }
 /* Mesmas regras territoriais do Cadastro Clínico / Acompanha Digital:
-   Varjão tem uma grafia só e a Augusta Teixeira Rodrigues abaixo de 3500
-   é o mesmo trecho da Rua Dario Bocchino. */
+   Varjão tem uma grafia só, Rua 8 / Rua Oito é o nome antigo de Dario
+   Bocchino e Augusta Teixeira Rodrigues até o 4080 é o mesmo trecho. */
 function padronizarRua(value, numero) {
   const nome = norm(stripTipoLogradouro(value));
   if (['estrada municipal do varjao', 'municipal do varjao', 'do varjao', 'varjao'].includes(nome)) return 'Varjão';
+  if (['8', 'oito', 'rua 8', 'rua oito'].includes(nome)) return 'Dario Bocchino';
   const num = String(numero ?? '').replace(/\D/g, '');
-  if (nome === 'augusta teixeira rodrigues' && (!num || Number(num) < 3500)) return 'Dario Bocchino';
+  if (['agusta teixeira rodrigues', 'augusta teixeira rodrigues'].includes(nome) && (!num || Number(num) <= 4080)) return 'Dario Bocchino';
   return caixaTitulo(stripTipoLogradouro(value) || '');
 }
 function cnsPrincipal(list) {

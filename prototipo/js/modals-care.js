@@ -306,7 +306,9 @@ function openRoute() {
     .map(visit => ({ visit, patient: patientById(visit.patientId) }))
     .filter(item => item.patient)
     .filter(item => {
-      const key = `${item.patient.address}`;
+      const key = typeof visitHouseKey === 'function'
+        ? (visitHouseKey(item.patient.address) || `${item.patient.address}`)
+        : `${item.patient.address}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

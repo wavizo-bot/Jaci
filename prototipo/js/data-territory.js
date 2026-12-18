@@ -19,7 +19,7 @@ let TERRITORY_META = { importedAt: '', source: '', rows: 0 };
    mesma rua. */
 const DEFAULT_STREET_ALIASES = [
   { id: 'al-1', from: '8, oito, rua 8, rua oito', to: 'DARIO BOCCHINO', note: 'Rua 8 / Rua Oito / 8 / Oito' },
-  { id: 'al-2', from: 'augusta teixeira rodrigues', to: 'DARIO BOCCHINO', max: '3400', note: 'Da Augusta Teixeira Rodrigues até o número 3400' },
+  { id: 'al-2', from: 'agusta teixeira rodrigues, augusta teixeira rodrigues', to: 'DARIO BOCCHINO', max: '4080', note: 'Da Augusta Teixeira Rodrigues até o número 4080' },
   { id: 'al-3', from: 'estrada municipal do varjao, do varjao, varjao', to: 'VARJAO', note: 'Estrada Municipal do Varjão / Do Varjão' }
 ];
 
@@ -34,20 +34,53 @@ function normalizeStreetBase(value) {
   while (parts.length > 1 && tipo.includes(parts[0])) parts.shift();
   return parts.join(' ');
 }
-function territoryCanonicalStreet(key, number = 0) {
-  const base = normalizeStreetBase(key);
-  if (!base) return base;
+function streetAliasFor(value, number = 0) {
+  const base = normalizeStreetBase(value);
+  if (!base) return null;
   for (const alias of streetAliases()) {
     const targets = String(alias.from || '').split(',').map(item => normalizeStreetBase(item)).filter(Boolean);
     if (!targets.includes(base)) continue;
     const max = alias.max ? Number(alias.max) : null;
     if (max && number && number > max) continue;
-    return normalizeStreetBase(alias.to) || base;
+    return alias;
   }
-  return base;
+  return null;
+}
+function streetDisplayName(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const allUpper = raw === raw.toUpperCase();
+  const allLower = raw === raw.toLowerCase();
+  if (!allUpper && !allLower) return raw;
+  const conectivos = ['de', 'da', 'do', 'das', 'dos', 'e'];
+  return raw.toLowerCase().split(/\s+/).map((word, index) =>
+    (index > 0 && conectivos.includes(word)) ? word : word.charAt(0).toUpperCase() + word.slice(1)
+  ).join(' ');
+}
+function territoryCanonicalStreet(key, number = 0) {
+  const base = normalizeStreetBase(key);
+  if (!base) return base;
+  const alias = streetAliasFor(key, number);
+  if (!alias) return base;
+  return normalizeStreetBase(alias.to) || base;
 }
 function territoryStreetKey(value, number = 0) {
   return territoryCanonicalStreet(value, number);
+}
+/* Nome exibido na tela: usa o nome atual da regra de padronização
+   quando a rua antiga do SISS foi unificada (ex.: Augusta Teixeira
+   Rodrigues / Rua 8 / Rua Oito viram Dario Bocchino). */
+function territoryStreetLabel(value, number = 0) {
+  const raw = String(value || '').trim();
+  const base = normalizeStreetBase(raw);
+  if (!base) return raw;
+  const alias = streetAliasFor(raw, number);
+  if (!alias) return raw;
+  const target = normalizeStreetBase(alias.to);
+  /* Se a grafia do SISS já é a mesma do nome atual, preserva acentos
+     e caixa originais (ex.: Varjão). */
+  if (!target || target === base) return raw;
+  return streetDisplayName(alias.to) || raw;
 }
 function territoryHex(value, fallback = '#c8a2c8') {
   const text = String(value || '').trim();
@@ -594,9 +627,12 @@ function territoryMatch(patient) {
     if (to === null) return number >= from;
     return number >= from && number <= to;
   });
-  /* Lado da rua: quando a planilha separa ímpares e pares, o número da casa
-     decide a faixa. Sem lado informado, as duas faixas continuam valendo. */
-  let pool = inRange.length ? inRange : byStreet;
+  /* Só usa as faixas que cobrem o número. O fallback para a rua inteira
+     valia para cadastros antigos sem número, mas dava área a casas fora
+     de todas as faixas (ex.: 3906/3910 entre os trechos 3772-3860 e
+     3914-4080). Sem número, o filtro acima já mantém todas as faixas. */
+  if (!inRange.length) return null;
+  let pool = inRange;
   if (number) {
     const parity = number % 2 === 0 ? 'par' : 'impar';
     const bySide = pool.filter(row => !row.side || row.side === parity);
@@ -933,8 +969,8 @@ function openStreetAlias(aliasId) {
     body: `<form class="form-stack" data-form="street-alias-save" id="street-alias-form" data-alias="${esc(aliasId || '')}">
       <label class="field"><span>Nomes antigos (separados por vírgula)</span><input class="input input-block" name="from" value="${esc(alias ? alias.from : '')}" placeholder="Rua 8, Rua Oito, 8"></label>
       <label class="field"><span>Nome atual</span><input class="input input-block" name="to" value="${esc(alias ? alias.to : '')}" placeholder="DARIO BOCCHINO"></label>
-      <label class="field"><span>Vale só até o número (opcional)</span><input class="input input-block" name="max" value="${esc(alias && alias.max ? alias.max : '')}" inputmode="numeric" placeholder="3400"></label>
-      <label class="field"><span>Observação</span><input class="input input-block" name="note" value="${esc(alias ? alias.note || '' : '')}" placeholder="Da Augusta até o 3400"></label>
+      <label class="field"><span>Vale só até o número (opcional)</span><input class="input input-block" name="max" value="${esc(alias && alias.max ? alias.max : '')}" inputmode="numeric" placeholder="4080"></label>
+      <label class="field"><span>Observação</span><input class="input input-block" name="note" value="${esc(alias ? alias.note || '' : '')}" placeholder="Da Augusta até o 4080"></label>
     </form>`,
     foot: `<button class="btn btn-secondary" data-action="close-modal" type="button">Cancelar</button>
       <button class="btn btn-primary" type="submit" form="street-alias-form">${icon('check')}Salvar regra</button>`

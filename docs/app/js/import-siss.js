@@ -240,8 +240,9 @@ function sissListaCns(value) {
 function sissPadronizarRua(value, numero) {
   const nome = sissNorm(sissStripTipoLogradouro(value));
   if (['estrada municipal do varjao', 'municipal do varjao', 'do varjao', 'varjao'].includes(nome)) return 'Varjão';
+  if (['8', 'oito', 'rua 8', 'rua oito'].includes(nome)) return 'Dario Bocchino';
   const num = String(numero ?? '').replace(/\D/g, '');
-  if (nome === 'augusta teixeira rodrigues' && (!num || Number(num) < 3500)) return 'Dario Bocchino';
+  if (['agusta teixeira rodrigues', 'augusta teixeira rodrigues'].includes(nome) && (!num || Number(num) <= 4080)) return 'Dario Bocchino';
   return sissCaixaTitulo(sissStripTipoLogradouro(value) || '');
 }
 function sissCnsPrincipal(list) {
