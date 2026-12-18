@@ -1,5 +1,5 @@
 ﻿JACI — MANUAL DO PROJETO
-Versão 0.1.23 (beta) - 18/12/2026
+Versão 0.1.24 (beta) - 18/12/2026
 Programa local de cuidado no território para Windows.
 
 ======================================================================
@@ -31,7 +31,7 @@ Princípios:
   impressão, WhatsApp e integração com o sistema.
 
 ======================================================================
-2. ESTADO ATUAL (0.1.23 - beta)
+2. ESTADO ATUAL (0.1.24 - beta)
 ======================================================================
 
 Pronto e validado:
@@ -82,7 +82,28 @@ Pronto e validado:
 - Pacote MSIX x64 assinado para teste e instalável. A Store reassina o
   pacote enviado.
 
-Nesta entrega (0.1.23 - beta):
+Nesta entrega (0.1.24 - beta):
+
+- SISS/WebView2: corrige a falha real das leituras de atendimentos no
+  programa instalado ("O WebView2 interno não inicializou."). Todas as
+  janelas ocultas do SISS (sessão compartilhada, agenda, cadastros,
+  atendimentos e lançamento) passam a montar as opções do WebView2 num único
+  ponto, com as mesmas flags no mesmo perfil; a porta de depuração opcional
+  JACI_SISS_CDP agora é aplicada a todas elas em vez de só à leitura de
+  atendimentos, eliminando o conflito 0x8007139F.
+- Diagnóstico: tarefas de criação/inicialização do WebView2 passam a
+  propagar a exceção real (com HRESULT) e registrá-la em captura.log, em vez
+  de esconder a causa sob a mensagem genérica após 15 s.
+- Base real validada no pacote instalado 0.1.24: a carga automática baixou
+  os atendimentos em 4 etapas/faixas (36 relatórios, 0 falhas, 14.352
+  registros guardados, cobertura de 17/09/2026 a 18/12/2026) e a conferência
+  da lista da conta confirmou AT0019 e PC0004 presentes e PC0005 fora da
+  lista — sem o erro de WebView2. `dotnet build` Release de JaciSiss com 0
+  avisos e 0 erros.
+- Pacote: entregas/windows/Jaci_0.1.24.0_x64.msix, SHA256
+  9CF7F5387DE9F4968F570E608F15A474BD07D809F6D6905FDCEFA863949870E0.
+
+Nesta entrega anterior (0.1.23 - beta):
 
 - Visitas / Endereços do dia: as casas passam a ser agrupadas pela chave
   canônica rua padronizada + número, sem fragmentar o mesmo domicílio por
@@ -964,8 +985,8 @@ Google Play/Android: não faz parte desta entrega.
 5. VERSÕES E ENTREGAS
 ======================================================================
 
-- Versão atual: 0.1.23.0 (beta), acima da última enviada à Microsoft Store.
-- Pacote vigente: entregas/windows/Jaci_0.1.23.0_x64.msix.
+- Versão atual: 0.1.24.0 (beta), acima da última enviada à Microsoft Store.
+- Pacote vigente: entregas/windows/Jaci_0.1.24.0_x64.msix.
 - Versões anteriores: entregas/windows/arquivo/.
 - A versão do rodapé do app é dinâmica: o build carimba o valor e o host
   confirma a versão do pacote instalado em tempo de execução.
@@ -1071,6 +1092,10 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 8. TIMELINE
 ======================================================================
 
+- 18/12/2026: 0.1.24, correção do WebView2 interno do SISS no programa
+  instalado (opções iguais no mesmo perfil para todas as janelas, inclusive
+  JACI_SISS_CDP, eliminando o 0x8007139F) e diagnóstico com a exceção real e
+  HRESULT; carga automática real baixou atendimentos no pacote instalado.
 - 18/12/2026: 0.1.23, agrupamento de visitas por casa canônica (rua padronizada + número, sem separar por complemento), complemento como detalhe e busca, foto antiga migrada, padronização Augusta/Agusta até 4080 e Rua 8/Oito para Dario Bocchino, e busca territorial sem fallback indevido para números fora das faixas.
 - 17/12/2026: 0.1.22, carga inicial em paralelo (cadastros, atendimentos e dimensionamento na mesma conta e sessão, login único, até 4 abas adaptativas, divisão de atendimentos em etapas/faixas, fallback sequencial e jobs concorrentes no host).
 - 16/12/2026: 0.1.21, identidade no onboarding (nome lido do SISS, catalogo unificado e microarea fantasma 06 eliminada), CNS separado do numero de cadastro, indice da agenda por paciente e alinhamento do resumo de relatorios.
@@ -1162,10 +1187,10 @@ Também remove a pasta Jaci.exe.WebView2 (cache, cookies e sessões).
 11. PRÓXIMOS PASSOS
 ======================================================================
 
-1. Enviar o MSIX 0.1.23.0 ao Partner Center com os assets de loja/.
-2. Validar a carga paralela no SISSOnline real com o app instalado: login
-   único, 2 a 4 abas na mesma conta/sessão, fallback sequencial e tempos
-   de cadastros, atendimentos e dimensionamento.
+1. Enviar o MSIX 0.1.24.0 ao Partner Center com os assets de loja/.
+2. Acompanhar a carga paralela no SISSOnline real com o app instalado: a
+   0.1.24 confirmou login único, abas na mesma sessão e a carga de
+   atendimentos completa; seguir medindo tempos das demais cargas.
 3. Acompanhar a sincronização de conteúdo das seis contas Google com a
    equipe real e registrar aqui cada correção.
 4. Revisar a falha do PC0005 na conta de apoio.

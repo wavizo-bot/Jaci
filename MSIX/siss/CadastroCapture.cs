@@ -382,42 +382,8 @@ namespace AcompanhamentoConsultas
             try
             {
                 string pasta = SissLogin.PastaUsuario();
-                Directory.CreateDirectory(pasta);
                 Logar("perfil: " + pasta);
-
-                Task<CoreWebView2Environment> criando =
-                    CoreWebView2Environment.CreateAsync(null, pasta,
-                        new CoreWebView2EnvironmentOptions(
-                            "--disable-background-timer-throttling " +
-                            "--disable-backgrounding-occluded-windows " +
-                            "--disable-renderer-backgrounding"));
-                Esperar(criando, 30000);
-                if (!criando.IsCompleted)
-                {
-                    throw new Exception("O WebView2 não abriu o perfil em 30s.");
-                }
-                CoreWebView2Environment ambiente = criando.GetAwaiter().GetResult();
-
-                Task inicializacao = janela.Controle.EnsureCoreWebView2Async(ambiente);
-                Esperar(inicializacao, 30000);
-                if (!inicializacao.IsCompleted)
-                {
-                    throw new Exception("O WebView2 interno não terminou de inicializar (30s).");
-                }
-                /* O evento CoreWebView2InitializationCompleted pode ser
-                   entregue um ciclo depois do Ensure...: bombeia mais um
-                   pouco e, se preciso, lê o controle direto. */
-                DateTime limiteCore = DateTime.UtcNow.AddSeconds(15);
-                while (janela.Core == null && DateTime.UtcNow < limiteCore)
-                {
-                    Application.DoEvents();
-                    Thread.Sleep(50);
-                }
-                CoreWebView2 core = janela.Core ?? janela.Controle.CoreWebView2;
-                if (core == null)
-                {
-                    throw new Exception("O WebView2 interno não inicializou.");
-                }
+                CoreWebView2 core = SissWebView2.Inicializar(janela, pasta);
 
                 core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs ev)
                 {

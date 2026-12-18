@@ -361,7 +361,7 @@ internal static class SissCapture
         };
     }
 
-    private static async void IniciarCaptura(SissJanela janela, SissPedido pedido, Action<string, string, string, string> encerrar)
+    private static void IniciarCaptura(SissJanela janela, SissPedido pedido, Action<string, string, string, string> encerrar)
     {
         string csvFinal = "";
         string erroFinal = "";
@@ -370,33 +370,10 @@ internal static class SissCapture
         try
         {
             string pastaUsuario = PastaUsuario();
-            Directory.CreateDirectory(pastaUsuario);
-
-            CoreWebView2Environment ambiente =
-                await CoreWebView2Environment.CreateAsync(null, pastaUsuario,
-                    new CoreWebView2EnvironmentOptions(
-                        "--disable-background-timer-throttling " +
-                        "--disable-backgrounding-occluded-windows " +
-                        "--disable-renderer-backgrounding"));
-            /* Espera BOMBEANDO a thread STA: bloquear com .Wait() aqui
+            /* O helper bombeia a thread STA: bloquear com .Wait() aqui
                congelaria a entrega do EnsureCoreWebView2 (a conclusão chega
                pela bomba de mensagens desta mesma thread). */
-            Task inicializacao = janela.Controle.EnsureCoreWebView2Async(ambiente);
-            DateTime limiteInicializacao = DateTime.UtcNow.AddMilliseconds(30000);
-            while (!inicializacao.IsCompleted && DateTime.UtcNow < limiteInicializacao)
-            {
-                System.Windows.Forms.Application.DoEvents();
-                Thread.Sleep(40);
-            }
-            if (!inicializacao.IsCompleted)
-            {
-                throw new Exception("WebView2 interna não terminou de inicializar (30s).");
-            }
-            CoreWebView2? core = janela.Core;
-            if (core == null)
-            {
-                throw new Exception("WebView2 interna do SISS não inicializou.");
-            }
+            CoreWebView2? core = SissWebView2.Inicializar(janela, pastaUsuario);
 
             // Domínio restrito ao PEC (e about:, destino padrão do popup).
             core.NavigationStarting += delegate(object? s, CoreWebView2NavigationStartingEventArgs ev)

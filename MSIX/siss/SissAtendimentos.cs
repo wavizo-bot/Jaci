@@ -186,48 +186,7 @@ namespace AcompanhamentoConsultas
             try
             {
                 string pasta = SissLogin.PastaUsuario();
-                Directory.CreateDirectory(pasta);
-
-                string extra = "";
-                try
-                {
-                    string porta = Environment.GetEnvironmentVariable("JACI_SISS_CDP");
-                    if (!string.IsNullOrWhiteSpace(porta))
-                    {
-                        extra = " --remote-debugging-port=" + porta.Trim();
-                    }
-                }
-                catch { }
-
-                Task<CoreWebView2Environment> criando =
-                    CoreWebView2Environment.CreateAsync(null, pasta,
-                        new CoreWebView2EnvironmentOptions(
-                            "--disable-background-timer-throttling " +
-                            "--disable-backgrounding-occluded-windows " +
-                            "--disable-renderer-backgrounding" + extra));
-                Esperar(criando, 30000);
-                if (!criando.IsCompleted)
-                {
-                    throw new Exception("O WebView2 não abriu o perfil em 30s.");
-                }
-
-                Task inicializacao = janela.Controle.EnsureCoreWebView2Async(criando.GetAwaiter().GetResult());
-                Esperar(inicializacao, 30000);
-                if (!inicializacao.IsCompleted)
-                {
-                    throw new Exception("O WebView2 interno não terminou de inicializar (30s).");
-                }
-                DateTime limiteCore = DateTime.UtcNow.AddSeconds(15);
-                while (janela.Core == null && DateTime.UtcNow < limiteCore)
-                {
-                    Application.DoEvents();
-                    Thread.Sleep(50);
-                }
-                CoreWebView2 core = janela.Core ?? janela.Controle.CoreWebView2;
-                if (core == null)
-                {
-                    throw new Exception("O WebView2 interno não inicializou.");
-                }
+                CoreWebView2 core = SissWebView2.Inicializar(janela, pasta);
 
                 core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs ev)
                 {

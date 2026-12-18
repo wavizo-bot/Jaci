@@ -26,6 +26,7 @@
     <Compile Include="CadastroCapture.cs" />
     <Compile Include="SissAtendimentos.cs" />
     <Compile Include="SissSessaoCompartilhada.cs" />
+    <Compile Include="SissWebView2.cs" />
   </ItemGroup>
 
   <ItemGroup>

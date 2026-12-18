@@ -32,10 +32,6 @@ public sealed class SissSessaoInvalidaException : Exception
 internal static class SissSessaoCompartilhada
 {
     private const int OciosidadeSegundos = 60;
-    private const string Flags =
-        "--disable-background-timer-throttling " +
-        "--disable-backgrounding-occluded-windows " +
-        "--disable-renderer-backgrounding";
 
     private sealed class Estado
     {
@@ -492,35 +488,7 @@ internal static class SissSessaoCompartilhada
             desafio = estado.Desafio;
         }
         string pasta = SissLogin.PastaUsuario();
-        Directory.CreateDirectory(pasta);
-
-        Task<CoreWebView2Environment> criando =
-            CoreWebView2Environment.CreateAsync(null, pasta,
-                new CoreWebView2EnvironmentOptions(Flags));
-        Esperar(criando, 30000);
-        if (!criando.IsCompleted)
-        {
-            throw new Exception("O WebView2 não abriu o perfil em 30s.");
-        }
-
-        Task inicializacao = janela.Controle.EnsureCoreWebView2Async(
-            criando.GetAwaiter().GetResult());
-        Esperar(inicializacao, 30000);
-        if (!inicializacao.IsCompleted)
-        {
-            throw new Exception("O WebView2 interno não terminou de inicializar (30s).");
-        }
-        DateTime limiteCore = DateTime.UtcNow.AddSeconds(15);
-        while (janela.Core == null && DateTime.UtcNow < limiteCore)
-        {
-            Application.DoEvents();
-            Thread.Sleep(50);
-        }
-        CoreWebView2 core = janela.Core ?? janela.Controle.CoreWebView2;
-        if (core == null)
-        {
-            throw new Exception("O WebView2 interno não inicializou.");
-        }
+        CoreWebView2 core = SissWebView2.Inicializar(janela, pasta);
         janela.Core = core;
 
         core.NavigationStarting += delegate (object? s, CoreWebView2NavigationStartingEventArgs ev)
@@ -551,16 +519,6 @@ internal static class SissSessaoCompartilhada
             }
             estado.Pronta = true;
             estado.UltimoUso = DateTime.UtcNow;
-        }
-    }
-
-    private static void Esperar(Task tarefa, int ms)
-    {
-        DateTime limite = DateTime.UtcNow.AddMilliseconds(ms);
-        while (!tarefa.IsCompleted && DateTime.UtcNow < limite)
-        {
-            Application.DoEvents();
-            Thread.Sleep(40);
         }
     }
 }

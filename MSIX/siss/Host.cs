@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 
 namespace AcompanhamentoConsultas
@@ -80,6 +81,15 @@ namespace AcompanhamentoConsultas
         {
             try { return SissLogin.PastaUsuario(); }
             catch { return ""; }
+        }
+
+        /* Cria o ambiente do perfil compartilhado do SISS com as MESMAS
+           opções usadas pelas capturas (inclusive a porta de depuração quando
+           JACI_SISS_CDP estiver definida). Divergir as opções no mesmo perfil
+           faz o WebView2 falhar com 0x8007139F. */
+        public static Task<CoreWebView2Environment> CriarAmbienteSissAsync(string pasta)
+        {
+            return SissWebView2.CriarAmbienteAsync(pasta);
         }
 
         /* Fecha a janela keeper da sessão compartilhada. A próxima leitura

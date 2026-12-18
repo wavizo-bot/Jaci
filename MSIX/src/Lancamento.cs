@@ -166,15 +166,13 @@ namespace Jaci
                 {
                     try
                     {
-                        Directory.CreateDirectory(compartilhada);
-                        env = await CoreWebView2Environment.CreateAsync(null, compartilhada, null);
+                        env = await AcompanhamentoConsultas.JaciSissBridge.CriarAmbienteSissAsync(compartilhada);
                     }
                     catch { env = null; }
                 }
                 if (env == null)
                 {
-                    Directory.CreateDirectory(userData);
-                    env = await CoreWebView2Environment.CreateAsync(null, userData, null);
+                    env = await AcompanhamentoConsultas.JaciSissBridge.CriarAmbienteSissAsync(userData);
                 }
                 await _web.EnsureCoreWebView2Async(env);
                 _core = _web.CoreWebView2;
